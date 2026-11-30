@@ -16,6 +16,7 @@ class PlanModel extends Model
     protected $useSoftDeletes   = false;
     protected $allowedFields    = [
         'owner_user_id', 'owner_id', 'invite_code', 'title',
+        'destination_source_kind', 'destination_source_key', 'destination_source_reference',
         'destination_name', 'destination', 'description',
         'plan_tier', 'type', 'plan_photo_url', 'status', 'visibility',
         'estimated_total_cost', 'actual_total_cost', 'start_date', 'end_date',

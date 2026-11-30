@@ -34,6 +34,12 @@ desktop.ini
 # Docker
 # Do not ignore compose.yaml or Dockerfile
 
+# Uploaded plan covers (giữ lại thư mục, không commit ảnh người dùng)
+backend/public/uploads/plans/*
+!backend/public/uploads/plans/.gitkeep
+backend/public/uploads/avatars/*
+!backend/public/uploads/avatars/.gitkeep
+
 # Testing / coverage
 coverage/
 .phpunit.cache/

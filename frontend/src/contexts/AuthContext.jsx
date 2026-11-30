@@ -50,7 +50,7 @@ export function AuthProvider({ children }) {
             localStorage.removeItem(TOKEN_KEY);
             localStorage.removeItem(USER_KEY);
           }
-        } catch (err) {
+        } catch {
           // Token invalid or network error, clear storage
           localStorage.removeItem(TOKEN_KEY);
           localStorage.removeItem(USER_KEY);
@@ -252,6 +252,20 @@ export function AuthProvider({ children }) {
     }
   }, [user]);
 
+  // Upload ảnh đại diện (multipart) rồi tải lại hồ sơ
+  const uploadAvatar = useCallback(async (file) => {
+    try {
+      const form = new FormData();
+      form.append('avatar', file);
+      const response = await api.upload('/auth/avatar', form);
+      if (response.status !== 'success') throw new Error(response.message || 'Upload thất bại');
+      await fetchCurrentUser();
+      return { success: true, avatar_url: response.data.avatar_url };
+    } catch (err) {
+      return { success: false, error: err.message || 'Không thể cập nhật ảnh đại diện' };
+    }
+  }, [fetchCurrentUser]);
+
   // Check if user has specific role
   const hasRole = useCallback((role) => {
     if (!user || !user.groups) return false;
@@ -284,6 +298,7 @@ export function AuthProvider({ children }) {
     needsPasswordSetup: !!user?.needs_password_setup,
     logout,
     updateProfile,
+    uploadAvatar,
     fetchCurrentUser,
     clearError,
   };

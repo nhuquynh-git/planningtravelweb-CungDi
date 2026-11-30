@@ -25,6 +25,10 @@ class MiniGameSampleSeeder extends Seeder
                 ['equipment', 'phone'],
                 ['setting', 'outdoor'],
             ],
+            'affiliate'   => [
+                'title' => 'Bản đồ du lịch Phú Quốc', 'price' => 120000,
+                'link_type' => 'product', 'url' => 'https://example.com/maps/phu-quoc',
+            ],
         ],
         [
             'name'        => 'Đố vui du lịch',
@@ -37,6 +41,10 @@ class MiniGameSampleSeeder extends Seeder
             'tags'        => [
                 ['equipment', 'cards'],
                 ['setting', 'table'],
+            ],
+            'affiliate'   => [
+                'title' => 'Bộ thẻ câu hỏi du lịch', 'price' => 350000,
+                'link_type' => 'product', 'url' => 'https://example.com/cards/travel',
             ],
         ],
         [
@@ -51,37 +59,56 @@ class MiniGameSampleSeeder extends Seeder
                 ['equipment', 'phone'],
                 ['setting', 'room'],
             ],
+            'affiliate'   => [
+                'title' => 'Tripod chụp ảnh nhỏ', 'price' => 70000,
+                'link_type' => 'product', 'url' => 'https://example.com/gear/tripod',
+            ],
         ],
     ];
 
     public function run(): void
     {
         foreach (self::SAMPLES as $sample) {
-            $exists = $this->db->table('mini_games')
-                ->where('name', $sample['name'])
-                ->countAllResults();
-            if ($exists > 0) {
-                continue;
+            $row = $this->db->table('mini_games')->where('name', $sample['name'])->get()->getRowArray();
+            if ($row !== null) {
+                $gameId = (int) $row['id'];
+            } else {
+                $this->db->table('mini_games')->insert([
+                    'name'        => $sample['name'],
+                    'description' => $sample['description'],
+                    'rules'       => $sample['rules'],
+                    'min_players' => $sample['min_players'],
+                    'max_players' => $sample['max_players'],
+                    'min_minutes' => $sample['min_minutes'],
+                    'max_minutes' => $sample['max_minutes'],
+                    'is_published'=> 1,
+                    'created_at'  => date('Y-m-d H:i:s'),
+                ]);
+                $gameId = $this->db->insertID();
+
+                foreach ($sample['tags'] as [$tagType, $value]) {
+                    $this->db->table('mini_game_tags')->insert([
+                        'mini_game_id' => $gameId,
+                        'tag_type'     => $tagType,
+                        'value'        => $value,
+                        'created_at'   => date('Y-m-d H:i:s'),
+                    ]);
+                }
             }
 
-            $this->db->table('mini_games')->insert([
-                'name'        => $sample['name'],
-                'description' => $sample['description'],
-                'rules'       => $sample['rules'],
-                'min_players' => $sample['min_players'],
-                'max_players' => $sample['max_players'],
-                'min_minutes' => $sample['min_minutes'],
-                'max_minutes' => $sample['max_minutes'],
-                'is_published'=> 1,
-                'created_at'  => date('Y-m-d H:i:s'),
-            ]);
-            $gameId = $this->db->insertID();
-
-            foreach ($sample['tags'] as [$tagType, $value]) {
-                $this->db->table('mini_game_tags')->insert([
+            $affiliate = $sample['affiliate'] ?? null;
+            if ($affiliate !== null
+                && $this->db->table('affiliate_links')->where('title', $affiliate['title'])->countAllResults() === 0) {
+                $this->db->table('affiliate_links')->insert([
                     'mini_game_id' => $gameId,
-                    'tag_type'     => $tagType,
-                    'value'        => $value,
+                    'location_id'  => null,
+                    'provider'     => 'sample',
+                    'link_type'    => $affiliate['link_type'],
+                    'title'        => $affiliate['title'],
+                    'image_url'    => null,
+                    'price'        => $affiliate['price'],
+                    'url'          => $affiliate['url'],
+                    'active'       => 1,
                     'created_at'   => date('Y-m-d H:i:s'),
                 ]);
             }

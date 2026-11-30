@@ -2,7 +2,9 @@
 
 namespace App\Services;
 
+use App\Libraries\LocalStorage;
 use App\Models\UserProfileModel;
+use CodeIgniter\HTTP\Files\UploadedFile;
 use CodeIgniter\Shield\Entities\User;
 
 /**
@@ -445,6 +447,61 @@ class AuthService
     }
 
     // ==================== Profile ====================
+
+    /**
+     * Số liệu hồ sơ lấy trực tiếp từ DB (không bịa). Dùng cho màn Hồ sơ.
+     *
+     * @return array<string,mixed>
+     */
+    public function getAccountStats(int $userId): array
+    {
+        $db = \Config\Database::connect();
+        $user = $db->table('users')->select('premium_credits, name, avatar_url, role, created_at')
+            ->where('id', $userId)->get()->getRowArray() ?? [];
+
+        return [
+            'premium_credits' => (int) ($user['premium_credits'] ?? 0),
+            'name'            => (string) ($user['name'] ?? ''),
+            'avatar_url'      => (string) ($user['avatar_url'] ?? ''),
+            'role'            => (string) ($user['role'] ?? 'user'),
+            'member_since'    => (string) ($user['created_at'] ?? ''),
+            'plans_created'   => $db->table('plans')->where('owner_user_id', $userId)
+                ->where('status !=', 'deleted')->countAllResults(),
+            'plans_joined'    => $db->table('plan_members')->where('user_id', $userId)
+                ->where('status', 'active')->countAllResults(),
+            'public_plans'    => $db->table('plans')->where('owner_user_id', $userId)
+                ->where('visibility', 'public')->where('status', 'active')->countAllResults(),
+        ];
+    }
+
+    /**
+     * Upload avatar: lưu file local và cập nhật cả users.avatar_url + user_profiles.avatar.
+     * Không xóa file cũ (tránh mất ảnh khi thay đổi).
+     *
+     * @return array<string,string>
+     */
+    public function saveAvatar(int $userId, ?UploadedFile $file): array
+    {
+        if ($file === null) {
+            throw new \RuntimeException('Vui lòng chọn ảnh đại diện', 422);
+        }
+        $path = (new LocalStorage('public/uploads/avatars', '/uploads/avatars'))->save($file);
+
+        $db = \Config\Database::connect();
+        $db->table('users')->where('id', $userId)->update(['avatar_url' => $path]);
+        $profile = $db->table('user_profiles')->where('user_id', $userId)->get()->getRowArray();
+        if ($profile === null) {
+            $db->table('user_profiles')->insert([
+                'user_id'    => $userId,
+                'avatar'     => $path,
+                'created_at' => date('Y-m-d H:i:s'),
+            ]);
+        } else {
+            $db->table('user_profiles')->where('user_id', $userId)->update(['avatar' => $path]);
+        }
+
+        return ['avatar_url' => $path];
+    }
 
     public function getUserProfile(int $userId): ?array
     {
