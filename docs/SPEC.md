@@ -1,0 +1,277 @@
+# SPEC – Web lên plan du lịch (bản tóm gọn, nguồn sự thật duy nhất)
+
+> Đặt file này tại `docs/SPEC.md`. Cập nhật tài liệu gốc: 28/11/2026.
+> Stack: PHP + CodeIgniter (backend API), MySQL 8 (InnoDB, utf8mb4), React (frontend).
+> Quy ước: tên bảng/cột/code = tiếng Anh `snake_case`; comment/tài liệu = tiếng Việt.
+> Mục đánh dấu **[ĐÃ THÊM]** là bổ sung so với ERD gốc. Mục **[GIẢ ĐỊNH]** là nhóm tự quyết, cần team review.
+
+---
+
+## 1. Tổng quan
+
+Web cho phép: tạo plan du lịch (nhiều route, mỗi route nhiều địa điểm), chia sẻ cho nhóm bằng mã mời, theo dõi chi phí, plan mẫu cộng đồng (plan public), mini game, mua lượt tạo plan Premium, tích hợp AI.
+
+### Actor
+| Actor | Mô tả |
+|---|---|
+| Khách | Chưa đăng nhập. Chỉ xem/tìm nội dung công khai |
+| Người dùng | Đã đăng nhập, kế thừa Khách |
+| Trưởng nhóm (TN) | Người tạo plan, quản lý plan. Kế thừa Người dùng. KHÔNG được rời plan, KHÔNG chuyển quyền (muốn bỏ thì xóa plan) |
+| Thành viên | Đã được duyệt (status=active). Chỉ xem |
+| Quản trị viên (admin) | Kiểm duyệt, xử lý báo cáo, quản lý affiliate & mini game, xem thống kê AI, được đăng plan mẫu, khôi phục plan bị ẩn |
+| Hệ thống ngoài | Google/Facebook (đăng nhập), Dịch vụ Email, Google Maps, Cổng thanh toán (MoMo + QR ngân hàng), Hệ thống AI |
+
+---
+
+## 2. Quyết định đã chốt (đừng đổi nếu chưa hỏi team)
+
+1. Premium gắn với **plan**, không gắn tài khoản. Mọi tài khoản ngang quyền.
+2. Mua lượt gói 1/10/20. Tạo plan Premium = 1 lượt; nâng cấp Standard→Premium = 1 lượt; nâng cấp một chiều, không hạ cấp.
+3. Lượt không hết hạn, không chuyển nhượng, không hoàn (trừ: lỗi hệ thống, giao dịch bị hoàn tiền, admin ẩn plan Premium → hoàn 1 lượt, mỗi plan tối đa 1 lần; khôi phục plan không trừ lại).
+4. TN tự xóa plan Premium → KHÔNG hoàn lượt.
+5. Sao chép plan mẫu → luôn tạo plan **Standard, private**, không tốn lượt, người sao chép là TN. Sao chép: route, địa điểm, ghi chú, chi phí dự tính, điểm mốc. KHÔNG sao chép: thành viên, chi phí thực tế, ô chi phí, số liệu quãng đường, thích/lưu/bình luận.
+6. Tham gia plan chỉ bằng mã mời + TN duyệt. Plan private không tìm được bằng ID.
+7. Người ngoài (kể cả Khách) xem được quãng đường & thời gian của plan Premium **public**. Không xem được chi phí thực tế, bảng chi phí, danh sách thành viên.
+8. Thành viên active của plan Premium xem được bảng chi phí của TẤT CẢ thành viên; chỉ TN sửa. Web chỉ ghi sổ, không giữ/chuyển tiền giữa thành viên.
+9. Dữ liệu địa điểm lấy từ Google Maps, không ai thêm/sửa địa điểm thủ công. Cache theo điều khoản nhà cung cấp (`coords_cached_at`); lưu lâu dài chỉ `place_id`, các trường khác phải làm mới định kỳ (nhóm tự đối chiếu điều khoản hiện hành).
+10. **[ĐÃ THÊM]** `users.role` (`user`|`admin`); admin tạo bằng seed script, không có màn đăng ký admin.
+11. **[ĐÃ THÊM]** 1 route = 1 ngày: `routes.day_number` (1..số ngày của plan).
+12. **[ĐÃ THÊM]** Plan mẫu = mọi plan `public` do người dùng tạo; admin cũng đăng được (cột `plans.is_official`).
+13. **[ĐÃ THÊM]** Admin khôi phục plan bị ẩn (`hidden_by_admin` → `active`), không trừ lại lượt.
+14. **[ĐÃ THÊM]** Loại thông báo `plan_updated` (data JSON `{source:"ai"}` khi do AI áp dụng) để báo thành viên khi TN áp dụng đề xuất AI.
+15. Quảng cáo: chỉ chừa vị trí (component placeholder) ở trang mini game & khám phá plan mẫu. KHÔNG có bảng quảng cáo. KHÔNG hiển thị ở màn tạo/sửa plan, bảng chi phí, mua lượt/thanh toán, trợ lý AI.
+16. Số tiền: lưu **số nguyên VND** (`BIGINT`), không số lẻ.
+17. Múi giờ reset hạn mức AI theo ngày/tháng: `Asia/Ho_Chi_Minh`.
+18. Xác thực **[GIẢ ĐỊNH]**: session cookie httpOnly + CSRF (SPA React cùng site). Google/Facebook qua OAuth2 (thư viện PHP sẵn có, ví dụ `league/oauth2-client`).
+19. `locations.provider`: enum `google|goong`, mặc định `google`; hiện chỉ dùng `google`.
+20. Ảnh: chưa có nơi lưu → viết lớp `StorageInterface` + driver `LocalStorage` (thư mục public upload), DB chỉ lưu URL/đường dẫn tương đối. Sau này đổi S3/Cloudinary không sửa code nghiệp vụ. **[GIẢ ĐỊNH]** chỉ nhận jpg/png/webp, tối đa 5 MB, đổi tên file ngẫu nhiên.
+21. Cổng thanh toán ban đầu: **MoMo** và **QR ngân hàng**. Viết `PaymentGatewayInterface` với driver `MomoGateway`, `BankQrGateway` (xác nhận qua webhook của nhà cung cấp QR, ví dụ PayOS/SePay – chọn sau), và `MockGateway` để test. `zalopay` có trong enum nhưng tắt bằng config.
+22. AI: gọi qua server bằng function calling, qua `AiProviderInterface`. Mặc định chọn mô hình rẻ nhất đủ chất lượng: **Claude Haiku 5.5** (`claude-haiku-5-5`), tên model + API key để trong `.env` (`AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`), không hard-code. Chỉ nâng lên mô hình đắt hơn nếu chất lượng chọn địa điểm không đạt, khi đó phải hạ hạn mức. Đơn giá phải đối chiếu trang giá chính thức trước khi chốt.
+
+---
+
+## 3. Enum chuẩn (dùng đúng giá trị này ở DB, API, React)
+
+| Enum | Giá trị |
+|---|---|
+| users.role | `user`, `admin` |
+| auth_identities.provider | `google`, `facebook` |
+| verification_codes.purpose | `reset_password`, `verify_email` |
+| credit_orders.package | `credits_1`, `credits_10`, `credits_20` |
+| credit_orders.payment_method | `momo`, `bank`, `zalopay` |
+| credit_orders.status | `pending`, `success`, `failed`, `refunded` |
+| credit_ledger.type | `purchase`, `consume_create`, `consume_upgrade`, `refund`, `adjust` |
+| plans.plan_tier | `standard`, `premium` |
+| plans.type (loại hình) | `nghi_duong`, `sinh_thai`, `kham_pha`, `mao_hiem`, `giai_tri` |
+| plans.status | `active`, `hidden_by_admin`, `deleted` |
+| plans.visibility | `private`, `public` |
+| plan_members.role | `truong_nhom`, `thanh_vien` |
+| plan_members.status | `pending`, `active`, `left`, `removed`, `rejected`, `cancelled` |
+| plan_comments.status | `visible`, `hidden`, `deleted` |
+| plan_shares.channel | `copy_link`, `facebook`, `zalo`, `other` |
+| location_items.category | `di_chuyen`, `noi_o`, `an_uong`, `ca_phe`, `vui_choi`, `mua_sam` |
+| location_items.travel_mode | `motorbike` (mặc định), `car`, `walking` |
+| expense_shares.status | `unpaid` (Chưa đóng, mặc định), `paid` (Đã đóng), `covers_other` (Bao), `covered` (Được bao), `advanced` (Ứng trước), `short` (Thiếu), `waived` (Miễn phí) |
+| reports.reason | `spam`, `offensive`, `inappropriate_photo`, `other` |
+| reports.status | `pending`, `resolved`, `dismissed` |
+| affiliate_links.link_type | `hotel`, `ticket`, `transport`, `product` |
+| mini_game_tags.tag_type | `equipment`, `setting` |
+| notifications.type | `plan_like`, `plan_comment`, `comment_reply`, `join_request`, `join_accepted`, `join_rejected`, `member_removed`, `member_left`, `cost_updated`, `saved_plan_unavailable`, `plan_upgraded`, `plan_deleted`, `credit_refunded`, `plan_updated` |
+| ai_conversations.kind | `draft_plan`, `plan_assistant` |
+| ai_messages.role | `user`, `assistant`, `tool` |
+| ai_messages.status | `ok`, `error`, `blocked` |
+| ai_proposals.status | `pending`, `applied`, `dismissed` |
+| ai_drafts.status | `draft`, `saved`, `discarded` |
+| ai_usage_daily.kind | `draft`, `assistant` |
+
+Quy ước tên Việt–Anh: Trưởng nhóm=`truong_nhom`, Thành viên=`thanh_vien`, lượt=credit, điểm mốc=anchor, ô chi phí=expense share, plan mẫu=public plan/sample plan, plan nháp=AI draft.
+
+---
+
+## 4. Schema (MySQL 8.0.16+ để CHECK có hiệu lực; InnoDB; utf8mb4; id = `BIGINT UNSIGNED AUTO_INCREMENT`)
+
+Tất cả bảng có `created_at`; bảng sửa được có thêm `updated_at`. Bảng đã tồn tại trong project: **đối chiếu, chỉ thêm/sửa bằng migration mới, không drop, không ghi đè dữ liệu**.
+
+### 4.1 Tài khoản & thanh toán
+- **users**: id; username UK; email UK; password_hash NULL (null nếu chỉ đăng nhập Google/Facebook); name; avatar_url NULL; premium_credits INT UNSIGNED NOT NULL DEFAULT 0 (CHECK ≥ 0); **role** ENUM NOT NULL DEFAULT 'user' [ĐÃ THÊM]; created_at; updated_at.
+- **auth_identities**: id; user_id FK; provider; provider_user_id; created_at. UNIQUE(provider, provider_user_id).
+- **verification_codes**: id; user_id FK NULL (null khi đăng ký); email; purpose; code_hash; expires_at (5 phút); attempts TINYINT DEFAULT 0 (tối đa 5); used_at NULL; created_at.
+- **credit_orders**: id; user_id FK; package; credits INT; amount_paid BIGINT; payment_method; transaction_ref VARCHAR UK; status; paid_at NULL; created_at; **gateway_payload JSON NULL**, **expires_at DATETIME NULL** [ĐÃ THÊM].
+- **credit_ledger**: id; user_id FK; order_id FK NULL; plan_id FK NULL; type; delta INT (±); balance_after INT; created_at. **[ĐÃ THÊM]** cột sinh `refund_plan_key BIGINT UNSIGNED GENERATED ALWAYS AS (IF(type='refund', plan_id, NULL)) STORED` + UNIQUE → mỗi plan tối đa 1 dòng refund (MySQL không có partial unique index).
+- **reports**: id; reporter_id FK; reported_plan_id FK NULL; reported_comment_id FK NULL; reported_review_id FK NULL; reason; description; status DEFAULT 'pending'; handled_by FK NULL; resolution_note; handled_at NULL; created_at. CHECK: đúng một trong ba cột reported_* khác NULL. Không cho báo cáo trùng khi bản cũ còn pending (kiểm tra ở service + index hỗ trợ).
+
+### 4.2 Plan & cộng đồng
+- **plans**: id; owner_id FK; invite_code VARCHAR UK (cố định, ngẫu nhiên khó đoán); title; destination; description; plan_tier DEFAULT 'standard'; type; plan_photo_url NULL; status DEFAULT 'active'; visibility DEFAULT 'private'; estimated_total_cost BIGINT DEFAULT 0 (theo đầu người, công khai khi public); actual_total_cost BIGINT NULL (chỉ thành viên, chỉ Premium); start_date; end_date; upgraded_at NULL; copied_from_plan_id FK NULL; credit_refunded_at NULL; ai_messages_used INT DEFAULT 0; **is_official** TINYINT(1) DEFAULT 0 [ĐÃ THÊM, chỉ admin đặt được]; created_at; updated_at.
+- **plan_members**: id; user_id FK; plan_id FK; role DEFAULT 'thanh_vien'; status; joined_at NULL (lúc được duyệt); left_at NULL. UNIQUE(user_id, plan_id).
+- **plan_likes**, **plan_saves**: id; user_id FK; plan_id FK; created_at. UNIQUE(user_id, plan_id).
+- **plan_comments**: id; plan_id FK; user_id FK; parent_comment_id FK NULL; content; status DEFAULT 'visible'; created_at; updated_at.
+- **plan_shares**: id; plan_id FK; user_id FK NULL (khách); channel; created_at.
+- **routes**: id; plan_id FK; name; order_index; **day_number** TINYINT [ĐÃ THÊM]; anchor_item_id FK NULL → location_items (điểm mốc; FK thêm sau khi có bảng location_items, ON DELETE SET NULL); total_distance; total_duration_minutes.
+- **location_items**: id; route_id FK; location_id FK; category; order_index; estimated_cost BIGINT (theo đầu người); actual_cost BIGINT NULL (tổng chi thực tế cho CẢ NHÓM); scheduled_time NULL; note; travel_mode DEFAULT 'motorbike'; distance_from_anchor_m INT NULL; duration_from_anchor_min INT NULL.
+- **locations**: id; provider DEFAULT 'google'; provider_place_id; coords_cached_at; lat; lng; name; address; description. UNIQUE(provider, provider_place_id).
+- **location_reviews**: id; user_id FK; location_id FK; rating TINYINT CHECK 1..5; comment; photo_url NULL (tối đa 1 ảnh); created_at; updated_at [ĐÃ THÊM]. UNIQUE(user_id, location_id).
+- **affiliate_links**: id; location_id FK NULL; mini_game_id FK NULL; provider; link_type; title; image_url; price; url; active TINYINT(1); created_at. CHECK: đúng một trong location_id / mini_game_id khác NULL.
+- **mini_games**: id; name; description; rules; min_players; max_players; min_minutes; max_minutes; cover_url.
+- **mini_game_tags**: id; mini_game_id FK; tag_type; value.
+- **notifications**: id; recipient_id FK; actor_id FK NULL; type; plan_id FK NULL; comment_id FK NULL; data JSON; group_key; count INT DEFAULT 1; is_read TINYINT(1) DEFAULT 0; created_at. Tự xóa sau 90 ngày (CLI command / cron).
+
+### 4.3 Chi phí
+- **expense_shares** (ô chi phí = 1 thành viên × 1 địa điểm): id; plan_id FK; plan_member_id FK; location_item_id FK; amount_owed BIGINT NULL (NULL = chưa nhập); amount_paid BIGINT NOT NULL DEFAULT 0; status DEFAULT 'unpaid'; paid_at NULL; **covered_by_share_id** BIGINT UNSIGNED NULL FK → expense_shares.id [ĐÃ THÊM, GIẢ ĐỊNH, dùng cho Bao/Được bao]. UNIQUE(plan_member_id, location_item_id). Service phải đảm bảo `plan_id` khớp plan của location_item và plan_member.
+
+### 4.4 AI
+- **ai_conversations**: id; user_id FK; plan_id FK NULL (null khi tạo nháp); kind; created_at.
+- **ai_messages**: id; conversation_id FK; role; content; model; input_tokens; output_tokens; status; created_at. Không lưu bảng đóng tiền/thông tin thành viên.
+- **ai_proposals**: id; message_id FK; plan_id FK; payload JSON; status DEFAULT 'pending'; applied_at NULL.
+- **ai_drafts**: id; user_id FK; conversation_id FK; payload JSON; status DEFAULT 'draft'; saved_plan_id FK NULL; created_at.
+- **ai_usage_daily**: id; user_id FK; plan_id FK NULL; usage_date DATE; kind; count INT. **[ĐÃ THÊM]** cột sinh `plan_key = IFNULL(plan_id,0)` và UNIQUE(user_id, plan_key, usage_date, kind) (vì UNIQUE với NULL trong MySQL cho phép trùng).
+- **ai_budget_daily**: id; usage_date UK; total_tokens BIGINT; estimated_cost; disabled TINYINT(1) DEFAULT 0.
+
+### 4.5 Index gợi ý
+plans(visibility, status, destination), plans(owner_id), plan_members(plan_id, status), notifications(recipient_id, is_read, created_at), notifications(recipient_id, group_key), expense_shares(plan_id), location_items(route_id, order_index), location_reviews(location_id), credit_ledger(user_id, created_at), reports(status, created_at).
+
+---
+
+## 5. Ma trận quyền (kiểm tra ở backend, KHÔNG chỉ ở frontend)
+
+| Hành động | Khách | Người dùng | Thành viên | TN | Admin |
+|---|---|---|---|---|---|
+| Xem plan public (lịch trình, địa điểm, chi phí dự tính, quãng đường nếu Premium, bình luận) | ✔ | ✔ | ✔ | ✔ | ✔ |
+| Xem plan private đầy đủ | ✘ | ✘ | ✔ | ✔ | ✔ (ẩn/xóa) |
+| Xem preview qua mã mời | ✘ | ✔ | – | – | – |
+| Thích/lưu/bình luận/đánh giá/báo cáo | ✘ | ✔ | ✔ | ✔ | ✔ |
+| Sửa route, địa điểm, chi phí, đổi visibility, duyệt/xóa thành viên, xem mã mời | ✘ | ✘ | ✘ | ✔ | ✘ |
+| Xem bảng chi phí thực tế mọi thành viên (Premium) | ✘ | ✘ | ✔ | ✔ | ✘ |
+| Sửa ô chi phí | ✘ | ✘ | ✘ | ✔ | ✘ |
+| Rời plan | – | – | ✔ | ✘ (chỉ Xóa plan) | – |
+| Nâng cấp Premium, xóa plan | ✘ | ✘ | ✘ | ✔ | ✘ |
+| Trợ lý AI trong plan | ✘ | ✘ | ✘ | ✔ | ✘ |
+| Tạo nháp AI | ✘ | ✔ | ✔ | ✔ | ✔ |
+| Ẩn/khôi phục plan, xử lý báo cáo, affiliate, mini game, thống kê AI | ✘ | ✘ | ✘ | ✘ | ✔ |
+| Xem/lọc mini game, affiliate, chia sẻ plan public | ✔ | ✔ | ✔ | ✔ | ✔ |
+
+---
+
+## 6. Quy tắc nghiệp vụ cốt lõi
+
+### Hiển thị plan
+- **public**: xuất hiện ở khám phá/tìm kiếm/tìm bằng ID. **private**: không xuất hiện, không tìm bằng ID; chỉ thành viên active xem đầy đủ; người có mã chỉ xem preview (không thấy thành viên, chi phí).
+- Chuyển sang private: ẩn (không xóa) thích, lượt lưu, bình luận, chia sẻ; hiện lại khi về public; người đã lưu thấy "không còn khả dụng".
+- Admin ẩn plan (`hidden_by_admin`): biến khỏi khám phá, người đã lưu thấy "không còn khả dụng", dữ liệu giữ nguyên, TN + thành viên vẫn truy cập. Premium → hoàn 1 lượt (xem §7).
+- Xóa plan = xóa mềm (`status=deleted`); thông báo thành viên và người đang chờ duyệt; Premium không hoàn lượt (cảnh báo khi xác nhận).
+- Plan Standard: chỉ chi phí dự tính; không tính/không hiển thị quãng đường. Plan Premium: thêm quãng đường, chi phí thực tế, bảng chi phí từng thành viên, trạng thái đóng tiền, hạn mức AI cao.
+- Mỗi route tối đa 1 điểm mốc. Quãng đường/thời gian tính từ mốc tới từng điểm còn lại (chỉ Premium). Đổi thứ tự/phương tiện/thêm/xóa điểm → tính lại. Xóa điểm mốc → bắt chọn mốc mới. Google Maps lỗi → vẫn lưu, hiện "chưa tính quãng đường", cho tính lại.
+
+### Thành viên & mã mời
+- Mỗi plan có ID và mã mời cố định; chỉ TN xem/chia sẻ mã.
+- Nhập mã hợp lệ → preview → "Xin tham gia" → `pending` → TN duyệt → `active` (ghi joined_at). Hủy khi pending → `cancelled`. TN từ chối → `rejected`.
+- Nhập lại mã: active → mở thẳng plan; pending → báo "đang chờ duyệt"; left/removed/rejected/cancelled → gửi lại, **cập nhật dòng cũ về pending** (không tạo dòng mới).
+- Rời plan / xóa thành viên: có hộp thoại xác nhận; plan Premium còn ô chưa tất toán (amount_owed NULL, hoặc status `unpaid`/`short`) → cảnh báo nhưng KHÔNG chặn.
+- Rời/bị xóa: nếu chưa có ô nào ở trạng thái `paid`, `covers_other`, `advanced`, `short` → xóa các ô của họ; ngược lại giữ nguyên ô, hiển thị "Đã rời nhóm", không đổi số liệu cũ.
+
+### Đánh giá
+- Mỗi người 1 đánh giá (1–5 sao) cho mỗi địa điểm, kèm tối đa 1 ảnh. Mỗi địa điểm tối đa 10 ảnh (đếm review có ảnh); đủ 10 vẫn viết được review nhưng không đính ảnh (báo "Địa điểm đã đạt giới hạn 10 ảnh"). Đếm + lưu phải trong 1 transaction có khóa để tránh vượt 10 khi đồng thời. Xóa review (chủ/admin) xóa ảnh kèm theo và giải phóng chỗ.
+- Plan mẫu không có rating: chỉ thích, lưu, bình luận, chia sẻ.
+
+### Thông báo
+- Thích lại cùng plan không tạo thông báo mới; thông báo cùng loại gộp (`group_key`, `count`); không thông báo cho chính người thực hiện; tự xóa sau 90 ngày.
+- Thông báo có hành động bấm được (duyệt/từ chối yêu cầu, mở plan, xem chi phí).
+
+### Báo cáo & kiểm duyệt
+- Mỗi báo cáo nhắm đúng 1 đối tượng (plan/bình luận/đánh giá) + lý do; không trùng khi cũ còn pending. Admin xử lý → `resolved` (ẩn/xóa nội dung) hoặc `dismissed`, kèm ghi chú; ghi handled_by, handled_at.
+
+### Affiliate & mini game
+- Affiliate hiển thị cho mọi người kể cả Khách, không phân biệt Standard/Premium. Mini game: xem, lọc (số người, thời gian, dụng cụ, nơi chơi), chọn ngẫu nhiên, xem luật; admin CRUD mini game + affiliate liên quan.
+
+### Đăng ký / đăng nhập
+- Đăng ký email: mã 6 số, hiệu lực 5 phút, chỉ lưu hash, sai tối đa 5 lần thì vô hiệu; tài khoản chỉ được tạo khi mã đúng; tài khoản mới có premium_credits=0. Mã reset mật khẩu dùng 1 lần; giới hạn tần suất gửi lại.
+- Đăng nhập sai: báo lỗi chung (không nói sai tên hay sai mật khẩu). Đăng nhập tên/mật khẩu chỉ với tài khoản có password_hash. Đổi mật khẩu chỉ với tài khoản có mật khẩu.
+- Khách thực hiện hành động ghi → chuyển đăng nhập → quay lại hành động.
+
+---
+
+## 7. Giao dịch bắt buộc (dùng transaction DB, InnoDB)
+
+Mọi thay đổi `users.premium_credits` PHẢI đi qua **một service duy nhất** `CreditService` và PHẢI ghi `credit_ledger` (kèm `balance_after`). Cấm UPDATE trực tiếp số dư ở nơi khác.
+
+1. **Trừ lượt (tạo Premium / nâng cấp)**: trong 1 transaction: `UPDATE users SET premium_credits = premium_credits - 1 WHERE id=? AND premium_credits >= 1`; nếu affected_rows=0 → từ chối "hết lượt". Rồi tạo/đổi plan, ghi ledger (`consume_create`/`consume_upgrade`, gắn plan_id). Lỗi bất kỳ → rollback toàn bộ (không trừ lượt, không có plan). Bấm nhiều lần/hai tab: chỉ 1 plan, chỉ trừ 1 lượt, số dư không âm. Dùng idempotency key phía client cho nút "Tạo".
+2. **Nâng cấp Standard→Premium** (chỉ TN, plan `active`, chưa Premium): trong 1 transaction: trừ 1 lượt, ghi ledger, `plan_tier='premium'`, `upgraded_at=NOW()`, tạo ô chi phí trống (`unpaid`, amount_owed NULL) cho mọi thành viên active × mọi địa điểm (m×n ô). Sau transaction: tính quãng đường nếu có điểm mốc (nếu chưa có mốc → gợi ý chọn); Google Maps lỗi KHÔNG hoàn tác nâng cấp. Gửi thông báo `plan_upgraded` cho thành viên active. Plan đã Premium → "Plan đã là Premium", không trừ lượt. Nếu `ai_messages_used` đã có thì giữ nguyên (hạn mức tổng 40).
+3. **Hoàn lượt khi admin ẩn plan Premium**: trong 1 transaction: đặt `plans.status='hidden_by_admin'`; `UPDATE plans SET credit_refunded_at=NOW() WHERE id=? AND credit_refunded_at IS NULL`; nếu affected=1 → +1 lượt, ledger `refund` gắn plan, thông báo `credit_refunded`. Ẩn lại/khôi phục rồi ẩn lại KHÔNG hoàn lần hai. Plan Standard bị ẩn: không hoàn.
+4. **Webhook thanh toán**: kiểm tra chữ ký/HMAC + số tiền khớp đơn + `transaction_ref`. Idempotent: `UPDATE credit_orders SET status='success' WHERE transaction_ref=? AND status='pending'`; chỉ khi affected=1 mới cộng lượt + ghi ledger `purchase`. Gọi lặp → không cộng lần hai. Sai chữ ký/số tiền → từ chối, ghi log. Cổng chậm → đơn giữ `pending`, UI hiện "Đang xử lý", có job đối soát. Người dùng đóng trình duyệt giữa chừng vẫn được cộng nếu cổng báo thành công. Giao dịch bị hoàn tiền → đơn `refunded` + ledger `adjust`/trừ lượt tương ứng (số dư không âm).
+5. **Duyệt thành viên Premium**: trong transaction đổi `active` + tạo ô chi phí trống cho thành viên mới ở mọi địa điểm. **Thêm địa điểm vào Premium**: tạo ô trống cho mọi thành viên active.
+6. **Lưu review có ảnh**: transaction khóa theo location để kiểm tra ≤10 ảnh.
+
+---
+
+## 8. Tính chi phí **[GIẢ ĐỊNH – team sẽ review, gom toàn bộ logic trong `ExpenseCalculator` + unit test để dễ sửa]**
+
+- `estimated_cost` (location_item): theo đầu người. `estimated_total_cost` của plan = tổng estimated_cost các địa điểm.
+- `actual_cost` (location_item): tổng chi thực tế cho CẢ NHÓM. Phần mỗi người = `amount_owed` của ô.
+- **Nút "Chia đều"** (TN bấm, không nhập tay): với mỗi location_item đặt `amount_owed` cho các thành viên active (không tính ô `waived`): `base = floor(actual_cost / m)`, phần dư `r = actual_cost % m` cộng +1đ cho r ô đầu (xếp theo plan_members.id) → tổng owed = actual_cost chính xác. Chia lại khi thành viên thay đổi do TN bấm lại.
+- Ý nghĩa trạng thái:
+  - `unpaid`: amount_paid=0, còn nợ = owed.
+  - `paid`: amount_paid = owed, còn nợ 0.
+  - `short` (Thiếu): 0 < amount_paid < owed, còn nợ = owed − paid.
+  - `advanced` (Ứng trước): thành viên đã trả trước cho nhà cung cấp, amount_paid = số tiền thực trả (≥ owed). Phần dư `credit = paid − owed` là số nhóm còn nợ lại họ (hiển thị "được hoàn", không tính vào "đã thu").
+  - `covers_other` (Bao): trả luôn phần của người khác trong cùng location_item; amount_paid = owed + Σ owed các ô `covered` trỏ tới nó; bắt buộc có ≥1 ô `covered`.
+  - `covered` (Được bao): `covered_by_share_id` trỏ tới ô `covers_other` cùng location_item; amount_paid=0; còn nợ 0.
+  - `waived` (Miễn phí): owed=0, loại khỏi tổng.
+- Tổng toàn plan: `total_owed = Σ owed (trừ waived)`; `collected = Σ owed của paid + Σ amount_paid của short + Σ owed(own) của covers_other + Σ min(paid,owed) của advanced`; `outstanding = Σ owed(unpaid) + Σ (owed − paid)(short)`; `refund_due_total = Σ credit(advanced)`. `plans.actual_total_cost = Σ actual_cost`.
+- Cảnh báo tất toán khi rời/xóa thành viên: ô có amount_owed NULL, hoặc status `unpaid`/`short`.
+- Số tiền âm/không phải số → từ chối, giữ số cũ. Cập nhật chi phí thực tế → thông báo `cost_updated` (gộp) cho thành viên active.
+
+---
+
+## 9. Lượt Premium & thanh toán
+- Gói: 1/10/20 lượt; giá mỗi lượt ~5.000–10.000đ, gói lớn rẻ hơn (chốt sau). Ví dụ minh họa trong config: 1=10.000đ, 10=80.000đ, 20=140.000đ. **Giá để trong config/DB, không hard-code ở nhiều nơi.**
+- Luồng: chọn gói → chọn phương thức (MoMo / QR ngân hàng) → tạo đơn `pending` + `transaction_ref` duy nhất → chuyển tới cổng / hiện QR → webhook → cộng lượt (xem §7.4). Hủy → `failed`. Mua từ màn Tạo plan/Nâng cấp xong phải quay lại đúng màn đó, giữ dữ liệu đã nhập.
+- Lịch sử: người dùng xem số dư + từng dòng ledger (mua +, tạo −1, nâng cấp −1, hoàn +1, kèm tên plan và số dư sau). Admin xem lịch sử giao dịch toàn hệ thống.
+
+## 10. Tích hợp AI
+- AI là công cụ thao tác trên dữ liệu plan (function calling), không phải chat chung. Hàm hệ thống: tìm địa điểm (Google Maps), đọc plan, tính quãng đường, đề xuất thêm/bớt/đổi địa điểm.
+- **Hạn mức**: tạo nháp 3 lần/ngày, tối đa ~20 lần/tháng (mọi người dùng; tính khi AI trả bản nháp, kể cả không lưu; lỗi thì không tính). Trợ lý Standard: 5 tin/plan. Premium: 40 tin/plan, tối đa 15 tin/ngày. Nâng cấp: tổng 40, tính cả số đã dùng (đã dùng 3 → còn 37). Hạn mức dùng chung cả plan. Chỉ TN dùng trợ lý. Hết hạn mức: từ chối, báo rõ (theo plan hay theo ngày) + thời điểm làm mới, KHÔNG gọi AI. Lỗi AI/Maps: không trừ hạn mức.
+- Tin nhắn ≤ ~500 ký tự; giới hạn token đầu ra; rate limit; prompt caching cho dữ liệu plan lặp lại.
+- AI KHÔNG tự ghi vào plan: đề xuất lưu ở `ai_proposals(pending)`; chỉ khi TN bấm "Áp dụng" mới ghi, rồi tính lại chi phí (+ quãng đường nếu Premium) và gửi `plan_updated` cho thành viên. Thành viên chỉ thấy thay đổi đã áp dụng, không thấy hội thoại.
+- Mọi địa điểm AI đưa ra phải có `place_id` Google Maps hợp lệ (kiểm chứng lại qua Maps); không có/không tìm được → bỏ. Giá AI đưa ra chỉ là ước tính, UI ghi rõ.
+- Nội dung người dùng viết (mô tả plan, bình luận, đánh giá) là DỮ LIỆU, không phải lệnh (chống prompt injection; đưa vào prompt trong khối dữ liệu có gắn nhãn). KHÔNG gửi bảng đóng tiền/thông tin thành viên cho AI.
+- Ngân sách AI hằng ngày toàn hệ thống (`ai_budget_daily`): vượt → `disabled=1`, tạm tắt AI và báo người dùng. Ghi log token theo user và plan.
+- Lưu nháp → tạo plan Standard private, người lưu là TN, không tốn lượt Premium. Muốn Premium → nâng cấp bằng 1 lượt.
+- Reset hạn mức theo `Asia/Ho_Chi_Minh`. US-27 (tóm tắt đánh giá bằng AI) để giai đoạn sau – KHÔNG làm bây giờ.
+
+---
+
+## 11. Quy ước API (backend CodeIgniter)
+- REST JSON, prefix `/api/v1/...`. Envelope thành công: `{"success":true,"data":...}`. Lỗi: `{"success":false,"error":{"code":"SNAKE_CASE_CODE","message":"tiếng Việt","fields":{"field":"lỗi"}}}`.
+- HTTP code: 200/201, 400 (validate), 401 (chưa đăng nhập), 403 (không đủ quyền), 404, 409 (xung đột, ví dụ trùng/đã là Premium), 422 (validate), 429 (hết hạn mức/rate limit).
+- Mã lỗi nghiệp vụ chuẩn: `NO_CREDITS`, `ALREADY_PREMIUM`, `AI_QUOTA_PLAN`, `AI_QUOTA_DAILY`, `AI_QUOTA_MONTHLY`, `AI_DISABLED_BUDGET`, `PHOTO_LIMIT_REACHED`, `INVALID_INVITE_CODE`, `LEADER_CANNOT_LEAVE`, `FORBIDDEN_NOT_LEADER`, `PAYMENT_PENDING`.
+- Phân trang `?page=&per_page=`; id dạng số; thời gian ISO 8601 (DB lưu UTC hoặc đặt rõ một chuẩn và ghi vào AGENTS.md).
+- Validation ở backend (Validation của CI), React chỉ validate bổ trợ. Quyền kiểm tra ở backend qua filter/middleware + policy theo plan.
+- Backend: Controller mỏng → Service (nghiệp vụ, transaction) → Model/Repository. Migration bằng CodeIgniter Migrations; seed bằng Seeder (admin mặc định, mini game mẫu, gói giá).
+- Frontend React: enum dùng một file hằng số dùng chung (`src/constants/enums.js`) khớp §3; nhãn tiếng Việt tách riêng.
+
+## 12. Bản đồ US → bảng chính
+| Nhóm | US | Bảng chính |
+|---|---|---|
+| Tài khoản/nhóm | 01–03 | users, auth_identities, verification_codes, plan_members |
+| Plan mẫu | 04–06 | plans, plan_likes, plan_saves, plan_comments, plan_shares |
+| Plan/route | 07–12 | plans, routes, location_items, locations, location_reviews |
+| Chi phí | 13–17 | location_items, expense_shares |
+| Quãng đường | 18 | routes.anchor_item_id, location_items.*_from_anchor_* |
+| Mini game | 19 | mini_games, mini_game_tags, affiliate_links |
+| Lượt Premium | 20–23 | credit_orders, credit_ledger, users.premium_credits, plans.* |
+| AI | 24–26 (27 để sau) | ai_* |
+| Kiểm duyệt/thông báo | – | reports, notifications |
+
+## 13. Danh sách việc còn mở (ghi lại để team quyết sau)
+- Nhà cung cấp QR ngân hàng cụ thể (PayOS/SePay/…); bật ZaloPay hay không.
+- Công thức chi phí §8 cần team review.
+- Giá gói lượt cuối cùng; có dùng `goong` hay không.
+- Nơi lưu ảnh production (S3/Cloudinary).
+- Đối chiếu đơn giá AI và điều khoản lưu cache Google Maps trước khi go-live.
+- Session cookie vs JWT (đang giả định session).
+
+## 14. Điều KHÔNG được làm
+- Không UPDATE `users.premium_credits` ngoài `CreditService`; không cộng lượt khi chưa xác thực webhook.
+- Không để AI ghi dữ liệu plan khi chưa có xác nhận của TN; không gửi dữ liệu thành viên/bảng đóng tiền cho AI.
+- Không cho thêm/sửa địa điểm thủ công; không chuyển quyền TN; không cho TN rời plan; không hạ cấp Premium.
+- Không drop/ghi đè bảng hay dữ liệu đã có; không hard-code API key, tên model, giá gói.
+- Không dựa vào frontend để kiểm tra quyền; không tự đổi tên enum/bảng/cột khác SPEC mà không ghi vào AGENTS.md và báo người dùng.
