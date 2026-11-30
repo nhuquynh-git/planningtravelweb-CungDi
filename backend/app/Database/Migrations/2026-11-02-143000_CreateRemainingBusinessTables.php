@@ -338,12 +338,22 @@ class CreateRemainingBusinessTables extends Migration
              ADD CONSTRAINT chk_minigame_post_reports_status
                  CHECK (status IN (\'pending\', \'resolved\')),
              ADD CONSTRAINT chk_minigame_post_reports_resolution
-                 CHECK (resolution IS NULL OR resolution IN (\'keep\', \'hide\', \'delete\')),
-             ADD CONSTRAINT chk_minigame_post_reports_review_state CHECK (
-                 (status = \'pending\' AND resolution IS NULL AND reviewed_by_user_id IS NULL AND reviewed_at IS NULL)
-                 OR
-                 (status = \'resolved\' AND resolution IS NOT NULL AND reviewed_by_user_id IS NOT NULL AND reviewed_at IS NOT NULL)
-             )'
+                 CHECK (resolution IS NULL OR resolution IN (\'keep\', \'hide\', \'delete\'))'
+        );
+        // MySQL 8.0.16+ từ chối CHECK trực tiếp trên cột tham gia FK (reviewed_by_user_id).
+        // Dùng cột sinh để giữ nguyên ngữ nghĩa mà không vi phạm giới hạn của InnoDB.
+        $this->db->query(
+            'ALTER TABLE minigame_post_reports
+             ADD COLUMN review_state_key TINYINT UNSIGNED GENERATED ALWAYS AS (
+                 CASE
+                     WHEN status = \'pending\' AND resolution IS NULL
+                          AND reviewed_by_user_id IS NULL AND reviewed_at IS NULL THEN 1
+                     WHEN status = \'resolved\' AND resolution IS NOT NULL
+                          AND reviewed_by_user_id IS NOT NULL AND reviewed_at IS NOT NULL THEN 2
+                     ELSE 0
+                 END
+             ) VIRTUAL,
+             ADD CONSTRAINT chk_minigame_post_reports_review_state CHECK (review_state_key > 0)'
         );
     }
 

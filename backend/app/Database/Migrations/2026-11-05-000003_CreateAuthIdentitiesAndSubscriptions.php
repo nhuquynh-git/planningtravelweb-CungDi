@@ -7,8 +7,8 @@ namespace App\Database\Migrations;
 use CodeIgniter\Database\Migration;
 
 /**
- * - auth_identities: đăng nhập Google/Facebook (ER: AUTH_IDENTITY)
- * - subscriptions : gói Premium tháng/năm/trọn đời (ER: SUBSCRIPTION, màn hình Premium)
+ * - subscriptions: gói Premium tháng/năm/trọn đời (ER: SUBSCRIPTION, màn hình Premium)
+ * - auth_identities: do Shield tạo; xem migration bổ sung 2026-11-30-100000.
  *
  * PASSWORD_RESET_CODE của ER được thay bằng bảng `email_otps` đã có (purpose = reset),
  * vì bảng đó còn phục vụ đăng ký khi user chưa được tạo.
@@ -17,22 +17,10 @@ class CreateAuthIdentitiesAndSubscriptions extends Migration
 {
     public function up(): void
     {
-        $this->forge->addField([
-            'id'               => ['type' => 'int', 'constraint' => 11, 'unsigned' => true, 'auto_increment' => true],
-            'user_id'          => ['type' => 'int', 'constraint' => 11, 'unsigned' => true],
-            'provider'         => ['type' => 'varchar', 'constraint' => 16],
-            'provider_user_id' => ['type' => 'varchar', 'constraint' => 191],
-            'created_at'       => ['type' => 'datetime', 'null' => true],
-        ]);
-        $this->forge->addKey('id', true);
-        $this->forge->addUniqueKey(['provider', 'provider_user_id'], 'uq_auth_identities_provider_user');
-        $this->forge->addUniqueKey(['user_id', 'provider'], 'uq_auth_identities_user_provider');
-        $this->forge->addForeignKey('user_id', 'users', 'id', 'RESTRICT', 'RESTRICT', 'fk_auth_identities_user');
-        $this->forge->createTable('auth_identities', false, ['ENGINE' => 'InnoDB']);
-        $this->db->query(
-            'ALTER TABLE auth_identities
-             ADD CONSTRAINT chk_auth_identities_provider CHECK (provider IN (\'google\', \'facebook\'))'
-        );
+        // auth_identities DOES NOT belong to this migration: Shield already creates it
+        // (2020-12-28-223112). Creating it here failed with "table already exists" and
+        // aborted the whole chain. Its SPEC compatibility columns are added later by
+        // 2026-11-30-100000_CreateGroup1AuthSchema.php (generated provider columns).
 
         $this->forge->addField([
             'id'              => ['type' => 'int', 'constraint' => 11, 'unsigned' => true, 'auto_increment' => true],
@@ -69,7 +57,7 @@ class CreateAuthIdentitiesAndSubscriptions extends Migration
 
     public function down(): void
     {
+        // Không drop auth_identities: bảng thuộc Shield, giữ nguyên dữ liệu đăng nhập.
         $this->forge->dropTable('subscriptions');
-        $this->forge->dropTable('auth_identities');
     }
 }
