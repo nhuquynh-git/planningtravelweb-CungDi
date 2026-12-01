@@ -24,6 +24,7 @@ class CreateGroup1PlanSchema extends Migration
 
     public function up(): void
     {
+        $this->db->resetDataCache(); // fieldExists có cache theo connection giữa các test refresh
         if (! $this->db->tableExists('plans')) {
             throw new \RuntimeException('Bảng plans phải tồn tại trước migration Nhóm 1.');
         }
@@ -35,6 +36,7 @@ class CreateGroup1PlanSchema extends Migration
 
     public function down(): void
     {
+        $this->db->resetDataCache();
         // Rollback cần chịu lỗi: migration 000001/000002 down() sẽ tự tháo phần của chúng.
         if ($this->db->tableExists('plan_members')) {
             foreach (['chk_plan_members_joined_v2', 'chk_plan_members_status_v2'] as $check) {

@@ -17,9 +17,10 @@ function getToken() {
 async function request(endpoint, options = {}) {
     const token = getToken();
     
+    const isFormData = typeof FormData !== 'undefined' && options.body instanceof FormData;
     const headers = {
         Accept: "application/json",
-        "Content-Type": "application/json",
+        ...(isFormData ? {} : { "Content-Type": "application/json" }),
         ...options.headers,
     };
 
@@ -38,7 +39,7 @@ async function request(endpoint, options = {}) {
             // Include credentials for cookie-based auth
             credentials: 'include',
         });
-    } catch (networkErr) {
+    } catch {
         throw new Error('Không thể kết nối đến máy chủ backend tại ' + API_BASE_URL + ' (Failed to fetch). Vui lòng kiểm tra backend server.');
     }
 
@@ -57,7 +58,7 @@ async function request(endpoint, options = {}) {
             localStorage.removeItem(TOKEN_KEY);
             localStorage.removeItem('auth_user');
         }
-        throw new Error(data.message || "API request failed");
+        throw new Error(data.message || `Yêu cầu thất bại (${response.status}) tại ${normalizedEndpoint}`);
     }
 
     return data;
@@ -76,6 +77,12 @@ export const api = {
         request(endpoint, {
             method: "PUT",
             body: JSON.stringify(body),
+        }),
+
+    upload: (endpoint, formData) =>
+        request(endpoint, {
+            method: "POST",
+            body: formData,
         }),
 
     delete: (endpoint) =>

@@ -1,0 +1,33 @@
+// Nhãn tiếng Việt tách riêng khỏi enum (AGENTS.md §5).
+export const PLAN_TYPE_LABELS = {
+  nghi_duong: 'Nghỉ dưỡng',
+  sinh_thai: 'Sinh thái',
+  kham_pha: 'Khám phá, mạo hiểm',
+  mao_hiem: 'Mạo hiểm',
+  giai_tri: 'Giải trí',
+};
+
+export const VISIBILITY_LABELS = {
+  private: 'Riêng tư',
+  public: 'Công khai',
+};
+
+export const CATEGORY_LABELS = {
+  di_chuyen: 'Di chuyển',
+  noi_o: 'Nơi ở',
+  an_uong: 'Ăn uống',
+  ca_phe: 'Cà phê',
+  vui_choi: 'Vui chơi',
+  mua_sam: 'Mua sắm',
+};
+
+export const TRAVEL_MODE_LABELS = {
+  motorbike: 'Xe máy',
+  car: 'Ô tô',
+  walking: 'Đi bộ',
+};
+
+export const formatVnd = (value) => {
+  const number = Number(value ?? 0);
+  return `${number.toLocaleString('vi-VN')}đ`;
+};

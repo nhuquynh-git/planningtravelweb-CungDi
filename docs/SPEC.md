@@ -33,7 +33,7 @@ Web cho phép: tạo plan du lịch (nhiều route, mỗi route nhiều địa �
 6. Tham gia plan chỉ bằng mã mời + TN duyệt. Plan private không tìm được bằng ID.
 7. Người ngoài (kể cả Khách) xem được quãng đường & thời gian của plan Premium **public**. Không xem được chi phí thực tế, bảng chi phí, danh sách thành viên.
 8. Thành viên active của plan Premium xem được bảng chi phí của TẤT CẢ thành viên; chỉ TN sửa. Web chỉ ghi sổ, không giữ/chuyển tiền giữa thành viên.
-9. Dữ liệu địa điểm lấy từ Google Maps, không ai thêm/sửa địa điểm thủ công. Cache theo điều khoản nhà cung cấp (`coords_cached_at`); lưu lâu dài chỉ `place_id`, các trường khác phải làm mới định kỳ (nhóm tự đối chiếu điều khoản hiện hành).
+9. Dữ liệu địa điểm lấy từ **OpenStreetMap qua Nominatim** (đã chấp thuận thay Google Maps để tránh chi phí/thẻ thanh toán), không ai thêm/sửa địa điểm thủ công. Cache theo điều khoản Nominatim (`coords_cached_at`); lưu lâu dài `osm_type/osm_id` làm `provider_place_id`, các trường khác làm mới định kỳ. Giới hạn 1 request/giây, không autocomplete, gửi `User-Agent` có contact.
 10. **[ĐÃ THÊM]** `users.role` (`user`|`admin`); admin tạo bằng seed script, không có màn đăng ký admin.
 11. **[ĐÃ THÊM]** 1 route = 1 ngày: `routes.day_number` (1..số ngày của plan).
 12. **[ĐÃ THÊM]** Plan mẫu = mọi plan `public` do người dùng tạo; admin cũng đăng được (cột `plans.is_official`).
@@ -43,7 +43,7 @@ Web cho phép: tạo plan du lịch (nhiều route, mỗi route nhiều địa �
 16. Số tiền: lưu **số nguyên VND** (`BIGINT`), không số lẻ.
 17. Múi giờ reset hạn mức AI theo ngày/tháng: `Asia/Ho_Chi_Minh`.
 18. Xác thực **[GIẢ ĐỊNH]**: session cookie httpOnly + CSRF (SPA React cùng site). Google/Facebook qua OAuth2 (thư viện PHP sẵn có, ví dụ `league/oauth2-client`).
-19. `locations.provider`: enum `google|goong`, mặc định `google`; hiện chỉ dùng `google`.
+19. `locations.provider`: enum `google|goong|osm` (đã thêm `osm` cho Nominatim), mặc định `osm`; hiện chỉ dùng `osm`. Các bản ghi cũ giữ `google` để không ghi đè dữ liệu.
 20. Ảnh: chưa có nơi lưu → viết lớp `StorageInterface` + driver `LocalStorage` (thư mục public upload), DB chỉ lưu URL/đường dẫn tương đối. Sau này đổi S3/Cloudinary không sửa code nghiệp vụ. **[GIẢ ĐỊNH]** chỉ nhận jpg/png/webp, tối đa 5 MB, đổi tên file ngẫu nhiên.
 21. Cổng thanh toán ban đầu: **MoMo** và **QR ngân hàng**. Viết `PaymentGatewayInterface` với driver `MomoGateway`, `BankQrGateway` (xác nhận qua webhook của nhà cung cấp QR, ví dụ PayOS/SePay – chọn sau), và `MockGateway` để test. `zalopay` có trong enum nhưng tắt bằng config.
 22. AI: gọi qua server bằng function calling, qua `AiProviderInterface`. Mặc định chọn mô hình rẻ nhất đủ chất lượng: **Claude Haiku 5.5** (`claude-haiku-5-5`), tên model + API key để trong `.env` (`AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`), không hard-code. Chỉ nâng lên mô hình đắt hơn nếu chất lượng chọn địa điểm không đạt, khi đó phải hạ hạn mức. Đơn giá phải đối chiếu trang giá chính thức trước khi chốt.
@@ -289,5 +289,7 @@ Schema đã được tạo bởi migration `2026-11-30-100000` → `100900`. Cá
 5. **Bảng/cột ngoài SPEC được giữ nguyên** theo `docs/AUDIT.md` §5 (Shield, legacy plan/expense/minigame, `subscriptions`, `email_otps`, `user_profiles`, `mini_game_rule_steps`, `test_connection`, `rating_avg/rating_count`, `plans` counters, v.v.). Không drop.
 6. **Timestamp:** bảng cũ có `created_at` nullable; bảng mới dùng `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP`. Chuẩn hóa `NOT NULL` toàn hệ thống để sau.
 7. **Thứ tự FK đặc biệt:** `reports.reported_review_id` ban đầu là cột thường; FK sang `location_reviews` được thêm ở migration `100800`, sau khi bảng đích tồn tại.
+8. **API (GĐ1, đã chấp thuận):** giữ prefix `/api` và envelope `status/message/data` của code cũ thay vì `/api/v1` + `success/error` ở §11, để không vỡ luồng đăng nhập/frontend hiện có. Đây là deviation tạm; khi chuyển đổi phải sửa đồng bộ backend + frontend.
+9. **Nguồn địa điểm (đã chấp thuận):** bỏ Google Maps, dùng Nominatim/OpenStreetMap. `locations.provider` thêm `osm` và mặc định `osm` (migration `101000`); dữ liệu cũ giữ nguyên. Không gọi autocomplete, throttle 1 req/giây, `User-Agent` có `LOCATION_CONTACT_EMAIL`. Google/Goong vẫn là giá trị enum dự phòng nhưng không dùng.
 
 Các mục trên là **ngoại lệ đã chấp thuận**, không phải thiết kế mới; khi chốt map enum/xóa legacy phải cập nhật lại §3/§4 trong cùng commit.

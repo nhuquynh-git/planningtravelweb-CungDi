@@ -26,7 +26,7 @@ export default function Register() {
     const [otpTimer, setOtpTimer] = useState(60);
     const [canResend, setCanResend] = useState(false);
     const [otpError, setOtpError] = useState('');
-    const [isOtpExpired, setIsOtpExpired] = useState(false);
+    const [_isOtpExpired, setIsOtpExpired] = useState(false);
     const [devOtpPreview, setDevOtpPreview] = useState(null);
 
     // General UI State

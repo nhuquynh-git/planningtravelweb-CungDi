@@ -19,6 +19,7 @@ class CreateGroup1AuthSchema extends Migration
 {
     public function up(): void
     {
+        $this->db->resetDataCache();
         $this->addUsersColumns();
         $this->backfillUsers();
         $this->addAuthIdentityCompatibility();
@@ -26,6 +27,7 @@ class CreateGroup1AuthSchema extends Migration
 
     public function down(): void
     {
+        $this->db->resetDataCache();
         // Chỉ tháo CHECK/UNIQUE. Giữ lại cột tương thích để lần migrate lại (refresh
         // trong PHPUnit) luôn idempotent và không phá dữ liệu đăng nhập Shield.
         foreach ([

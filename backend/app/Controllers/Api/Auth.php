@@ -159,11 +159,37 @@ class Auth extends BaseApiController
 
             $profile = $this->authService->getUserProfile($user['id']);
             $user['profile'] = $profile;
+            $user['stats']   = $this->authService->getAccountStats((int) $user['id']);
 
             return $this->success($user);
         } catch (\Throwable $e) {
             log_message('error', 'Auth me error: ' . $e->getMessage());
             return $this->error('Lỗi khi lấy thông tin người dùng', 500);
+        }
+    }
+
+    /**
+     * POST /api/auth/avatar (multipart: avatar)
+     */
+    public function avatar(): ResponseInterface
+    {
+        try {
+            $currentUser = $this->authService->getCurrentUser();
+            if ($currentUser === null) {
+                return $this->error('Vui lòng đăng nhập', 401);
+            }
+            $data = $this->authService->saveAvatar((int) $currentUser['id'], $this->request->getFile('avatar'));
+
+            return $this->success($data, 'Đã cập nhật ảnh đại diện');
+        } catch (\RuntimeException $e) {
+            $code = $e->getCode();
+            $status = in_array($code, [401, 403, 404, 422], true) ? $code : 400;
+
+            return $this->error($e->getMessage(), $status);
+        } catch (\Throwable $e) {
+            log_message('error', 'Auth avatar error: ' . $e->getMessage());
+
+            return $this->error('Không thể cập nhật ảnh đại diện', 500);
         }
     }
 

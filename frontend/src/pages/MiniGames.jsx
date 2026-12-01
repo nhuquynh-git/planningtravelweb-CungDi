@@ -1,0 +1,120 @@
+import { useEffect, useState } from 'react';
+import { Link, useNavigate } from 'react-router-dom';
+import Icon from '../components/Icons';
+import { AffiliateSection, LoadingStatus, EmptyState } from '../components';
+import { miniGameService } from '../services/miniGameService';
+
+const DURATIONS = [
+  ['', 'Tất cả'], ['under15', 'Dưới 15 phút'], ['15-30', '15 đến 30 phút'],
+  ['30-60', '30 đến 60 phút'], ['over60', 'Trên 60 phút'],
+];
+const EQUIPMENT = [
+  ['', 'Tất cả'], ['none', 'Không cần gì'], ['paper', 'Giấy bút'],
+  ['cards', 'Bài, thẻ'], ['phone', 'Điện thoại'], ['ball', 'Bóng, đồ chơi'],
+];
+const SETTINGS = [
+  ['', 'Tất cả'], ['car', 'Trên xe'], ['table', 'Quanh bàn ăn'],
+  ['room', 'Trong phòng'], ['outdoor', 'Bãi biển, ngoài trời'],
+];
+
+const initial = { players: 5, duration: '', equipment: '', setting: '' };
+
+export default function MiniGames() {
+  const navigate = useNavigate();
+  const [filters, setFilters] = useState(initial);
+  const [games, setGames] = useState([]);
+  const [affiliates, setAffiliates] = useState([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+
+  useEffect(() => {
+    let alive = true;
+    Promise.all([miniGameService.list(filters), miniGameService.affiliates()])
+      .then(([rows, ads]) => { if (alive) { setGames(rows); setAffiliates(ads); } })
+      .catch((err) => { if (alive) setError(err.message); })
+      .finally(() => { if (alive) setLoading(false); });
+    return () => { alive = false; };
+  }, [filters]);
+
+  const set = (key, value) => {
+    setLoading(true);
+    setFilters((prev) => ({ ...prev, [key]: value }));
+  };
+  const pickRandom = async () => {
+    try {
+      const game = await miniGameService.random(filters);
+      if (game) navigate(`/mini-games/${game.id}`);
+      else setError('Không có mini game phù hợp với bộ lọc.');
+    } catch (err) { setError(err.message); }
+  };
+
+  return (
+    <div className="page-shell">
+      <div className="page-heading">
+        <div>
+          <h2>Gợi ý mini game cho chuyến đi</h2>
+          <p>Chọn số người và thời gian, mình gợi ý trò chơi hợp với nhóm bạn.</p>
+        </div>
+      </div>
+      {error && <div className="inline-error">{error}</div>}
+
+      <section className="game-filters">
+        <div className="filter-row">
+          <span className="filter-label">Số người chơi</span>
+          <div className="stepper">
+            <button type="button" aria-label="Giảm số người" onClick={() => set('players', Math.max(1, filters.players - 1))}>−</button>
+            <strong>{filters.players} người</strong>
+            <button type="button" aria-label="Tăng số người" onClick={() => set('players', filters.players + 1)}>+</button>
+          </div>
+        </div>
+        <ChipFilter label="Thời gian chơi" options={DURATIONS} value={filters.duration} onChange={(v) => set('duration', v)} />
+        <ChipFilter label="Dụng cụ cần có" options={EQUIPMENT} value={filters.equipment} onChange={(v) => set('equipment', v)} />
+        <ChipFilter label="Chơi ở đâu" options={SETTINGS} value={filters.setting} onChange={(v) => set('setting', v)} />
+        <div className="filter-actions">
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setLoading(true); setFilters(initial); }}>Xóa bộ lọc</button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={pickRandom}><Icon name="game" size={16} /> Chọn ngẫu nhiên</button>
+        </div>
+      </section>
+
+      <h3 className="game-count">{games.length} trò phù hợp</h3>
+      {loading && <LoadingStatus label="Đang tải mini game..." />}
+      {!loading && games.length === 0 && <EmptyState title="Không có trò phù hợp" message="Thử đổi bộ lọc hoặc xóa lọc." />}
+      <div className="game-grid">
+        {games.map((game) => (
+          <Link key={game.id} to={`/mini-games/${game.id}`} className="game-card">
+            <div className="game-cover">
+              <span>ẢNH</span>
+              <span className="game-badge">{(game.tags ?? []).find((t) => t.tag_type === 'equipment')?.value || '—'}</span>
+            </div>
+            <div className="game-body">
+              <strong>{game.name}</strong>
+              <p>{game.description}</p>
+              <div className="game-meta">
+                <span>{game.min_players}–{game.max_players} người</span>
+                <span>{game.min_minutes}–{game.max_minutes} phút</span>
+              </div>
+              <span className="game-more">Xem luật chơi →</span>
+            </div>
+          </Link>
+        ))}
+      </div>
+
+      <AffiliateSection affiliates={affiliates} />
+    </div>
+  );
+}
+
+function ChipFilter({ label, options, value, onChange }) {
+  return (
+    <div className="filter-row">
+      <span className="filter-label">{label}</span>
+      <div className="chip-row">
+        {options.map(([key, text]) => (
+          <button key={key} type="button" className={`chip ${value === key ? 'is-active' : ''}`} onClick={() => onChange(key)}>
+            {text}
+          </button>
+        ))}
+      </div>
+    </div>
+  );
+}

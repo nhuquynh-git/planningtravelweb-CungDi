@@ -3,3 +3,8 @@ export { default as EmptyState } from "./EmptyState.jsx";
 export { default as ValidationErrorSummary } from "./ValidationErrorSummary.jsx";
 export { default as PermissionDenied } from "./PermissionDenied.jsx";
 export { default as ConfirmDialog } from "./ConfirmDialog.jsx";
+export { default as AppHeader } from "./AppHeader.jsx";
+export { default as Modal } from "./Modal.jsx";
+export { default as PlanCard } from "./PlanCard.jsx";
+export { default as Icon } from "./Icons.jsx";
+export { default as AffiliateSection } from "./AffiliateSection.jsx";

@@ -18,6 +18,7 @@ class CreateGroup1ReportsSchema extends Migration
 {
     public function up(): void
     {
+        $this->db->resetDataCache();
         if (! $this->db->tableExists('reports')) {
             $this->createReports();
 
@@ -29,6 +30,7 @@ class CreateGroup1ReportsSchema extends Migration
 
     public function down(): void
     {
+        $this->db->resetDataCache();
         if (! $this->db->tableExists('reports')) {
             return;
         }

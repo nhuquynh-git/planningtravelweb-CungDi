@@ -8,9 +8,10 @@
 ## Trạng thái (cập nhật 30/11/2026)
 
 - **Schema đã hoàn tất**: 27 bảng SPEC; migration `2026-11-30-100000` → `100900` đã chạy success trên `travel_planner_db`.
-- Kiểm tra: `docker compose exec -T php php spark check:schema` → **PASS 12/12**. `composer test` → **11/11 pass** (1 warning "no coverage driver" do cấu hình PHPUnit, không phải lỗi code).
+- Kiểm tra: `docker compose exec -T php php spark check:schema` → **PASS 12/12**. `composer test` → **17/17 pass** (1 warning "no coverage driver" do cấu hình PHPUnit, không phải lỗi code).
 - Seed: `php spark db:seed AdminFromEnvSeeder` (bắt buộc `ADMIN_EMAIL/ADMIN_USERNAME/ADMIN_PASSWORD` trong `.env`), `php spark db:seed MiniGameSampleSeeder` (3 game mẫu + tag; **không seed plan**). Gói lượt nằm ở `app/Config/CreditPackages.php` (1/10/20 → 10.000/80.000/140.000đ).
 - **Deviation đã chấp thuận** (xem `docs/SPEC.md` §15): FK mới dùng `INT UNSIGNED` (id mới vẫn `BIGINT`); cột sinh dùng `VIRTUAL` (MySQL 8.4 chặn `STORED` trên FK); giữ enum legacy (`plans.type`, `plan_members.inactive`, `expense_shares.*`, `notifications.premium_expiring`); giữ bảng/cột ngoài SPEC theo AUDIT; `amount_owed=0` chưa đổi sang NULL.
+- **Địa điểm:** dùng Nominatim/OpenStreetMap, **không dùng Google Maps**. `locations.provider` có thêm `osm`, mặc định `osm`; cấu hình `LOCATION_PROVIDER`/`LOCATION_CONTACT_EMAIL` trong `backend/.env`. Không autocomplete, tối đa 1 request/giây.
 - Lưu ý: rollback (`down()`) của các migration Nhóm 1 đã được làm idempotent để PHPUnit `refresh` chạy được; **không đổi `up()`** đã áp dụng.
 
 ---
@@ -176,7 +177,7 @@ Frontend: dùng **một** file hằng số dùng chung `frontend/src/constants/e
 
 ## 8. Quy ước API (SPEC §11)
 
-- REST JSON, prefix `/api/v1/...`.
+- REST JSON, prefix `/api/v1/...` (đích đến). **Trạng thái hiện tại: `/api` + envelope `status/message/data`** theo code cũ; giữ nguyên để không vỡ auth/frontend (deviation đã chấp thuận ở §15 SPEC). Endpoints mới nằm dưới `/api`.
 - Thành công: `{"success":true,"data":...}`.
 - Lỗi: `{"success":false,"error":{"code":"SNAKE_CASE_CODE","message":"tiếng Việt","fields":{"field":"lỗi"}}}`.
 - HTTP: `200/201`, `400` validate, `401` chưa đăng nhập, `403` thiếu quyền, `404`, `409` xung đột (trùng/đã Premium), `422` validate, `429` hết hạn mức/rate limit.
