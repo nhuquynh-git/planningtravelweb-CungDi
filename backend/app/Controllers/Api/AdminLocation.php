@@ -1,0 +1,143 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Controllers\Api;
+
+use App\Services\AuthService;
+use App\Services\LocationDirectoryService;
+use CodeIgniter\HTTP\ResponseInterface;
+
+class AdminLocation extends BaseApiController
+{
+    private AuthService $auth;
+    private LocationDirectoryService $directory;
+
+    public function __construct()
+    {
+        $this->auth = new AuthService();
+        $this->directory = new LocationDirectoryService();
+    }
+
+    public function submissions(): ResponseInterface
+    {
+        return $this->handle(function () {
+            $this->adminId();
+
+            return $this->success(['submissions' => $this->directory->pendingSubmissions()]);
+        });
+    }
+
+    public function approve($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id) {
+            $adminId = $this->adminId();
+            $this->directory->moderateSubmission((int) $id, $adminId, true);
+
+            return $this->success(null, 'Đã công khai địa điểm');
+        });
+    }
+
+    public function reject($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id) {
+            $adminId = $this->adminId();
+            $reason = $this->body()['reason'] ?? '';
+            if (! is_string($reason)) {
+                throw new \RuntimeException('Lý do từ chối không hợp lệ', 422);
+            }
+            $reason = trim($reason);
+            $this->directory->moderateSubmission((int) $id, $adminId, false, $reason);
+
+            return $this->success(null, 'Đã từ chối đề xuất');
+        });
+    }
+
+    public function reviewReports(): ResponseInterface
+    {
+        return $this->handle(function () {
+            $this->adminId();
+
+            return $this->success(['reports' => $this->directory->pendingReviewReports()]);
+        });
+    }
+
+    public function resolveReviewReport($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id) {
+            $adminId = $this->adminId();
+            $body = $this->body();
+            $action = $body['action'] ?? '';
+            $note = $body['note'] ?? '';
+            if (! is_string($action) || ! is_string($note)) {
+                throw new \RuntimeException('Nội dung kiểm duyệt không hợp lệ', 422);
+            }
+            if (! in_array($action, ['hide', 'dismiss'], true)) {
+                throw new \RuntimeException('Thao tác kiểm duyệt không hợp lệ', 422);
+            }
+            $this->directory->moderateReviewReport(
+                (int) $id,
+                $adminId,
+                $action === 'hide',
+                trim($note)
+            );
+
+            return $this->success(null, $action === 'hide' ? 'Đã ẩn đánh giá' : 'Đã bỏ qua báo cáo');
+        });
+    }
+
+    public function chooseCover($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id) {
+            $this->adminId();
+            $reviewId = $this->body()['review_id'] ?? null;
+            if ((! is_int($reviewId) && ! is_string($reviewId))
+                || ! ctype_digit((string) $reviewId) || (int) $reviewId < 1) {
+                throw new \RuntimeException('Ảnh bìa không hợp lệ', 422);
+            }
+            $this->directory->chooseCover((int) $id, (int) $reviewId);
+
+            return $this->success(null, 'Đã chọn ảnh bìa');
+        });
+    }
+
+    private function adminId(): int
+    {
+        $user = $this->auth->getCurrentUser();
+        if ($user === null) {
+            throw new \RuntimeException('Vui lòng đăng nhập', 401);
+        }
+        if (! in_array('admin', $user['groups'] ?? [], true)) {
+            throw new \RuntimeException('Bạn không có quyền quản trị địa điểm', 403);
+        }
+
+        return (int) $user['id'];
+    }
+
+    private function body(): array
+    {
+        $body = $this->request->getJSON(true);
+
+        return is_array($body) ? $body : [];
+    }
+
+    private function handle(callable $fn): ResponseInterface
+    {
+        try {
+            return $fn();
+        } catch (\RuntimeException $e) {
+            $code = $e->getCode();
+            if (in_array($code, [401, 403, 404, 409, 422, 500], true)) {
+                return $this->error($e->getMessage(), $code);
+            }
+
+            log_message('error', 'Admin location API error: ' . $e->getMessage());
+
+            return $this->error('Không thể xử lý yêu cầu kiểm duyệt địa điểm', 500);
+        } catch (\Throwable $e) {
+            log_message('error', 'Admin location API error: ' . $e->getMessage());
+
+            return $this->error('Không thể xử lý yêu cầu kiểm duyệt địa điểm', 500);
+        }
+    }
+}

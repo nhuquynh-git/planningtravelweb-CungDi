@@ -67,6 +67,25 @@ async function request(endpoint, options = {}) {
 export const api = {
     get: (endpoint) => request(endpoint),
 
+    blob: async (endpoint) => {
+        const token = getToken();
+        const normalizedEndpoint = endpoint.startsWith('/') ? endpoint : `/${endpoint}`;
+        const response = await fetch(`${API_BASE_URL}${normalizedEndpoint}`, {
+            headers: token ? { Authorization: `Bearer ${token}` } : {},
+            credentials: 'include',
+        });
+
+        if (!response.ok) {
+            if (response.status === 401) {
+                localStorage.removeItem(TOKEN_KEY);
+                localStorage.removeItem('auth_user');
+            }
+            throw new Error(`Không thể tải ảnh (${response.status})`);
+        }
+
+        return response.blob();
+    },
+
     post: (endpoint, body) =>
         request(endpoint, {
             method: "POST",

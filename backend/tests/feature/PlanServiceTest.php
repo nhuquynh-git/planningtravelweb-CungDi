@@ -66,7 +66,368 @@ final class PlanServiceTest extends DatabaseTestCase
         }
 
         $ownerView = $service->detail($planId, $userId);
-        $this->assertSame(1, $ownerView['interactions']['likes']);
+        $this->assertSame(0, $ownerView['interactions']['likes']);
+        $this->assertSame(1, $this->db->table('plan_likes')->where('plan_id', $planId)->countAllResults());
+    }
+
+    public function testExploreCanFindPublicPlanByIdAndReturnsAllInteractionCounts(): void
+    {
+        $service = new PlanService();
+        $userId  = $this->firstUserId();
+        $plan    = $service->create($userId, [
+            'title'      => 'Plan công khai',
+            'destination'=> 'Vũng Tàu',
+            'type'       => 'resort',
+            'visibility' => 'public',
+        ]);
+        $planId = (int) $plan['id'];
+        $now    = date('Y-m-d H:i:s');
+
+        $this->db->table('plan_likes')->insert(['user_id' => $userId, 'plan_id' => $planId, 'created_at' => $now]);
+        $this->db->table('plan_saves')->insert(['user_id' => $userId, 'plan_id' => $planId, 'created_at' => $now]);
+        $this->db->table('plan_comments')->insert([
+            'plan_id' => $planId, 'user_id' => $userId, 'content' => 'Mong chờ chuyến đi',
+            'status' => 'visible', 'created_at' => $now, 'updated_at' => $now,
+        ]);
+        $this->db->table('plan_shares')->insert([
+            'user_id' => $userId, 'plan_id' => $planId, 'channel' => 'copy_link', 'created_at' => $now,
+        ]);
+
+        $matches = $service->explore(['id' => $planId]);
+        $this->assertCount(1, $matches);
+        $this->assertSame($planId, (int) $matches[0]['id']);
+        $this->assertSame(['likes' => 1, 'saves' => 1, 'comments' => 1, 'shares' => 1], $matches[0]['interactions']);
+
+        $private = $service->create($userId, [
+            'title'      => 'Plan riêng',
+            'destination'=> 'Đà Lạt',
+            'type'       => 'resort',
+            'visibility' => 'private',
+        ]);
+        $this->assertSame([], $service->explore(['id' => (int) $private['id']]));
+    }
+
+    public function testExploreAppliesDestinationBudgetDurationAndTypeFilters(): void
+    {
+        $service = new PlanService();
+        $userId  = $this->firstUserId();
+        $plan    = $service->create($userId, [
+            'title'      => 'Hai ngày ở Vũng Tàu',
+            'destination'=> 'Vũng Tàu',
+            'type'       => 'resort',
+            'start_date' => '2026-12-01',
+            'end_date'   => '2026-12-02',
+            'visibility' => 'public',
+        ]);
+        $planId = (int) $plan['id'];
+        $this->db->table('plans')->where('id', $planId)->update(['est_cost_per_person_day' => 200000]);
+
+        $matches = $service->explore([
+            'destination' => 'Vũng Tàu',
+            'type' => 'resort',
+            'budget' => 250000,
+            'duration' => '2',
+        ]);
+        $this->assertSame([$planId], array_map(static fn ($row) => (int) $row['id'], $matches));
+        $this->assertSame([], $service->explore(['destination' => 'Vũng Tàu', 'budget' => 100000]));
+    }
+
+    public function testPublicPlanHidesActualCostsAndInviteCodeFromGuests(): void
+    {
+        $service = new PlanService();
+        $userId = $this->firstUserId();
+        $plan = $service->create($userId, [
+            'title' => 'Plan Premium',
+            'destination' => 'Đà Lạt',
+            'type' => 'resort',
+            'visibility' => 'public',
+        ]);
+        $locationId = $this->createLocation();
+        $item = $service->addItem((int) $plan['routes'][0]['id'], $userId, [
+            'location_id' => $locationId,
+            'estimated_cost' => 250000,
+            'actual_cost' => 400000,
+        ]);
+        $this->db->table('plans')->where('id', $plan['id'])->update([
+            'plan_tier' => 'premium',
+            'actual_total_cost' => 400000,
+        ]);
+
+        $guest = $service->detail((int) $plan['id'], null);
+        $this->assertArrayNotHasKey('invite_code', $guest);
+        $this->assertArrayNotHasKey('actual_total_cost', $guest);
+        $this->assertArrayNotHasKey('actual_cost', $guest['routes'][0]['items'][0]);
+        $guestCost = $service->costSummary((int) $plan['id'], null);
+        $this->assertNull($guestCost['actual_total_cost_group']);
+        $this->assertNull($guestCost['items'][0]['actual_cost']);
+        $this->assertSame('an_uong', $guestCost['items'][0]['category']);
+
+        $owner = $service->detail((int) $plan['id'], $userId);
+        $this->assertArrayHasKey('invite_code', $owner);
+        $this->assertSame(400000, (int) $owner['routes'][0]['items'][0]['actual_cost']);
+        $this->assertSame((int) $item['id'], (int) $owner['routes'][0]['items'][0]['id']);
+    }
+
+    public function testSocialActionsAreIdempotentAndSharesOnlyIncrementCount(): void
+    {
+        $service = new PlanService();
+        $userId = $this->firstUserId();
+        $plan = $service->create($userId, [
+            'title' => 'Plan tương tác',
+            'destination' => 'Vũng Tàu',
+            'type' => 'resort',
+            'visibility' => 'public',
+        ]);
+        $planId = (int) $plan['id'];
+
+        $firstLike = $service->setInteraction($planId, $userId, 'like', true);
+        $againLike = $service->setInteraction($planId, $userId, 'like', true);
+        $saved = $service->setInteraction($planId, $userId, 'save', true);
+        $this->assertSame(1, $againLike['interactions']['likes']);
+        $this->assertTrue($firstLike['liked']);
+        $this->assertTrue($saved['saved']);
+        $this->assertSame(1, $saved['interactions']['saves']);
+
+        $service->setInteraction($planId, $userId, 'like', false);
+        $this->assertSame(0, $service->detail($planId, $userId)['interactions']['likes']);
+        $this->assertSame(['shares' => 1], $service->recordShare($planId, null));
+        $share = $this->db->table('plan_shares')->where('plan_id', $planId)->get()->getRowArray();
+        $this->assertSame('other', $share['channel']);
+        $this->assertNull($share['user_id']);
+    }
+
+    public function testCopyingPublicPlanCopiesOnlyPlanContentAndResetsPremiumData(): void
+    {
+        $service = new PlanService();
+        $ownerId = $this->firstUserId();
+        $copyOwnerId = $this->createUser('copy_' . bin2hex(random_bytes(3)));
+        $source = $service->create($ownerId, [
+            'title' => 'Lịch trình gốc',
+            'destination' => 'Vũng Tàu',
+            'description' => 'Mô tả lịch trình',
+            'type' => 'resort',
+            'visibility' => 'public',
+        ]);
+        $locationId = $this->createLocation();
+        $item = $service->addItem((int) $source['routes'][0]['id'], $ownerId, [
+            'location_id' => $locationId,
+            'estimated_cost' => 350000,
+            'actual_cost' => 900000,
+            'is_anchor' => true,
+            'note' => 'Ghé buổi sáng',
+        ]);
+        $this->db->table('plans')->where('id', $source['id'])->update(['plan_tier' => 'premium']);
+        $this->db->table('plan_likes')->insert(['user_id' => $ownerId, 'plan_id' => $source['id']]);
+
+        $copy = $service->copyPublicPlan((int) $source['id'], $copyOwnerId);
+        $copyPlan = $service->detail($copy['plan_id'], $copyOwnerId);
+
+        $this->assertSame('private', $copyPlan['visibility']);
+        $this->assertSame('standard', $copyPlan['plan_tier']);
+        $this->assertSame((int) $source['id'], (int) $copyPlan['copied_from_plan_id']);
+        $this->assertCount(1, $copyPlan['routes']);
+        $this->assertCount(1, $copyPlan['routes'][0]['items']);
+        $copiedItem = $copyPlan['routes'][0]['items'][0];
+        $this->assertSame(350000, (int) $copiedItem['estimated_cost']);
+        $this->assertArrayNotHasKey('actual_cost', $copiedItem);
+        $storedCopyItem = $this->db->table('location_items')->select('actual_cost')
+            ->where('id', $copiedItem['id'])->get()->getRowArray();
+        $this->assertNull($storedCopyItem['actual_cost']);
+        $this->assertSame('Ghé buổi sáng', $copiedItem['note']);
+        $this->assertSame(0, $copyPlan['interactions']['likes']);
+        $this->assertSame(1, (int) $copiedItem['is_anchor']);
+        $this->assertSame((int) $copiedItem['id'], (int) $copyPlan['routes'][0]['anchor_item_id']);
+    }
+
+    public function testCommentsArePaginatedThreadedAndReportable(): void
+    {
+        $service = new PlanService();
+        $ownerId = $this->firstUserId();
+        $otherId = $this->createUser('comment_' . bin2hex(random_bytes(3)));
+        $plan = $service->create($ownerId, [
+            'title' => 'Plan có bình luận',
+            'destination' => 'Đà Lạt',
+            'type' => 'resort',
+            'visibility' => 'public',
+        ]);
+        $planId = (int) $plan['id'];
+        $firstCommentId = 0;
+        for ($i = 1; $i <= 11; $i++) {
+            $comment = $service->createComment($planId, $ownerId, 'Bình luận ' . $i);
+            if ($i === 1) {
+                $firstCommentId = $comment['id'];
+            }
+        }
+
+        $service->createComment($planId, $otherId, 'Phản hồi', $firstCommentId);
+        $firstPage = $service->comments($planId, null, 1);
+        $secondPage = $service->comments($planId, null, 2);
+        $this->assertCount(10, $firstPage['comments']);
+        $this->assertSame(2, $firstPage['pagination']['pages']);
+        $this->assertCount(1, $secondPage['comments']);
+
+        $service->deleteComment($firstCommentId, $ownerId);
+        $thread = $service->comments($planId, null, 2);
+        $this->assertSame('Bình luận đã bị xóa.', $thread['comments'][0]['content']);
+        $this->assertCount(1, $thread['comments'][0]['replies']);
+
+        $reportId = $service->reportComment($thread['comments'][0]['replies'][0]['id'], $ownerId, 'spam');
+        $this->assertGreaterThan(0, $reportId);
+        try {
+            $service->reportComment($thread['comments'][0]['replies'][0]['id'], $ownerId, 'spam');
+            $this->fail('Không cho gửi lặp báo cáo đang chờ xử lý');
+        } catch (Throwable $e) {
+            $this->assertSame(409, $e->getCode());
+        }
+    }
+
+    public function testMineSeparatesListsAndHidesPrivateInteractionData(): void
+    {
+        $service = new PlanService();
+        $userId = $this->createUser('account_' . bin2hex(random_bytes(3)));
+        $ownerId = $this->firstUserId();
+        $now = date('Y-m-d H:i:s');
+
+        $createdPublic = $service->create($userId, [
+            'title' => 'Plan tôi tạo',
+            'destination' => 'Đà Lạt',
+            'type' => 'resort',
+            'visibility' => 'public',
+        ]);
+        $createdPrivate = $service->create($userId, [
+            'title' => 'Plan riêng của tôi',
+            'destination' => 'Vũng Tàu',
+            'type' => 'resort',
+            'visibility' => 'private',
+        ]);
+        $joinedPublic = $service->create($ownerId, [
+            'title' => 'Plan đã tham gia',
+            'destination' => 'Hội An',
+            'type' => 'resort',
+            'visibility' => 'public',
+        ]);
+        $pendingPrivate = $service->create($ownerId, [
+            'title' => 'Plan chờ duyệt',
+            'destination' => 'Huế',
+            'type' => 'resort',
+            'visibility' => 'private',
+        ]);
+        $savedPrivate = $service->create($ownerId, [
+            'title' => 'Plan đã lưu chuyển riêng tư',
+            'destination' => 'Nha Trang',
+            'type' => 'resort',
+            'visibility' => 'private',
+        ]);
+
+        $this->db->table('plan_members')->insert([
+            'plan_id' => $joinedPublic['id'], 'user_id' => $userId, 'added_by_user_id' => $ownerId,
+            'role' => 'thanh_vien', 'status' => 'active', 'joined_at' => $now, 'created_at' => $now,
+        ]);
+        $this->db->table('plan_members')->insert([
+            'plan_id' => $pendingPrivate['id'], 'user_id' => $userId, 'added_by_user_id' => $userId,
+            'role' => 'thanh_vien', 'status' => 'pending', 'joined_at' => null,
+            'requested_at' => $now, 'created_at' => $now,
+        ]);
+        $this->db->table('plan_members')->insert([
+            'plan_id' => $createdPublic['id'], 'user_id' => $ownerId, 'added_by_user_id' => $ownerId,
+            'role' => 'thanh_vien', 'status' => 'pending', 'joined_at' => null,
+            'requested_at' => $now, 'created_at' => $now,
+        ]);
+        foreach ([$joinedPublic['id'], $savedPrivate['id']] as $planId) {
+            $this->db->table('plan_saves')->insert([
+                'plan_id' => $planId, 'user_id' => $userId, 'created_at' => $now,
+            ]);
+        }
+        $this->db->table('plan_likes')->insert(['plan_id' => $createdPrivate['id'], 'user_id' => $userId, 'created_at' => $now]);
+        $this->db->table('plan_likes')->insert(['plan_id' => $savedPrivate['id'], 'user_id' => $userId, 'created_at' => $now]);
+
+        $lists = $service->mine($userId);
+        $this->assertCount(2, $lists['created']);
+        $this->assertCount(1, $lists['joined']);
+        $this->assertCount(1, $lists['pending']);
+        $this->assertCount(2, $lists['saved']);
+        $createdPublicSummary = array_values(array_filter(
+            $lists['created'],
+            static fn ($row) => (int) $row['id'] === (int) $createdPublic['id']
+        ))[0];
+        $createdPrivateSummary = array_values(array_filter(
+            $lists['created'],
+            static fn ($row) => (int) $row['id'] === (int) $createdPrivate['id']
+        ))[0];
+        $savedPrivateSummary = array_values(array_filter(
+            $lists['saved'],
+            static fn ($row) => (int) $row['id'] === (int) $savedPrivate['id']
+        ))[0];
+        $this->assertNotEmpty($createdPublicSummary['pending_requests']);
+        $this->assertArrayNotHasKey('interactions', $createdPrivateSummary);
+        $this->assertSame(1, $createdPrivateSummary['active_member_count']);
+        $this->assertArrayNotHasKey('invite_code', $lists['pending'][0]);
+        $this->assertArrayNotHasKey('actual_total_cost', $savedPrivateSummary);
+        $this->assertFalse($savedPrivateSummary['is_available']);
+
+        $result = $service->setInteraction((int) $savedPrivate['id'], $userId, 'save', false);
+        $this->assertFalse($result['saved']);
+        $this->assertSame(0, $this->db->table('plan_saves')
+            ->where('plan_id', $savedPrivate['id'])->where('user_id', $userId)->countAllResults());
+    }
+
+    public function testInviteRequestsApprovalExpenseSharesAndLeaving(): void
+    {
+        $service = new PlanService();
+        $ownerId = $this->firstUserId();
+        $memberId = $this->createUser('member_' . bin2hex(random_bytes(3)));
+        $plan = $service->create($ownerId, [
+            'title' => 'Plan mời thành viên',
+            'destination' => 'Vũng Tàu',
+            'type' => 'resort',
+            'visibility' => 'private',
+        ]);
+        $locationId = $this->createLocation();
+        $item = $service->addItem((int) $plan['routes'][0]['id'], $ownerId, [
+            'location_id' => $locationId,
+            'estimated_cost' => 100000,
+        ]);
+        $this->db->table('plans')->where('id', $plan['id'])->update(['plan_tier' => 'premium']);
+
+        $preview = $service->previewInvite($plan['invite_code'], $memberId);
+        $this->assertSame((int) $plan['id'], $preview['id']);
+        $this->assertArrayNotHasKey('invite_code', $preview);
+        $this->assertSame('pending', $service->requestToJoin(strtolower($plan['invite_code']), $memberId)['status']);
+        $this->assertSame('pending', $service->previewInvite($plan['invite_code'], $memberId)['membership_status']);
+        $this->assertNotEmpty($service->mine($ownerId)['created'][0]['pending_requests']);
+
+        $request = $this->db->table('plan_members')->where('plan_id', $plan['id'])
+            ->where('user_id', $memberId)->get()->getRowArray();
+        $service->approveMemberRequest((int) $plan['id'], (int) $request['id'], $ownerId);
+        $this->assertSame('active', $service->previewInvite($plan['invite_code'], $memberId)['membership_status']);
+        $share = $this->db->table('expense_shares')->where('plan_member_id', $request['id'])
+            ->where('location_item_id', $item['id'])->get()->getRowArray();
+        $this->assertNotNull($share);
+        $this->assertSame('unpaid', $share['status']);
+
+        $this->db->table('expense_shares')->where('id', $share['id'])->update(['status' => 'partial']);
+        $leave = $service->leavePlan((int) $plan['id'], $memberId);
+        $this->assertTrue($leave['preserved_expenses']);
+        $this->assertSame(1, $this->db->table('expense_shares')->where('id', $share['id'])->countAllResults());
+
+        try {
+            $service->leavePlan((int) $plan['id'], $ownerId);
+            $this->fail('Trưởng nhóm không được rời plan');
+        } catch (Throwable $e) {
+            $this->assertSame(403, $e->getCode());
+        }
+
+        $secondMemberId = $this->createUser('second_' . bin2hex(random_bytes(3)));
+        $service->requestToJoin($plan['invite_code'], $secondMemberId);
+        $secondRequest = $this->db->table('plan_members')->where('plan_id', $plan['id'])
+            ->where('user_id', $secondMemberId)->get()->getRowArray();
+        $service->rejectMemberRequest((int) $plan['id'], (int) $secondRequest['id'], $ownerId);
+        $this->assertSame('rejected', $this->db->table('plan_members')->select('status')
+            ->where('id', $secondRequest['id'])->get()->getRowArray()['status']);
+        $service->requestToJoin($plan['invite_code'], $secondMemberId);
+        $service->cancelJoinRequest((int) $plan['id'], $secondMemberId);
+        $this->assertSame('cancelled', $this->db->table('plan_members')->select('status')
+            ->where('id', $secondRequest['id'])->get()->getRowArray()['status']);
     }
 
     private function firstUserId(): int
@@ -74,6 +435,21 @@ final class PlanServiceTest extends DatabaseTestCase
         $row = $this->db->table('users')->select('id')->orderBy('id', 'asc')->get()->getRowArray();
 
         return (int) ($row['id'] ?? $this->createUser('owner_' . bin2hex(random_bytes(3))));
+    }
+
+    private function createLocation(): int
+    {
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('locations')->insert([
+            'provider' => 'google',
+            'provider_place_id' => 'test-' . bin2hex(random_bytes(5)),
+            'name' => 'Địa điểm thử nghiệm',
+            'address' => 'Vũng Tàu',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        return (int) $this->db->insertID();
     }
 
     private function createUser(string $username): int

@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useState } from 'react';
-import { useParams, useNavigate } from 'react-router-dom';
+import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icons';
 import { Modal, LoadingStatus, EmptyState } from '../components';
 import { planService } from '../services/planService';
 import { locationService } from '../services/locationService';
+import { useAuth } from '../contexts/AuthContext';
 import { CATEGORIES, TRAVEL_MODES } from '../constants/enums';
 import {
   CATEGORY_LABELS, TRAVEL_MODE_LABELS, PLAN_TYPE_LABELS,
@@ -14,10 +15,14 @@ import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
 export default function PlanDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const location = useLocation();
+  const { isAuthenticated } = useAuth();
   const [plan, setPlan] = useState(null);
   const [cost, setCost] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [busyAction, setBusyAction] = useState('');
   const [pickerRoute, setPickerRoute] = useState(null);
   const [editingItem, setEditingItem] = useState(null);
   const [editingRoute, setEditingRoute] = useState(null);
@@ -51,6 +56,67 @@ export default function PlanDetail() {
     }
   };
 
+  const requireLogin = () => navigate('/login', { state: { from: { pathname: location.pathname } } });
+  const toggleSocial = async (kind) => {
+    if (!isAuthenticated) return requireLogin();
+    const stateKey = kind === 'like' ? 'liked' : 'saved';
+    const enabled = !plan.interaction_state?.[stateKey];
+    setBusyAction(kind);
+    try {
+      const request = kind === 'like'
+        ? (enabled ? planService.like : planService.unlike)
+        : (enabled ? planService.save : planService.unsave);
+      const result = await request(id);
+      setPlan((current) => ({
+        ...current,
+        interactions: result.interactions,
+        interaction_state: { ...current.interaction_state, [stateKey]: result[stateKey] },
+      }));
+      setError('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusyAction('');
+    }
+  };
+  const sharePlan = async () => {
+    setBusyAction('share');
+    try {
+      const url = window.location.href;
+      if (navigator.share) {
+        await navigator.share({ title: plan.title, text: plan.description || '', url });
+      } else {
+        await navigator.clipboard.writeText(url);
+      }
+      const result = await planService.share(id);
+      setPlan((current) => ({
+        ...current,
+        interactions: { ...current.interactions, shares: result.shares },
+      }));
+      setNotice(navigator.share ? 'Đã chia sẻ plan.' : 'Đã sao chép liên kết plan.');
+      setError('');
+    } catch (err) {
+      if (err.name !== 'AbortError') setError(err.message || 'Không thể chia sẻ plan.');
+    } finally {
+      setBusyAction('');
+    }
+  };
+  const copyPlan = async () => {
+    if (!isAuthenticated) return requireLogin();
+    setBusyAction('copy');
+    try {
+      const result = await planService.copy(id);
+      navigate(`/plans/${result.plan_id}`);
+    } catch (err) {
+      setError(err.message);
+      setBusyAction('');
+    }
+  };
+  const updateCommentCount = (delta) => setPlan((current) => ({
+    ...current,
+    interactions: { ...current.interactions, comments: Math.max(0, current.interactions.comments + delta) },
+  }));
+
   if (loading) return <div className="page-shell"><LoadingStatus label="Đang tải plan..." /></div>;
   if (error && !plan) return <div className="page-shell"><div className="inline-error">{error}</div></div>;
   if (!plan) return null;
@@ -59,60 +125,105 @@ export default function PlanDetail() {
   const photoSrc = plan.plan_photo_url
     ? (plan.plan_photo_url.startsWith('/') ? apiOrigin + plan.plan_photo_url : plan.plan_photo_url)
     : '';
+  const ownerName = plan.owner?.name || plan.owner?.username || 'Người tạo plan';
+  const ownerAvatar = plan.owner?.avatar_url
+    ? (plan.owner.avatar_url.startsWith('/') ? apiOrigin + plan.owner.avatar_url : plan.owner.avatar_url)
+    : '';
+  const routeDays = new Set(plan.routes.map((route) => route.day_number).filter(Boolean)).size || plan.routes.length;
+  const stopCount = plan.routes.reduce((total, route) => total + route.items.length, 0);
+  const categoryTotals = (cost?.items ?? []).reduce((totals, item) => {
+    totals[item.category] = (totals[item.category] || 0) + Number(item.estimated_cost || 0);
+    return totals;
+  }, {});
 
   return (
-    <div className="page-shell detail-page">
+    <div className="page-shell detail-page plan-view">
       <button type="button" className="back-link" onClick={() => navigate(-1)}>
         <Icon name="back" size={18} /> Quay lại
       </button>
       {error && <div className="inline-error">{error}</div>}
+      {notice && <div className="inline-success" role="status">{notice}</div>}
 
-      {(photoSrc || plan.can_edit) && (
-        <section className="detail-cover-section">
-          {photoSrc && <img className="detail-cover-photo" src={photoSrc} alt="Ảnh bìa plan" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
+      <section className="plan-hero">
+        <div className="plan-cover">
+          {photoSrc
+            ? <img src={photoSrc} alt={`Ảnh bìa plan ${plan.title}`} onError={(e) => { e.currentTarget.style.display = 'none'; }} />
+            : <div className="plan-cover-fallback"><Icon name="compass" size={38} /><span>{plan.destination || plan.destination_name || 'Cùng Đi'}</span></div>}
           {plan.can_edit && (
-            <label className="field detail-photo-field">
-              <span>Đổi ảnh bìa (jpg/png/webp, tối đa 5MB)</span>
-              <input type="file" accept={PHOTO_ACCEPT} onChange={changePhoto} />
+            <label className="plan-cover-edit">
+              <Icon name="image" size={16} /> Đổi ảnh bìa
+              <input type="file" accept={PHOTO_ACCEPT} onChange={changePhoto} aria-label="Đổi ảnh bìa plan" />
             </label>
           )}
-        </section>
-      )}
+        </div>
 
-      <div className="detail-head">
-        <div>
-          <h2>{plan.title}</h2>
-          <p>{plan.description || 'Chưa có mô tả.'}</p>
+        <div className="plan-hero-content">
           <div className="badge-row">
             <span className="badge">{PLAN_TYPE_LABELS[plan.type] || plan.type}</span>
-            <span className="badge">{plan.destination || plan.destination_name}</span>
-            <span className="badge badge-teal"><Icon name="calendar" size={14} /> {plan.start_date || '—'} → {plan.end_date || '—'}</span>
+            <span className="badge badge-teal"><Icon name="pin" size={14} /> {plan.destination || plan.destination_name || 'Chưa chọn điểm đến'}</span>
             <span className={`badge ${plan.visibility === 'public' ? 'badge-public' : ''}`}>
-              {plan.visibility === 'public' ? <Icon name="globe" size={14} /> : <Icon name="lock" size={14} />}
+              <Icon name={plan.visibility === 'public' ? 'globe' : 'lock'} size={14} />
               {VISIBILITY_LABELS[plan.visibility]}
             </span>
           </div>
-        </div>
-        {plan.can_edit && (
-          <div className="detail-actions">
-            <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditingPlan(true)}><Icon name="edit" size={16} /> Sửa plan</button>
-            <button type="button" className="btn btn-sm btn-ghost" onClick={toggleVisibility}>
-              <Icon name={plan.visibility === 'public' ? 'lock' : 'globe'} size={16} />
-              Chuyển {plan.visibility === 'public' ? 'riêng tư' : 'công khai'}
-            </button>
-            <button type="button" className="btn btn-sm btn-danger-ghost" onClick={() => setDeleting({ type: 'plan' })}><Icon name="trash" size={16} /> Xóa</button>
+          <h1>{plan.title}</h1>
+          <p className="plan-description">{plan.description || 'Chưa có mô tả cho plan này.'}</p>
+          <div className="plan-owner">
+            {ownerAvatar
+              ? <img src={ownerAvatar} alt="" />
+              : <span className="plan-owner-fallback" aria-hidden="true">{ownerName.slice(0, 1).toUpperCase()}</span>}
+            <span>Tạo bởi <strong>{ownerName}</strong></span>
+            <span className="plan-date"><Icon name="calendar" size={15} /> {plan.start_date || 'Chưa chọn ngày'}{plan.end_date ? ` – ${plan.end_date}` : ''}</span>
           </div>
-        )}
-      </div>
+
+          {plan.visibility === 'public' && (
+            <div className="plan-engagement" aria-label="Tương tác với plan">
+              <button type="button" className={`btn btn-engagement ${plan.interaction_state?.liked ? 'is-selected' : ''}`} onClick={() => toggleSocial('like')} disabled={busyAction === 'like'} aria-pressed={!!plan.interaction_state?.liked}>
+                <Icon name="heart" size={17} /> Thích <strong>{plan.interactions.likes}</strong>
+              </button>
+              <button type="button" className={`btn btn-engagement ${plan.interaction_state?.saved ? 'is-selected' : ''}`} onClick={() => toggleSocial('save')} disabled={busyAction === 'save'} aria-pressed={!!plan.interaction_state?.saved}>
+                <Icon name="bookmark" size={17} /> Lưu <strong>{plan.interactions.saves}</strong>
+              </button>
+              <button type="button" className="btn btn-engagement" onClick={sharePlan} disabled={busyAction === 'share'}>
+                <Icon name="share" size={17} /> Chia sẻ <strong>{plan.interactions.shares}</strong>
+              </button>
+              <button type="button" className="btn btn-primary plan-copy-button" onClick={copyPlan} disabled={busyAction === 'copy'}>
+                {busyAction === 'copy' ? 'Đang sao chép...' : 'Sao chép plan này'}
+              </button>
+            </div>
+          )}
+
+          {plan.can_edit && (
+            <div className="detail-actions plan-owner-actions">
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditingPlan(true)}><Icon name="edit" size={16} /> Sửa plan</button>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={toggleVisibility}>
+                <Icon name={plan.visibility === 'public' ? 'lock' : 'globe'} size={16} />
+                Chuyển {plan.visibility === 'public' ? 'riêng tư' : 'công khai'}
+              </button>
+              <button type="button" className="btn btn-sm btn-danger-ghost" onClick={() => setDeleting({ type: 'plan' })}><Icon name="trash" size={16} /> Xóa</button>
+            </div>
+          )}
+        </div>
+      </section>
+
+      <section className="plan-overview" aria-label="Thông tin tóm tắt">
+        <article><span>Điểm đến</span><strong>{plan.destination || plan.destination_name || 'Chưa cập nhật'}</strong></article>
+        <article><span>Loại hình</span><strong>{PLAN_TYPE_LABELS[plan.type] || plan.type}</strong></article>
+        <article><span>Thời lượng</span><strong>{routeDays} ngày</strong></article>
+        <article><span>Địa điểm</span><strong>{stopCount} điểm dừng</strong></article>
+        <article><span>Dự tính mỗi người</span><strong>{formatVnd(cost?.estimated_total_cost ?? plan.estimated_total_cost ?? 0)}</strong></article>
+      </section>
 
       <section className="detail-section">
-        <h3>Lịch trình</h3>
-        <p className="page-hint">Kéo thả hoặc dùng mũi tên để sắp xếp địa điểm trong từng route.</p>
+        <div className="plan-section-heading">
+          <div><span className="section-eyebrow">LỊCH TRÌNH</span><h2>Khám phá từng ngày</h2></div>
+          {plan.can_edit && <p className="page-hint">Kéo thả hoặc dùng nút mũi tên để sắp xếp.</p>}
+        </div>
         <div className="route-grid">
           {plan.routes.map((route) => (
             <article key={route.id} className="route-card">
               <div className="route-head">
-                <strong>{route.name}</strong>
+                <div className="route-day-heading"><span>NGÀY {route.day_number || route.order_index}</span><strong>{route.name}</strong></div>
                 {plan.can_edit && (
                   <span className="route-tools">
                     <button type="button" className="icon-button" aria-label="Sửa route" onClick={() => setEditingRoute(route)}><Icon name="edit" size={16} /></button>
@@ -140,7 +251,7 @@ export default function PlanDetail() {
                     <span className="route-thumb" aria-hidden="true">{CATEGORY_LABELS[item.category]?.slice(0, 1) || 'Đ'}</span>
                     <div className="route-item-info">
                       <strong>{item.location_name}</strong>
-                      <small>{CATEGORY_LABELS[item.category] || item.category} · {formatVnd(item.estimated_cost)}</small>
+                      <small><Icon name="pin" size={12} /> {CATEGORY_LABELS[item.category] || item.category} · {formatVnd(item.estimated_cost)} / người</small>
                     </div>
                     {plan.can_edit && (
                       <span className="item-tools">
@@ -178,28 +289,40 @@ export default function PlanDetail() {
       </section>
 
       <section className="detail-section">
-        <h3>Bảng chi phí dự tính</h3>
-        <p className="page-hint">Chi phí dự tính tính theo đầu người. Chi phí thực tế chỉ dành cho Premium.</p>
+        <div className="plan-section-heading">
+          <div><span className="section-eyebrow">NGÂN SÁCH</span><h2>Chi phí dự tính</h2></div>
+          <p className="page-hint">Mức dự tính tính theo đầu người.</p>
+        </div>
         <div className="cost-table-wrap">
           <table className="cost-table">
-            <thead><tr><th>STT</th><th>Địa điểm</th><th>Mục</th><th>Cả nhóm</th><th>Mỗi người</th></tr></thead>
+            <thead><tr><th>STT</th><th>Địa điểm</th><th>Mục</th><th>Dự tính / người</th>{plan.can_view_actual_cost && <th>Thực tế cả nhóm</th>}</tr></thead>
             <tbody>
               {(cost?.items ?? []).map((item, index) => (
                 <tr key={item.id}>
                   <td>{index + 1}</td>
                   <td>{item.location_name}</td>
                   <td>{CATEGORY_LABELS[item.category] || item.category}</td>
-                  <td>{formatVnd(item.actual_cost ?? 0)}</td>
                   <td><strong>{formatVnd(item.estimated_cost ?? 0)}</strong></td>
+                  {plan.can_view_actual_cost && <td>{item.actual_cost === null ? 'Chưa cập nhật' : formatVnd(item.actual_cost ?? 0)}</td>}
                 </tr>
               ))}
             </tbody>
             <tfoot>
-              <tr><td colSpan="3">Tổng chi phí dự tính (mỗi người)</td><td>—</td><td><strong>{formatVnd(cost?.estimated_total_cost ?? 0)}</strong></td></tr>
+              <tr><td colSpan={plan.can_view_actual_cost ? 3 : 3}>Tổng dự tính mỗi người</td><td><strong>{formatVnd(cost?.estimated_total_cost ?? 0)}</strong></td>{plan.can_view_actual_cost && <td>{cost?.actual_total_cost_group === null ? 'Chưa cập nhật' : formatVnd(cost?.actual_total_cost_group ?? 0)}</td>}</tr>
             </tfoot>
           </table>
         </div>
+        <div className="cost-category-summary">
+          {CATEGORIES.filter((category) => categoryTotals[category] > 0).map((category) => (
+            <article key={category}><span>{CATEGORY_LABELS[category]}</span><strong>{formatVnd(categoryTotals[category])}</strong></article>
+          ))}
+        </div>
+        {!plan.can_view_actual_cost && <p className="plan-cost-note">Chi phí thực tế chỉ hiển thị cho trưởng nhóm và thành viên của plan Premium.</p>}
       </section>
+
+      {plan.visibility === 'public'
+        ? <PlanComments planId={id} isAuthenticated={isAuthenticated} currentPath={location.pathname} count={plan.interactions.comments} onCountChange={updateCommentCount} />
+        : <section className="plan-private-note"><Icon name="lock" size={18} /> Tương tác cộng đồng và bình luận được ẩn khi plan ở chế độ riêng tư.</section>}
 
       {pickerRoute && (
         <LocationPicker
@@ -233,6 +356,228 @@ export default function PlanDetail() {
         </Modal>
       )}
     </div>
+  );
+}
+
+function PlanComments({ planId, isAuthenticated, currentPath, count, onCountChange }) {
+  const [page, setPage] = useState(1);
+  const [data, setData] = useState({ comments: [], pagination: { pages: 0, total: 0 } });
+  const [loading, setLoading] = useState(true);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [content, setContent] = useState('');
+  const [replyingTo, setReplyingTo] = useState(null);
+  const [replyContent, setReplyContent] = useState('');
+  const [reporting, setReporting] = useState(null);
+  const [reportReason, setReportReason] = useState('spam');
+  const [reportDescription, setReportDescription] = useState('');
+
+  const load = useCallback(async (targetPage = page) => {
+    try {
+      const result = await planService.comments(planId, targetPage);
+      if (targetPage > 1 && targetPage > result.pagination.pages) {
+        setData(result);
+        setPage(Math.max(1, result.pagination.pages));
+        return;
+      }
+      setData(result);
+      setError('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [page, planId]);
+
+  useEffect(() => {
+    let active = true;
+    const fetchComments = async () => {
+      try {
+        const result = await planService.comments(planId, page);
+        if (!active) return;
+        if (page > 1 && page > result.pagination.pages) {
+          setData(result);
+          setPage(Math.max(1, result.pagination.pages));
+          return;
+        }
+        setData(result);
+        setError('');
+      } catch (err) {
+        if (active) setError(err.message);
+      } finally {
+        if (active) setLoading(false);
+      }
+    };
+    fetchComments();
+    return () => { active = false; };
+  }, [page, planId]);
+
+  const submitComment = async (event, parentId = null) => {
+    event.preventDefault();
+    const text = parentId === null ? content.trim() : replyContent.trim();
+    if (!text || text.length > 2000) return;
+    setBusy(true);
+    try {
+      await planService.createComment(planId, { content: text, parent_comment_id: parentId });
+      setContent('');
+      setReplyContent('');
+      setReplyingTo(null);
+      setNotice('Bình luận đã được đăng.');
+      onCountChange(1);
+      setPage(1);
+      setLoading(true);
+      await load(1);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const deleteComment = async (comment) => {
+    if (!window.confirm('Bạn muốn xóa bình luận này?')) return;
+    setBusy(true);
+    try {
+      await planService.deleteComment(comment.id);
+      setNotice('Đã xóa bình luận.');
+      onCountChange(-1);
+      setLoading(true);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const submitReport = async (event) => {
+    event.preventDefault();
+    setBusy(true);
+    try {
+      await planService.reportComment(reporting.id, { reason: reportReason, description: reportDescription.trim() });
+      setNotice('Báo cáo đã được gửi để kiểm duyệt.');
+      setReporting(null);
+      setReportDescription('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const pageCount = data.pagination.pages || 1;
+  return (
+    <section className="detail-section plan-comments">
+      <div className="plan-section-heading">
+        <div><span className="section-eyebrow">CỘNG ĐỒNG</span><h2>Bình luận ({count})</h2></div>
+        <span className="page-hint">Mỗi trang hiển thị tối đa 10 bình luận</span>
+      </div>
+
+      {notice && <div className="inline-success" role="status">{notice}</div>}
+      {error && <div className="inline-error" role="alert">{error}</div>}
+      {isAuthenticated ? (
+        <form className="comment-composer" onSubmit={(event) => submitComment(event)}>
+          <label htmlFor="plan-comment">Chia sẻ cảm nhận hoặc góp ý về lịch trình</label>
+          <textarea id="plan-comment" value={content} maxLength={2000} onChange={(event) => setContent(event.target.value)} placeholder="Viết bình luận của bạn..." />
+          <div className="comment-composer-footer">
+            <small>{content.length}/2.000</small>
+            <button type="submit" className="btn btn-primary" disabled={busy || !content.trim()}>
+              <Icon name="comment" size={16} /> {busy ? 'Đang gửi...' : 'Đăng bình luận'}
+            </button>
+          </div>
+        </form>
+      ) : (
+        <div className="comment-login-prompt">
+          <span>Đăng nhập để bình luận hoặc trả lời.</span>
+          <Link className="btn btn-primary btn-sm" to="/login" state={{ from: { pathname: currentPath } }}>Đăng nhập</Link>
+        </div>
+      )}
+
+      {loading ? <LoadingStatus label="Đang tải bình luận..." /> : (
+        <>
+          {data.comments.length === 0
+            ? <EmptyState title="Chưa có bình luận" message="Hãy là người đầu tiên chia sẻ cảm nhận về plan này." />
+            : <div className="comment-list">
+              {data.comments.map((comment) => (
+                <article className="plan-comment" key={comment.id}>
+                  <div className="comment-avatar" aria-hidden="true">{comment.author_name.slice(0, 1).toUpperCase()}</div>
+                  <div className="comment-content">
+                    <div className="comment-author-row">
+                      <strong>{comment.author_name}</strong>
+                      <time>{comment.created_at?.slice(0, 16).replace('T', ' ')}</time>
+                    </div>
+                    <p className={comment.is_deleted ? 'comment-deleted' : ''}>{comment.content}</p>
+                    {!comment.is_deleted && (
+                      <div className="comment-tools">
+                        {isAuthenticated && <button type="button" onClick={() => { setReplyingTo(replyingTo === comment.id ? null : comment.id); setReplyContent(''); }}>Trả lời</button>}
+                        {isAuthenticated && !comment.is_own && <button type="button" onClick={() => { setReporting(comment); setReportReason('spam'); }}>Báo cáo</button>}
+                        {comment.is_own && <button type="button" onClick={() => deleteComment(comment)} disabled={busy}>Xóa</button>}
+                      </div>
+                    )}
+                    {replyingTo === comment.id && isAuthenticated && (
+                      <form className="comment-reply-form" onSubmit={(event) => submitComment(event, comment.id)}>
+                        <label htmlFor={`reply-${comment.id}`}>Trả lời {comment.author_name}</label>
+                        <textarea id={`reply-${comment.id}`} value={replyContent} maxLength={2000} onChange={(event) => setReplyContent(event.target.value)} />
+                        <div className="comment-composer-footer">
+                          <small>{replyContent.length}/2.000</small>
+                          <button type="submit" className="btn btn-primary btn-sm" disabled={busy || !replyContent.trim()}>Gửi trả lời</button>
+                        </div>
+                      </form>
+                    )}
+                    {comment.replies.length > 0 && (
+                      <div className="comment-replies">
+                        {comment.replies.map((reply) => (
+                          <div className="plan-comment comment-reply" key={reply.id}>
+                            <div className="comment-avatar" aria-hidden="true">{reply.author_name.slice(0, 1).toUpperCase()}</div>
+                            <div className="comment-content">
+                              <div className="comment-author-row"><strong>{reply.author_name}</strong><time>{reply.created_at?.slice(0, 16).replace('T', ' ')}</time></div>
+                              <p>{reply.content}</p>
+                              <div className="comment-tools">
+                                {!reply.is_own && isAuthenticated && <button type="button" onClick={() => { setReporting(reply); setReportReason('spam'); }}>Báo cáo</button>}
+                                {reply.is_own && <button type="button" onClick={() => deleteComment(reply)} disabled={busy}>Xóa</button>}
+                              </div>
+                            </div>
+                          </div>
+                        ))}
+                      </div>
+                    )}
+                  </div>
+                </article>
+              ))}
+            </div>}
+          {data.pagination.pages > 1 && (
+            <nav className="comment-pagination" aria-label="Phân trang bình luận">
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setLoading(true); setPage((value) => value - 1); }} disabled={page <= 1}>Trước</button>
+              <span>Trang {page} / {pageCount}</span>
+              <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setLoading(true); setPage((value) => value + 1); }} disabled={page >= pageCount}>Tiếp</button>
+            </nav>
+          )}
+        </>
+      )}
+
+      {reporting && (
+        <Modal title="Báo cáo bình luận" onClose={() => setReporting(null)}>
+          <form onSubmit={submitReport}>
+            <label className="field"><span>Lý do báo cáo</span>
+              <select value={reportReason} onChange={(event) => setReportReason(event.target.value)}>
+                <option value="spam">Spam</option>
+                <option value="offensive">Nội dung xúc phạm</option>
+                <option value="inappropriate_photo">Ảnh không phù hợp</option>
+                <option value="other">Lý do khác</option>
+              </select>
+            </label>
+            <label className="field"><span>Mô tả thêm (không bắt buộc)</span>
+              <textarea rows="3" maxLength={2000} value={reportDescription} onChange={(event) => setReportDescription(event.target.value)} />
+            </label>
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setReporting(null)}>Hủy</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Đang gửi...' : 'Gửi báo cáo'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+    </section>
   );
 }
 

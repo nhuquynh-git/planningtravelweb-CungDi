@@ -11,7 +11,8 @@
 - Kiểm tra: `docker compose exec -T php php spark check:schema` → **PASS 12/12**. `composer test` → **17/17 pass** (1 warning "no coverage driver" do cấu hình PHPUnit, không phải lỗi code).
 - Seed: `php spark db:seed AdminFromEnvSeeder` (bắt buộc `ADMIN_EMAIL/ADMIN_USERNAME/ADMIN_PASSWORD` trong `.env`), `php spark db:seed MiniGameSampleSeeder` (3 game mẫu + tag; **không seed plan**). Gói lượt nằm ở `app/Config/CreditPackages.php` (1/10/20 → 10.000/80.000/140.000đ).
 - **Deviation đã chấp thuận** (xem `docs/SPEC.md` §15): FK mới dùng `INT UNSIGNED` (id mới vẫn `BIGINT`); cột sinh dùng `VIRTUAL` (MySQL 8.4 chặn `STORED` trên FK); giữ enum legacy (`plans.type`, `plan_members.inactive`, `expense_shares.*`, `notifications.premium_expiring`); giữ bảng/cột ngoài SPEC theo AUDIT; `amount_owed=0` chưa đổi sang NULL.
-- **Địa điểm:** dùng Nominatim/OpenStreetMap, **không dùng Google Maps**. `locations.provider` có thêm `osm`, mặc định `osm`; cấu hình `LOCATION_PROVIDER`/`LOCATION_CONTACT_EMAIL` trong `backend/.env`. Không autocomplete, tối đa 1 request/giây.
+- **Địa điểm:** dùng Nominatim/OpenStreetMap, **không dùng Google Maps**. `locations.provider` có thêm `osm`, mặc định `osm`; cấu hình `LOCATION_PROVIDER`/`LOCATION_CONTACT_EMAIL` trong `backend/.env`. Không autocomplete, tối đa 1 request/giây. Người dùng chọn vị trí OSM rồi nhập tên, mô tả và ảnh ở trang riêng; nội dung chờ duyệt lưu riêng tư và chỉ cập nhật `locations` sau khi admin duyệt. Đánh giá/ảnh review công khai ngay, có thể báo cáo và admin kiểm duyệt.
+- **Danh bạ địa điểm:** migrations bổ sung `location_submissions`, thông tin đề xuất riêng tư và ảnh ban đầu (ảnh chờ duyệt nằm trong `writable`, chỉ phát hành sau khi duyệt), metadata OSM và ảnh bìa do admin chọn. Migrations `2026-12-01-220000` và `2026-12-01-223000` mới được thêm trong nhánh làm việc; chưa tuyên bố đã chạy trên DB, cần snapshot/đối chiếu DB theo mục 9 trước khi triển khai.
 - Lưu ý: rollback (`down()`) của các migration Nhóm 1 đã được làm idempotent để PHPUnit `refresh` chạy được; **không đổi `up()`** đã áp dụng.
 
 ---
@@ -24,7 +25,7 @@
 - Tham gia plan chỉ bằng mã mời + TN duyệt; plan private không tìm được bằng ID; số tiền lưu số nguyên VND.
 - AI là công cụ thao tác dữ liệu plan (function calling), không phải chat chung; đề xuất chỉ ghi khi TN bấm "Áp dụng".
 - Stack thực tế (từ `docs/AUDIT.md`): CodeIgniter `4.7.6` + Shield `1.4.1`, PHP `^8.2` (Docker 8.4), MySQL `8.4` (SPEC yêu cầu ≥ `8.0.16`), React `19` + Vite `8` + Oxlint, Docker Compose, PHPUnit `10.5`.
-- API hiện mới có auth/health; tiền tố thực tế là `/api`, SPEC §11 quy định `/api/v1` (xem mục 12).
+- API dùng tiền tố `/api` theo deviation đã chấp thuận; hiện có auth, health, plan và danh bạ địa điểm cộng đồng. SPEC §11 vẫn ghi đích đến `/api/v1` (xem mục 12).
 
 ---
 
