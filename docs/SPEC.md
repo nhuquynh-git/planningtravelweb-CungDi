@@ -275,3 +275,19 @@ Mọi thay đổi `users.premium_credits` PHẢI đi qua **một service duy nh�
 - Không cho thêm/sửa địa điểm thủ công; không chuyển quyền TN; không cho TN rời plan; không hạ cấp Premium.
 - Không drop/ghi đè bảng hay dữ liệu đã có; không hard-code API key, tên model, giá gói.
 - Không dựa vào frontend để kiểm tra quyền; không tự đổi tên enum/bảng/cột khác SPEC mà không ghi vào AGENTS.md và báo người dùng.
+
+---
+
+## 15. Trạng thái triển khai & deviation đã chấp thuận (30/11/2026)
+
+Schema đã được tạo bởi migration `2026-11-30-100000` → `100900`. Các điểm **lệch so với §4 nhưng đã được team chấp thuận** (ghi lại để không hiểu nhầm khi đối chiếu):
+
+1. **Kiểu FK:** cột FK mới sang `users.id` / `plans.id` dùng `INT UNSIGNED` để khớp DB hiện tại (Shield). `id` của bảng mới vẫn `BIGINT UNSIGNED`. Việc mở rộng toàn bộ ID sang `BIGINT` làm riêng, không trộn migration nghiệp vụ.
+2. **Cột sinh:** `credit_ledger.refund_plan_key`, `reports.*_key`, `affiliate_links.target_count`, `ai_usage_daily.plan_key`, `mini_game_rule_steps.review_state_key` dùng `VIRTUAL` thay vì `STORED`: MySQL 8.4 từ chối `STORED` trên cột sinh có liên quan tới FK. `UNIQUE`/`CHECK` vẫn hoạt động bình thường.
+3. **Enum tạm thời giữ giá trị cũ** để không mất dữ liệu, chờ map riêng: `plans.type` (8 giá trị cũ + 5 SPEC), `plan_members.status` (`inactive`), `expense_shares.status` (`partial|pays_for_all|free`), `notifications.type` (`premium_expiring`).
+4. **Không tự chuyển dữ liệu tiền:** `expense_shares.amount_owed = 0` chưa đổi thành `NULL`; cần xác nhận nghiệp vụ.
+5. **Bảng/cột ngoài SPEC được giữ nguyên** theo `docs/AUDIT.md` §5 (Shield, legacy plan/expense/minigame, `subscriptions`, `email_otps`, `user_profiles`, `mini_game_rule_steps`, `test_connection`, `rating_avg/rating_count`, `plans` counters, v.v.). Không drop.
+6. **Timestamp:** bảng cũ có `created_at` nullable; bảng mới dùng `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP`. Chuẩn hóa `NOT NULL` toàn hệ thống để sau.
+7. **Thứ tự FK đặc biệt:** `reports.reported_review_id` ban đầu là cột thường; FK sang `location_reviews` được thêm ở migration `100800`, sau khi bảng đích tồn tại.
+
+Các mục trên là **ngoại lệ đã chấp thuận**, không phải thiết kế mới; khi chốt map enum/xóa legacy phải cập nhật lại §3/§4 trong cùng commit.

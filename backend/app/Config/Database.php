@@ -166,7 +166,7 @@ class Database extends Config
     public array $tests = [
         'DSN'         => '',
         'hostname'    => '127.0.0.1',
-        'username'    => '',
+        'username'    => '', // gán trong __construct() từ .env (không hard-code)
         'password'    => '',
         'database'    => 'travel_planner_test',
         'DBDriver'    => 'MySQLi',
@@ -194,6 +194,10 @@ class Database extends Config
     public function __construct()
     {
         parent::__construct();
+
+        // Dùng lại credential phát triển (từ .env) cho DB test cô lập; không hard-code.
+        $this->tests['username'] = env('database.tests.username', env('database.default.username', ''));
+        $this->tests['password'] = env('database.tests.password', env('database.default.password', ''));
 
         // Ensure that we always set the database group to 'tests' if
         // we are currently running an automated test suite, so that
