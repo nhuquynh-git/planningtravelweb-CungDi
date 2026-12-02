@@ -7,6 +7,10 @@ import ForgotPassword from './pages/ForgotPassword';
 import SetPassword from './pages/SetPassword';
 import Home from './pages/Home';
 import MyPlans from './pages/MyPlans';
+import Locations from './pages/Locations';
+import LocationDetail from './pages/LocationDetail';
+import LocationSuggestion from './pages/LocationSuggestion';
+import AdminLocations from './pages/AdminLocations';
 import PlanCreate from './pages/PlanCreate';
 import PlanDetail from './pages/PlanDetail';
 import Profile from './pages/Profile';
@@ -30,6 +34,14 @@ function ProtectedRoute({ children }) {
   if (loading) return <LoadingScreen />;
   if (!isAuthenticated) return <Navigate to="/login" replace />;
   if (needsPasswordSetup) return <Navigate to="/set-password" replace />;
+  return children;
+}
+
+function AdminRoute({ children }) {
+  const { user, isAuthenticated, loading } = useAuth();
+  if (loading) return <LoadingScreen />;
+  if (!isAuthenticated) return <Navigate to="/login" replace />;
+  if (!user?.groups?.includes('admin')) return <Navigate to="/" replace />;
   return children;
 }
 
@@ -64,7 +76,11 @@ function AppRoutes() {
 
       <Route element={<SiteLayout />}>
         <Route path="/" element={<Home />} />
+        <Route path="/locations" element={<Locations />} />
+        <Route path="/locations/suggest/:locationId" element={<ProtectedRoute><LocationSuggestion /></ProtectedRoute>} />
+        <Route path="/locations/:id" element={<LocationDetail />} />
         <Route path="/my-plans" element={<ProtectedRoute><MyPlans /></ProtectedRoute>} />
+        <Route path="/admin/locations" element={<AdminRoute><AdminLocations /></AdminRoute>} />
         <Route path="/plans/new" element={<ProtectedRoute><PlanCreate /></ProtectedRoute>} />
         <Route path="/plans/:id" element={<PlanDetail />} />
         <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />

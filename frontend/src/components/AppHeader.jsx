@@ -5,7 +5,7 @@ import Icon from './Icons';
 
 const TABS = [
   { to: '/', label: 'Khám phá plan', icon: 'compass', end: true },
-  { to: '/my-plans', label: 'Plan của tôi', icon: 'plan' },
+  { to: '/locations', label: 'Địa điểm', icon: 'pin' },
   { to: '/mini-games', label: 'Gợi ý mini game', icon: 'game' },
   { to: '/premium', label: 'Premium', icon: 'premium' },
 ];
@@ -71,6 +71,11 @@ export default function AppHeader() {
                   <button type="button" onClick={() => { setUserOpen(false); navigate('/profile'); }}>
                     <Icon name="users" size={18} /> Hồ sơ
                   </button>
+                  {user?.groups?.includes('admin') && (
+                    <button type="button" onClick={() => { setUserOpen(false); navigate('/admin/locations'); }}>
+                      <Icon name="check" size={18} /> Duyệt địa điểm
+                    </button>
+                  )}
                   <button type="button" onClick={handleLogout}>
                     <Icon name="logout" size={18} /> Đăng xuất
                   </button>
@@ -78,7 +83,10 @@ export default function AppHeader() {
               )}
             </div>
           ) : (
-            <Link className="header-login" to="/login">Đăng nhập</Link>
+            <>
+              <Link className="header-login" to="/login">Đăng nhập</Link>
+              <Link className="header-register" to="/register">Đăng ký</Link>
+            </>
           )}
           <button
             className="icon-button menu-toggle"

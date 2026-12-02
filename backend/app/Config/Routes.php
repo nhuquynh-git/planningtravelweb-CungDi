@@ -17,7 +17,10 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
     // Public API
     $routes->get('health', 'Api\Health::index');
 
-    // Plan công khai / tìm địa điểm (không bắt buộc đăng nhập)
+    // Danh bạ địa điểm và tìm kiếm OSM công khai.
+    $routes->get('locations', 'Api\Location::index');
+    $routes->get('locations/(:num)', 'Api\Location::show/$1');
+    $routes->get('locations/(:num)/reviews', 'Api\Location::reviews/$1');
     $routes->get('locations/search', 'Api\Location::search');
     $routes->get('mini-games', 'Api\MiniGame::index');
     $routes->get('mini-games/random', 'Api\MiniGame::random');
@@ -26,6 +29,8 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
     $routes->get('plans', 'Api\Plan::index');
     $routes->get('plans/(:num)', 'Api\Plan::show/$1');
     $routes->get('plans/(:num)/cost', 'Api\Plan::cost/$1');
+    $routes->get('plans/(:num)/comments', 'Api\Plan::comments/$1');
+    $routes->post('plans/(:num)/shares', 'Api\Plan::share/$1');
 
     // Auth Routes (public)
     $routes->group('auth', function ($routes) {
@@ -57,9 +62,38 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->post('auth/avatar', 'Api\Auth::avatar');
         $routes->post('auth/set-password', 'Api\Auth::setPassword'); // MỚI
 
+        $routes->get('locations/mine', 'Api\Location::mySubmissions');
+        $routes->get('locations/(:num)/suggestion', 'Api\Location::suggestionContext/$1');
+        $routes->get('locations/submissions/(:num)/photo', 'Api\Location::submissionPhoto/$1');
+        $routes->post('locations/suggestions', 'Api\Location::submit');
+        $routes->get('locations/(:num)/my-review', 'Api\Location::myReview/$1');
+        $routes->post('locations/(:num)/review', 'Api\Location::saveReview/$1');
+        $routes->post('location-reviews/(:num)/report', 'Api\Location::reportReview/$1');
+
+        $routes->get('admin/locations/submissions', 'Api\AdminLocation::submissions');
+        $routes->post('admin/locations/submissions/(:num)/approve', 'Api\AdminLocation::approve/$1');
+        $routes->post('admin/locations/submissions/(:num)/reject', 'Api\AdminLocation::reject/$1');
+        $routes->get('admin/location-review-reports', 'Api\AdminLocation::reviewReports');
+        $routes->post('admin/location-review-reports/(:num)/resolve', 'Api\AdminLocation::resolveReviewReport/$1');
+        $routes->post('admin/locations/(:num)/cover', 'Api\AdminLocation::chooseCover/$1');
+
         // Plan / route / địa điểm (GĐ1)
         $routes->post('plans', 'Api\Plan::create');
         $routes->get('plans/mine', 'Api\Plan::mine');
+        $routes->post('plans/invite-preview', 'Api\Plan::previewInvite');
+        $routes->post('plans/join', 'Api\Plan::requestToJoin');
+        $routes->delete('plans/(:num)/join-request', 'Api\Plan::cancelJoinRequest/$1');
+        $routes->delete('plans/(:num)/membership', 'Api\Plan::leave/$1');
+        $routes->post('plans/(:num)/members/(:num)/approve', 'Api\Plan::approveMember/$1/$2');
+        $routes->post('plans/(:num)/members/(:num)/reject', 'Api\Plan::rejectMember/$1/$2');
+        $routes->post('plans/(:num)/likes', 'Api\Plan::like/$1');
+        $routes->delete('plans/(:num)/likes', 'Api\Plan::unlike/$1');
+        $routes->post('plans/(:num)/saves', 'Api\Plan::save/$1');
+        $routes->delete('plans/(:num)/saves', 'Api\Plan::unsave/$1');
+        $routes->post('plans/(:num)/copy', 'Api\Plan::copy/$1');
+        $routes->post('plans/(:num)/comments', 'Api\Plan::createComment/$1');
+        $routes->delete('plan-comments/(:num)', 'Api\Plan::deleteComment/$1');
+        $routes->post('plan-comments/(:num)/report', 'Api\Plan::reportComment/$1');
         $routes->put('plans/(:num)', 'Api\Plan::update/$1');
         $routes->delete('plans/(:num)', 'Api\Plan::delete/$1');
         $routes->put('plans/(:num)/visibility', 'Api\Plan::visibility/$1');

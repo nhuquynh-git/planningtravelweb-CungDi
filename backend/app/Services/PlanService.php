@@ -95,35 +95,519 @@ class PlanService
         return $this->detail((int) $planId, $userId);
     }
 
-    /** @return list<array<string,mixed>> */
+    /** @return array{created:list<array<string,mixed>>,joined:list<array<string,mixed>>,pending:list<array<string,mixed>>,saved:list<array<string,mixed>>} */
     public function mine(int $userId): array
     {
-        $memberPlans = $this->db->table('plan_members')
-            ->select('plan_id')->where('user_id', $userId)->where('status', 'active')
-            ->get()->getResultArray();
-        $ids = array_map(static fn ($r) => (int) $r['plan_id'], $memberPlans);
-        $ids[] = 0; // tránh whereIn rỗng
+        $created = $this->db->table('plans')
+            ->groupStart()->where('owner_user_id', $userId)->orWhere('owner_id', $userId)->groupEnd()
+            ->where('status !=', 'deleted')->orderBy('id', 'desc')->get()->getResultArray();
+        $joined = $this->db->table('plans p')
+            ->select('p.id, p.title, p.destination, p.destination_name, p.description, p.type, p.plan_tier, '
+                . 'p.plan_photo_url, p.status, p.visibility, p.estimated_total_cost, '
+                . 'p.est_cost_per_person_day, p.start_date, p.end_date, p.created_at, '
+                . 'pm.id AS membership_id, pm.role AS member_role')
+            ->join('plan_members pm', 'pm.plan_id = p.id')
+            ->where('pm.user_id', $userId)->where('pm.status', 'active')->where('pm.role', 'thanh_vien')
+            ->where('p.owner_user_id !=', $userId)->where('p.owner_id !=', $userId)
+            ->where('p.status !=', 'deleted')->orderBy('p.id', 'desc')->get()->getResultArray();
+        $pending = $this->db->table('plans p')
+            ->select('p.id, p.title, p.destination, p.destination_name, p.description, p.type, p.plan_tier, '
+                . 'p.plan_photo_url, p.status, p.visibility, p.estimated_total_cost, '
+                . 'p.est_cost_per_person_day, p.start_date, p.end_date, '
+                . 'pm.id AS membership_id, pm.requested_at')
+            ->join('plan_members pm', 'pm.plan_id = p.id')
+            ->where('pm.user_id', $userId)->where('pm.status', 'pending')
+            ->where('p.status !=', 'deleted')->orderBy('pm.requested_at', 'desc')->get()->getResultArray();
+        $saved = $this->db->table('plans p')
+            ->select('p.id, p.title, p.destination, p.destination_name, p.type, p.plan_tier, '
+                . 'p.plan_photo_url, p.status, p.visibility, p.estimated_total_cost, '
+                . 'p.est_cost_per_person_day, p.start_date, p.end_date, ps.created_at AS saved_at')
+            ->join('plan_saves ps', 'ps.plan_id = p.id')
+            ->where('ps.user_id', $userId)->orderBy('ps.created_at', 'desc')->get()->getResultArray();
 
-        return $this->db->table('plans')
-            ->whereIn('id', $ids)
-            ->where('status !=', 'deleted')
-            ->orderBy('id', 'desc')
+        $requestsByPlan = [];
+        $createdIds = array_map(static fn ($plan) => (int) $plan['id'], $created);
+        if ($createdIds !== []) {
+            $requests = $this->db->table('plan_members pm')
+                ->select('pm.id, pm.plan_id, pm.user_id, pm.requested_at, u.name, u.username, u.avatar_url')
+                ->join('users u', 'u.id = pm.user_id')
+                ->whereIn('pm.plan_id', $createdIds)->where('pm.status', 'pending')
+                ->orderBy('pm.requested_at', 'asc')->get()->getResultArray();
+            foreach ($requests as $request) {
+                $requestsByPlan[(int) $request['plan_id']][] = [
+                    'id' => (int) $request['id'],
+                    'user_id' => (int) $request['user_id'],
+                    'name' => trim((string) ($request['name'] ?? '')) ?: $request['username'],
+                    'username' => $request['username'],
+                    'avatar_url' => $request['avatar_url'],
+                    'requested_at' => $request['requested_at'],
+                ];
+            }
+        }
+        foreach ($created as &$plan) {
+            $plan['pending_requests'] = $requestsByPlan[(int) $plan['id']] ?? [];
+        }
+        unset($plan);
+
+        $lists = ['created' => $created, 'joined' => $joined, 'pending' => $pending, 'saved' => $saved];
+        $this->addAccountInteractions($lists);
+        foreach ($lists['saved'] as &$plan) {
+            $plan['is_available'] = ($plan['status'] ?? '') === 'active'
+                && ($plan['visibility'] ?? '') === 'public';
+        }
+        unset($plan);
+        $this->addAccountMemberCounts($lists);
+        $this->addUnsettledCostFlags($lists['joined']);
+
+        return $lists;
+    }
+
+    /** @return array<string,mixed> */
+    public function previewInvite(string $inviteCode, int $userId): array
+    {
+        $code = strtoupper(trim($inviteCode));
+        if ($code === '' || mb_strlen($code) > 16) {
+            throw new \RuntimeException('Mã mời không hợp lệ', 422);
+        }
+        $plan = $this->db->table('plans')->where('invite_code', $code)
+            ->where('status', 'active')->get()->getRowArray();
+        if ($plan === null) {
+            throw new \RuntimeException('Không tìm thấy plan với mã mời này', 404);
+        }
+
+        $member = $this->db->table('plan_members')->select('status')
+            ->where('plan_id', $plan['id'])->where('user_id', $userId)->get()->getRowArray();
+        $ownerId = (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0);
+        $owner = $this->db->table('users')->select('name, username, avatar_url')
+            ->where('id', $ownerId)->get()->getRowArray();
+
+        return [
+            'id' => (int) $plan['id'],
+            'title' => $plan['title'],
+            'destination' => $plan['destination'] ?? $plan['destination_name'] ?? '',
+            'description' => $plan['description'],
+            'type' => $plan['type'],
+            'plan_tier' => $plan['plan_tier'],
+            'visibility' => $plan['visibility'],
+            'plan_photo_url' => $plan['plan_photo_url'],
+            'start_date' => $plan['start_date'],
+            'end_date' => $plan['end_date'],
+            'owner' => $owner === null ? null : [
+                'name' => trim((string) ($owner['name'] ?? '')) ?: $owner['username'],
+                'avatar_url' => $owner['avatar_url'],
+            ],
+            'membership_status' => $member['status'] ?? null,
+        ];
+    }
+
+    /** @return array{plan_id:int,status:string} */
+    public function requestToJoin(string $inviteCode, int $userId): array
+    {
+        $code = strtoupper(trim($inviteCode));
+        if ($code === '' || mb_strlen($code) > 16) {
+            throw new \RuntimeException('Mã mời không hợp lệ', 422);
+        }
+
+        $this->db->transBegin();
+        try {
+            $plan = $this->db->query(
+                'SELECT * FROM plans WHERE invite_code = ? AND status = ? FOR UPDATE',
+                [$code, 'active']
+            )->getRowArray();
+            if ($plan === null) {
+                throw new \RuntimeException('Không tìm thấy plan với mã mời này', 404);
+            }
+            $planId = (int) $plan['id'];
+            $ownerId = (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0);
+            if ($ownerId === $userId) {
+                throw new \RuntimeException('Bạn là trưởng nhóm của plan này', 409);
+            }
+
+            $member = $this->db->query(
+                'SELECT id, status FROM plan_members WHERE plan_id = ? AND user_id = ? FOR UPDATE',
+                [$planId, $userId]
+            )->getRowArray();
+            if (($member['status'] ?? null) === 'active') {
+                $result = ['plan_id' => $planId, 'status' => 'active'];
+            } elseif (($member['status'] ?? null) === 'pending') {
+                $result = ['plan_id' => $planId, 'status' => 'pending'];
+            } else {
+                $now = date('Y-m-d H:i:s');
+                if ($member === null) {
+                    $inserted = $this->db->table('plan_members')->insert([
+                        'plan_id' => $planId,
+                        'user_id' => $userId,
+                        'added_by_user_id' => $userId,
+                        'role' => 'thanh_vien',
+                        'status' => 'pending',
+                        'joined_at' => null,
+                        'requested_at' => $now,
+                        'created_at' => $now,
+                    ]);
+                    if (! $inserted) {
+                        throw new \RuntimeException('Không thể gửi yêu cầu tham gia', 500);
+                    }
+                } else {
+                    $updated = $this->db->table('plan_members')->where('id', $member['id'])->update([
+                        'role' => 'thanh_vien',
+                        'status' => 'pending',
+                        'joined_at' => null,
+                        'requested_at' => $now,
+                        'left_at' => null,
+                    ]);
+                    if (! $updated) {
+                        throw new \RuntimeException('Không thể gửi lại yêu cầu tham gia', 500);
+                    }
+                }
+                $result = ['plan_id' => $planId, 'status' => 'pending'];
+            }
+
+            $this->db->transComplete();
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể gửi yêu cầu tham gia', 500);
+            }
+
+            return $result;
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    public function cancelJoinRequest(int $planId, int $userId): void
+    {
+        $updated = $this->db->table('plan_members')->where('plan_id', $planId)
+            ->where('user_id', $userId)->where('status', 'pending')->update([
+            'status' => 'cancelled',
+            'joined_at' => null,
+        ]);
+        if (! $updated) {
+            throw new \RuntimeException('Không thể hủy yêu cầu tham gia', 500);
+        }
+        if ($this->db->affectedRows() !== 1) {
+            throw new \RuntimeException('Yêu cầu tham gia không còn ở trạng thái chờ', 409);
+        }
+    }
+
+    /** @return array{preserved_expenses:bool} */
+    public function leavePlan(int $planId, int $userId): array
+    {
+        $this->db->transBegin();
+        try {
+            $member = $this->db->query(
+                'SELECT * FROM plan_members WHERE plan_id = ? AND user_id = ? AND status = ? FOR UPDATE',
+                [$planId, $userId, 'active']
+            )->getRowArray();
+            if ($member === null) {
+                throw new \RuntimeException('Bạn không phải thành viên đang hoạt động của plan này', 404);
+            }
+            $plan = $this->plans->find($planId);
+            if ((int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0) === $userId
+                || ($member['role'] ?? '') === 'truong_nhom') {
+                throw new \RuntimeException('Trưởng nhóm không thể rời plan', 403);
+            }
+
+            $hasHistory = $this->db->table('expense_shares')
+                ->where('plan_member_id', $member['id'])
+                ->whereIn('status', ['paid', 'covers_other', 'covered', 'advanced', 'short', 'partial', 'pays_for_all'])
+                ->countAllResults() > 0;
+            if (! $hasHistory) {
+                $this->db->table('expense_shares')->where('plan_member_id', $member['id'])->delete();
+            }
+            $updated = $this->db->table('plan_members')->where('id', $member['id'])
+                ->where('status', 'active')->update([
+                'status' => 'left',
+                'left_at' => date('Y-m-d H:i:s'),
+            ]);
+            if (! $updated || $this->db->affectedRows() !== 1) {
+                throw new \RuntimeException('Không thể rời plan', 500);
+            }
+            $this->db->transComplete();
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể rời plan', 500);
+            }
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+
+        return ['preserved_expenses' => $hasHistory];
+    }
+
+    public function approveMemberRequest(int $planId, int $memberId, int $ownerId): void
+    {
+        $this->assertOwner($planId, $ownerId);
+        $plan = $this->plans->find($planId);
+        if (($plan['status'] ?? '') !== 'active') {
+            throw new \RuntimeException('Plan không nhận thêm thành viên lúc này', 409);
+        }
+
+        $this->db->transBegin();
+        try {
+            $member = $this->db->query(
+                'SELECT id, user_id FROM plan_members WHERE id = ? AND plan_id = ? AND status = ? FOR UPDATE',
+                [$memberId, $planId, 'pending']
+            )->getRowArray();
+            if ($member === null) {
+                throw new \RuntimeException('Không tìm thấy yêu cầu tham gia đang chờ', 404);
+            }
+            if (! $this->db->table('plan_members')->where('id', $memberId)->update([
+                'status' => 'active',
+                'joined_at' => date('Y-m-d H:i:s'),
+                'left_at' => null,
+            ])) {
+                throw new \RuntimeException('Không thể duyệt yêu cầu tham gia', 500);
+            }
+
+            if (($plan['plan_tier'] ?? 'standard') === 'premium') {
+                $itemRows = $this->db->table('location_items li')->select('li.id')
+                    ->join('routes r', 'r.id = li.route_id')->where('r.plan_id', $planId)
+                    ->get()->getResultArray();
+                $itemIds = array_map(static fn ($row) => (int) $row['id'], $itemRows);
+                $existingIds = $itemIds === [] ? [] : array_map(
+                    'intval',
+                    array_column($this->db->table('expense_shares')->select('location_item_id')
+                        ->where('plan_member_id', $memberId)->whereIn('location_item_id', $itemIds)
+                        ->get()->getResultArray(), 'location_item_id')
+                );
+                foreach (array_diff($itemIds, $existingIds) as $itemId) {
+                    if (! $this->db->table('expense_shares')->insert([
+                        'plan_id' => $planId,
+                        'location_item_id' => $itemId,
+                        'plan_member_id' => $memberId,
+                        'amount_owed' => 0,
+                        'amount_paid' => 0,
+                        'payment_status' => 'unpaid',
+                        'status' => 'unpaid',
+                        'created_at' => date('Y-m-d H:i:s'),
+                        'updated_at' => date('Y-m-d H:i:s'),
+                    ])) {
+                        throw new \RuntimeException('Không thể tạo ô chi phí cho thành viên mới', 500);
+                    }
+                }
+            }
+
+            $this->db->transComplete();
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể duyệt yêu cầu tham gia', 500);
+            }
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    public function rejectMemberRequest(int $planId, int $memberId, int $ownerId): void
+    {
+        $this->assertOwner($planId, $ownerId);
+        $updated = $this->db->table('plan_members')->where('id', $memberId)
+            ->where('plan_id', $planId)->where('status', 'pending')->update([
+            'status' => 'rejected',
+            'joined_at' => null,
+        ]);
+        if (! $updated) {
+            throw new \RuntimeException('Không thể từ chối yêu cầu tham gia', 500);
+        }
+        if ($this->db->affectedRows() !== 1) {
+            throw new \RuntimeException('Yêu cầu tham gia không còn ở trạng thái chờ', 409);
+        }
+    }
+
+    /** @param array<string,list<array<string,mixed>>> $lists */
+    private function addAccountInteractions(array &$lists): void
+    {
+        $publicIds = [];
+        foreach ($lists as $plans) {
+            foreach ($plans as $plan) {
+                if (($plan['visibility'] ?? '') === 'public' && ($plan['status'] ?? '') === 'active') {
+                    $publicIds[] = (int) $plan['id'];
+                }
+            }
+        }
+        $publicIds = array_values(array_unique($publicIds));
+        if ($publicIds === []) {
+            return;
+        }
+
+        $counts = [];
+        foreach ([
+            'plan_likes' => 'likes',
+            'plan_comments' => 'comments',
+            'plan_shares' => 'shares',
+            'plan_saves' => 'saves',
+        ] as $table => $key) {
+            $query = $this->db->table($table)->select('plan_id, COUNT(*) AS total')
+                ->whereIn('plan_id', $publicIds);
+            if ($table === 'plan_comments') {
+                $query->where('status', 'visible');
+            }
+            foreach ($query->groupBy('plan_id')->get()->getResultArray() as $row) {
+                $counts[$key][(int) $row['plan_id']] = (int) $row['total'];
+            }
+        }
+
+        foreach ($lists as &$plans) {
+            foreach ($plans as &$plan) {
+                $planId = (int) $plan['id'];
+                if (($plan['visibility'] ?? '') !== 'public' || ($plan['status'] ?? '') !== 'active') {
+                    continue;
+                }
+                $plan['interactions'] = [
+                    'likes' => $counts['likes'][$planId] ?? 0,
+                    'comments' => $counts['comments'][$planId] ?? 0,
+                    'shares' => $counts['shares'][$planId] ?? 0,
+                    'saves' => $counts['saves'][$planId] ?? 0,
+                ];
+            }
+            unset($plan);
+        }
+        unset($plans);
+    }
+
+    /** @param array<string,list<array<string,mixed>>> $lists */
+    private function addAccountMemberCounts(array &$lists): void
+    {
+        $counted = [];
+        foreach (['created', 'joined'] as $listName) {
+            foreach ($lists[$listName] as $plan) {
+                $counted[(int) $plan['id']] = true;
+            }
+        }
+        foreach ($lists['saved'] as $plan) {
+            if ($plan['is_available']) {
+                $counted[(int) $plan['id']] = true;
+            }
+        }
+        $planIds = array_keys($counted);
+        if ($planIds === []) {
+            return;
+        }
+
+        $rows = $this->db->table('plan_members')->select('plan_id, COUNT(*) AS total')
+            ->whereIn('plan_id', $planIds)->where('status', 'active')->groupBy('plan_id')
             ->get()->getResultArray();
+        $counts = [];
+        foreach ($rows as $row) {
+            $counts[(int) $row['plan_id']] = (int) $row['total'];
+        }
+        foreach (['created', 'joined', 'saved'] as $listName) {
+            foreach ($lists[$listName] as &$plan) {
+                $planId = (int) $plan['id'];
+                if ($listName === 'saved' && ! $plan['is_available']) {
+                    continue;
+                }
+                $plan['active_member_count'] = $counts[$planId] ?? 0;
+            }
+            unset($plan);
+        }
+    }
+
+    /** @param list<array<string,mixed>> $plans */
+    private function addUnsettledCostFlags(array &$plans): void
+    {
+        $memberIds = array_map(static fn ($plan) => (int) $plan['membership_id'], $plans);
+        if ($memberIds === []) {
+            return;
+        }
+        $rows = $this->db->table('expense_shares')->select('plan_member_id')
+            ->whereIn('plan_member_id', $memberIds)
+            ->whereIn('status', ['unpaid', 'short', 'partial'])
+            ->groupBy('plan_member_id')->get()->getResultArray();
+        $unsettledIds = array_flip(array_map(static fn ($row) => (int) $row['plan_member_id'], $rows));
+        foreach ($plans as &$plan) {
+            $plan['has_unsettled_costs'] = ($plan['plan_tier'] ?? 'standard') === 'premium'
+                && isset($unsettledIds[(int) $plan['membership_id']]);
+        }
+        unset($plan);
     }
 
     /** @return list<array<string,mixed>> */
-    public function explore(): array
+    public function explore(array $filters = []): array
     {
-        $rows = $this->db->table('plans')
-            ->where('visibility', 'public')->where('status', 'active')
-            ->orderBy('id', 'desc')->limit(24)
-            ->get()->getResultArray();
+        $query = $this->db->table('plans')
+            ->where('visibility', 'public')->where('status', 'active');
+        if (isset($filters['id'])) {
+            $query->where('id', $filters['id']);
+        }
+        if (! empty($filters['destination'])) {
+            $query->groupStart()
+                ->like('destination', $filters['destination'])
+                ->orLike('destination_name', $filters['destination'])
+                ->groupEnd();
+        }
+        if (! empty($filters['type'])) {
+            $query->where('type', $filters['type']);
+        }
+        if (isset($filters['budget'])) {
+            $query->where('est_cost_per_person_day <=', $filters['budget']);
+        }
+        if (! empty($filters['duration'])) {
+            $days = 'DATEDIFF(end_date, start_date) + 1';
+            if ($filters['duration'] === '2') {
+                $query->where($days . ' = 2', null, false);
+            } elseif ($filters['duration'] === '3-4') {
+                $query->where($days . ' >= 3 AND ' . $days . ' <= 4', null, false);
+            } elseif ($filters['duration'] === '5+') {
+                $query->where($days . ' >= 5', null, false);
+            }
+        }
+
+        if (($filters['sort'] ?? 'newest') === 'likes') {
+            $query->orderBy('(SELECT COUNT(*) FROM plan_likes WHERE plan_likes.plan_id = plans.id)', 'DESC', false)
+                ->orderBy('id', 'DESC');
+        } elseif (($filters['sort'] ?? '') === 'budget') {
+            $budget = 'COALESCE(NULLIF(est_cost_per_person_day, 0), NULLIF(estimated_total_cost, 0))';
+            $query->orderBy($budget . ' IS NULL', 'ASC', false)
+                ->orderBy($budget, 'ASC', false)
+                ->orderBy('id', 'DESC');
+        } else {
+            $query->orderBy('id', 'DESC');
+        }
+        $query->limit(24);
+
+        $rows = $query->get()->getResultArray();
+        $planIds = array_map(static fn ($row) => (int) $row['id'], $rows);
+        $interactions = $this->exploreInteractions($planIds);
+
         foreach ($rows as &$row) {
-            $row['interactions'] = $this->interactions((int) $row['id']);
+            $row['interactions'] = $interactions[(int) $row['id']];
         }
         unset($row);
 
         return $rows;
+    }
+
+    /** @param list<int> $planIds
+     *  @return array<int,array<string,int>>
+     */
+    private function exploreInteractions(array $planIds): array
+    {
+        $counts = [];
+        foreach ($planIds as $planId) {
+            $counts[$planId] = ['likes' => 0, 'saves' => 0, 'comments' => 0, 'shares' => 0];
+        }
+        if ($planIds === []) {
+            return $counts;
+        }
+
+        foreach ([
+            'likes' => ['plan_likes', null],
+            'saves' => ['plan_saves', null],
+            'comments' => ['plan_comments', 'visible'],
+            'shares' => ['plan_shares', null],
+        ] as $key => [$table, $status]) {
+            $query = $this->db->table($table)
+                ->select('plan_id, COUNT(*) AS aggregate_count', false)
+                ->whereIn('plan_id', $planIds);
+            if ($status !== null) {
+                $query->where('status', $status);
+            }
+            foreach ($query->groupBy('plan_id')->get()->getResultArray() as $row) {
+                $counts[(int) $row['plan_id']][$key] = (int) $row['aggregate_count'];
+            }
+        }
+
+        return $counts;
     }
 
     /** @return array<string,mixed> */
@@ -134,18 +618,25 @@ class PlanService
             throw new \RuntimeException('Không tìm thấy plan', 404);
         }
 
-        $isOwner  = $userId !== null && (int) ($plan['owner_user_id'] ?? 0) === $userId;
+        $isOwner  = $userId !== null && (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0) === $userId;
         $isMember = $userId !== null && $this->isActiveMember($planId, $userId);
-        $canView  = ($plan['visibility'] ?? 'private') === 'public' || $isOwner || $isMember;
+        $isPublic = ($plan['visibility'] ?? 'private') === 'public' && ($plan['status'] ?? '') === 'active';
+        $canView  = $isPublic || $isOwner || $isMember;
         if (! $canView) {
             throw new \RuntimeException('Plan này là riêng tư', 403);
         }
+        $canViewActualCost = ($plan['plan_tier'] ?? 'standard') === 'premium' && ($isOwner || $isMember);
+        $ownerId = (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0);
 
         $routes = $this->routes->where('plan_id', $planId)
             ->orderBy('day_number', 'asc')->orderBy('order_index', 'asc')->findAll();
         foreach ($routes as &$route) {
             $route['items'] = $this->db->table('location_items li')
-                ->select('li.*, l.name AS location_name, l.address, l.lat, l.lng, l.provider_place_id')
+                ->select(
+                    ($canViewActualCost ? 'li.*' : 'li.id, li.route_id, li.location_id, li.category, li.order_index, li.is_anchor, li.estimated_cost, li.scheduled_time, li.note, li.travel_mode, li.distance_from_anchor_m, li.duration_from_anchor_min')
+                    . ', l.name AS location_name, l.address, l.lat, l.lng, l.provider_place_id',
+                    false
+                )
                 ->join('locations l', 'l.id = li.location_id')
                 ->where('li.route_id', $route['id'])
                 ->orderBy('li.order_index', 'asc')
@@ -153,12 +644,342 @@ class PlanService
         }
         unset($route);
 
+        $plan['owner'] = $this->db->table('users')
+            ->select('id, name, username, avatar_url')
+            ->where('id', $ownerId)->get()->getRowArray();
         $plan['routes']       = $routes;
         $plan['can_edit']     = $isOwner;
-        // Chỉ người được phép xem plan mới nhận được tương tác; người ngoài bị chặn ở trên.
-        $plan['interactions'] = $this->interactions($planId);
+        $plan['can_view_actual_cost'] = $canViewActualCost;
+        if (! $isOwner) {
+            unset($plan['invite_code']);
+        }
+        if (! $canViewActualCost) {
+            unset($plan['actual_total_cost']);
+        }
+        $plan['interactions'] = $isPublic
+            ? $this->interactions($planId)
+            : ['likes' => 0, 'saves' => 0, 'comments' => 0, 'shares' => 0];
+        $plan['interaction_state'] = [
+            'liked' => $isPublic && $userId !== null && $this->hasInteraction('plan_likes', $planId, $userId),
+            'saved' => $isPublic && $userId !== null && $this->hasInteraction('plan_saves', $planId, $userId),
+        ];
 
         return $plan;
+    }
+
+    /** @return array{liked:bool,saved:bool,interactions:array<string,int>} */
+    public function setInteraction(int $planId, int $userId, string $kind, bool $enabled): array
+    {
+        $tables = ['like' => 'plan_likes', 'save' => 'plan_saves'];
+        if (! isset($tables[$kind])) {
+            throw new \RuntimeException('Loại tương tác không hợp lệ', 422);
+        }
+        $table = $tables[$kind];
+
+        if ($enabled) {
+            $this->detail($planId, $userId);
+            $this->assertPublicPlan($planId);
+            $inserted = $this->db->query(
+                'INSERT INTO ' . $table . ' (user_id, plan_id, created_at) VALUES (?, ?, ?) '
+                . 'ON DUPLICATE KEY UPDATE plan_id = VALUES(plan_id)',
+                [$userId, $planId, date('Y-m-d H:i:s')]
+            );
+            if ($inserted === false) {
+                throw new \RuntimeException('Không thể cập nhật tương tác plan', 500);
+            }
+        } else {
+            if ($kind !== 'save') {
+                $this->detail($planId, $userId);
+                $this->assertPublicPlan($planId);
+            }
+            $this->db->table($table)->where('user_id', $userId)->where('plan_id', $planId)->delete();
+        }
+
+        $plan = $this->plans->find($planId);
+        $isPublic = $plan !== null && ($plan['status'] ?? '') === 'active'
+            && ($plan['visibility'] ?? '') === 'public';
+        return [
+            'liked' => $isPublic && $this->hasInteraction('plan_likes', $planId, $userId),
+            'saved' => $isPublic && $this->hasInteraction('plan_saves', $planId, $userId),
+            'interactions' => $isPublic
+                ? $this->interactions($planId)
+                : ['likes' => 0, 'saves' => 0, 'comments' => 0, 'shares' => 0],
+        ];
+    }
+
+    /** @return array{shares:int} */
+    public function recordShare(int $planId, ?int $userId): array
+    {
+        $this->detail($planId, $userId);
+        $this->assertPublicPlan($planId);
+        if (! $this->db->table('plan_shares')->insert([
+            'plan_id' => $planId,
+            'user_id' => $userId,
+            'channel' => 'other',
+            'created_at' => date('Y-m-d H:i:s'),
+        ])) {
+            throw new \RuntimeException('Không thể ghi nhận lượt chia sẻ', 500);
+        }
+
+        return ['shares' => $this->interactions($planId)['shares']];
+    }
+
+    /** @return array{plan_id:int} */
+    public function copyPublicPlan(int $planId, int $userId): array
+    {
+        $source = $this->plans->find($planId);
+        if ($source === null || ($source['status'] ?? '') !== 'active'
+            || ($source['visibility'] ?? '') !== 'public') {
+            throw new \RuntimeException('Không tìm thấy plan công khai', 404);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->transBegin();
+        try {
+            $copyId = $this->plans->insert([
+                'owner_user_id'          => $userId,
+                'owner_id'               => $userId,
+                'invite_code'            => $this->generateInviteCode(),
+                'title'                  => $source['title'],
+                'destination_source_kind'=> $source['destination_source_kind'] ?? 'manual',
+                'destination_source_key' => $source['destination_source_key'] ?? null,
+                'destination_source_reference' => $source['destination_source_reference'] ?? null,
+                'destination_name'       => $source['destination_name'] ?? $source['destination'] ?? '',
+                'destination'            => $source['destination'] ?? $source['destination_name'] ?? '',
+                'description'            => $source['description'] ?? null,
+                'plan_tier'              => 'standard',
+                'type'                   => $source['type'],
+                'plan_photo_url'         => $source['plan_photo_url'] ?? null,
+                'status'                 => 'active',
+                'visibility'             => 'private',
+                'estimated_total_cost'   => $source['estimated_total_cost'] ?? 0,
+                'start_date'             => $source['start_date'] ?? null,
+                'end_date'               => $source['end_date'] ?? null,
+                'copied_from_plan_id'    => $planId,
+                'created_at'             => $now,
+            ], true);
+            if (! $copyId) {
+                throw new \RuntimeException('Không thể tạo bản sao plan', 500);
+            }
+            $copyId = (int) $copyId;
+
+            if (! $this->db->table('plan_members')->insert([
+                'plan_id'          => $copyId,
+                'user_id'          => $userId,
+                'added_by_user_id' => $userId,
+                'role'             => 'truong_nhom',
+                'status'           => 'active',
+                'joined_at'        => $now,
+                'created_at'       => $now,
+            ])) {
+                throw new \RuntimeException('Không thể tạo trưởng nhóm cho bản sao plan', 500);
+            }
+
+            $sourceRoutes = $this->routes->where('plan_id', $planId)
+                ->orderBy('day_number', 'asc')->orderBy('order_index', 'asc')->findAll();
+            foreach ($sourceRoutes as $sourceRoute) {
+                $newRouteId = $this->routes->insert([
+                    'plan_id'                => $copyId,
+                    'name'                   => $sourceRoute['name'],
+                    'order_index'            => $sourceRoute['order_index'],
+                    'day_number'             => $sourceRoute['day_number'],
+                    'anchor_item_id'         => null,
+                    'total_distance'         => 0,
+                    'total_duration_minutes' => 0,
+                    'created_at'             => $now,
+                ], true);
+                if (! $newRouteId) {
+                    throw new \RuntimeException('Không thể sao chép route', 500);
+                }
+                $newRouteId = (int) $newRouteId;
+                $sourceItems = $this->db->table('location_items')
+                    ->where('route_id', $sourceRoute['id'])
+                    ->orderBy('order_index', 'asc')->get()->getResultArray();
+                $anchorId = (int) ($sourceRoute['anchor_item_id'] ?? 0);
+                if ($anchorId === 0) {
+                    foreach ($sourceItems as $sourceItem) {
+                        if (! empty($sourceItem['is_anchor'])) {
+                            $anchorId = (int) $sourceItem['id'];
+                            break;
+                        }
+                    }
+                }
+                $itemIds = [];
+                foreach ($sourceItems as $sourceItem) {
+                    $newItemId = $this->items->insert([
+                        'route_id'       => $newRouteId,
+                        'location_id'    => $sourceItem['location_id'],
+                        'category'       => $sourceItem['category'],
+                        'order_index'    => $sourceItem['order_index'],
+                        'is_anchor'      => ! empty($sourceItem['is_anchor']) || (int) $sourceItem['id'] === $anchorId,
+                        'estimated_cost' => $sourceItem['estimated_cost'],
+                        'actual_cost'    => null,
+                        'scheduled_time' => $sourceItem['scheduled_time'] ?? null,
+                        'note'           => $sourceItem['note'] ?? null,
+                        'travel_mode'    => $sourceItem['travel_mode'] ?? 'motorbike',
+                        'distance_from_anchor_m' => null,
+                        'duration_from_anchor_min' => null,
+                        'created_at'     => $now,
+                    ], true);
+                    if (! $newItemId) {
+                        throw new \RuntimeException('Không thể sao chép địa điểm', 500);
+                    }
+                    $newItemId = (int) $newItemId;
+                    $itemIds[(int) $sourceItem['id']] = $newItemId;
+                }
+
+                if ($anchorId > 0 && isset($itemIds[$anchorId])) {
+                    $this->routes->update($newRouteId, ['anchor_item_id' => $itemIds[$anchorId]]);
+                }
+            }
+
+            $this->db->transComplete();
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể sao chép plan', 500);
+            }
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+
+        return ['plan_id' => $copyId];
+    }
+
+    /** @return array{comments:list<array<string,mixed>>,pagination:array<string,int>} */
+    public function comments(int $planId, ?int $userId, int $page = 1): array
+    {
+        $plan = $this->detail($planId, $userId);
+        if ($page < 1 || $page > intdiv(PHP_INT_MAX, 10) + 1) {
+            throw new \RuntimeException('Số trang không hợp lệ', 422);
+        }
+        if (($plan['visibility'] ?? 'private') !== 'public') {
+            return ['comments' => [], 'pagination' => ['page' => $page, 'per_page' => 10, 'total' => 0, 'pages' => 0]];
+        }
+
+        $threadFilter = "c.plan_id = ? AND c.parent_comment_id IS NULL AND (c.status = 'visible' OR "
+            . "(c.status = 'deleted' AND EXISTS (SELECT 1 FROM plan_comments child "
+            . "WHERE child.parent_comment_id = c.id AND child.status = 'visible')))";
+        $count = (int) $this->db->query(
+            'SELECT COUNT(*) AS total FROM plan_comments c WHERE ' . $threadFilter,
+            [$planId]
+        )->getRowArray()['total'];
+        $rows = $this->db->query(
+            'SELECT c.id, c.user_id, c.parent_comment_id, c.content, c.status, c.created_at, '
+            . 'u.name, u.username, u.avatar_url FROM plan_comments c '
+            . 'LEFT JOIN users u ON u.id = c.user_id WHERE ' . $threadFilter
+            . ' ORDER BY c.created_at DESC, c.id DESC LIMIT 10 OFFSET ' . (($page - 1) * 10),
+            [$planId]
+        )->getResultArray();
+
+        $ids = array_map(static fn ($row) => (int) $row['id'], $rows);
+        $repliesByParent = [];
+        if ($ids !== []) {
+            $replies = $this->db->table('plan_comments c')
+                ->select('c.id, c.user_id, c.parent_comment_id, c.content, c.status, c.created_at, u.name, u.username, u.avatar_url')
+                ->join('users u', 'u.id = c.user_id', 'left')
+                ->where('c.plan_id', $planId)->whereIn('c.parent_comment_id', $ids)
+                ->where('c.status', 'visible')->orderBy('c.created_at', 'asc')->get()->getResultArray();
+            foreach ($replies as $reply) {
+                $repliesByParent[(int) $reply['parent_comment_id']][] = $this->formatComment($reply, $userId);
+            }
+        }
+
+        $comments = [];
+        foreach ($rows as $row) {
+            $comment = $this->formatComment($row, $userId);
+            $comment['replies'] = $repliesByParent[(int) $row['id']] ?? [];
+            $comments[] = $comment;
+        }
+
+        return [
+            'comments' => $comments,
+            'pagination' => ['page' => $page, 'per_page' => 10, 'total' => $count, 'pages' => (int) ceil($count / 10)],
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    public function createComment(int $planId, int $userId, string $content, ?int $parentId = null): array
+    {
+        $this->detail($planId, $userId);
+        $this->assertPublicPlan($planId);
+        $content = trim($content);
+        if ($content === '' || mb_strlen($content) > 2000) {
+            throw new \RuntimeException('Bình luận phải có từ 1 đến 2.000 ký tự', 422);
+        }
+        if ($parentId !== null) {
+            $parent = $this->db->table('plan_comments')->where('id', $parentId)
+                ->where('plan_id', $planId)->where('parent_comment_id', null)
+                ->where('status', 'visible')->get()->getRowArray();
+            if ($parent === null) {
+                throw new \RuntimeException('Không tìm thấy bình luận cần trả lời', 404);
+            }
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $inserted = $this->db->table('plan_comments')->insert([
+            'plan_id' => $planId,
+            'user_id' => $userId,
+            'parent_comment_id' => $parentId,
+            'content' => $content,
+            'status' => 'visible',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        if (! $inserted) {
+            throw new \RuntimeException('Không thể gửi bình luận', 500);
+        }
+
+        return ['id' => (int) $this->db->insertID()];
+    }
+
+    public function deleteComment(int $commentId, int $userId): void
+    {
+        $comment = $this->db->table('plan_comments')->where('id', $commentId)->get()->getRowArray();
+        if ($comment === null || $comment['status'] !== 'visible') {
+            throw new \RuntimeException('Không tìm thấy bình luận', 404);
+        }
+        if ((int) $comment['user_id'] !== $userId) {
+            throw new \RuntimeException('Chỉ được xóa bình luận của mình', 403);
+        }
+
+        $this->db->table('plan_comments')->where('id', $commentId)
+            ->update(['status' => 'deleted', 'updated_at' => date('Y-m-d H:i:s')]);
+    }
+
+    public function reportComment(int $commentId, int $userId, string $reason, string $description = ''): int
+    {
+        $comment = $this->db->table('plan_comments')->where('id', $commentId)
+            ->where('status', 'visible')->get()->getRowArray();
+        if ($comment === null) {
+            throw new \RuntimeException('Không tìm thấy bình luận', 404);
+        }
+        $this->detail((int) $comment['plan_id'], $userId);
+        $this->assertPublicPlan((int) $comment['plan_id']);
+        if ((int) $comment['user_id'] === $userId) {
+            throw new \RuntimeException('Không thể báo cáo bình luận của mình', 422);
+        }
+        if (! in_array($reason, ['spam', 'offensive', 'inappropriate_photo', 'other'], true)
+            || mb_strlen($description) > 2000) {
+            throw new \RuntimeException('Thông tin báo cáo không hợp lệ', 422);
+        }
+        $existing = $this->db->table('reports')->where('reporter_id', $userId)
+            ->where('reported_comment_id', $commentId)->where('status', 'pending')->countAllResults();
+        if ($existing > 0) {
+            throw new \RuntimeException('Bạn đã báo cáo bình luận này', 409);
+        }
+
+        if (! $this->db->table('reports')->insert([
+            'reporter_id' => $userId,
+            'reported_comment_id' => $commentId,
+            'reason' => $reason,
+            'description' => $description === '' ? null : $description,
+            'status' => 'pending',
+            'created_at' => date('Y-m-d H:i:s'),
+        ])) {
+            throw new \RuntimeException('Không thể gửi báo cáo', 500);
+        }
+
+        return (int) $this->db->insertID();
     }
 
     /** @return array<string,mixed> */
@@ -387,10 +1208,15 @@ class PlanService
     /** @return array<string,mixed> */
     public function costSummary(int $planId, ?int $userId): array
     {
-        $this->detail($planId, $userId); // kiểm tra quyền xem
+        $plan = $this->detail($planId, $userId); // kiểm tra quyền xem
+        $canViewActual = ! empty($plan['can_view_actual_cost']);
 
         $rows = $this->db->table('location_items li')
-            ->select('li.id, li.route_id, li.location_id, l.name AS location_name, li.estimated_cost, li.actual_cost')
+            ->select(
+                'li.id, li.route_id, li.location_id, li.category, l.name AS location_name, li.estimated_cost, '
+                . ($canViewActual ? 'li.actual_cost' : 'NULL AS actual_cost'),
+                false
+            )
             ->join('routes r', 'r.id = li.route_id')
             ->join('locations l', 'l.id = li.location_id')
             ->where('r.plan_id', $planId)
@@ -399,16 +1225,22 @@ class PlanService
 
         $estimated = 0;
         $actual    = 0;
+        $hasActual = false;
+        $resultRows = [];
         foreach ($rows as $row) {
             $estimated += (int) ($row['estimated_cost'] ?? 0);
-            $actual    += (int) ($row['actual_cost'] ?? 0);
+            if ($canViewActual) {
+                $hasActual = $hasActual || $row['actual_cost'] !== null;
+                $actual += (int) ($row['actual_cost'] ?? 0);
+            }
+            $resultRows[] = $row;
         }
 
         return [
             'currency'                => 'VND',
             'estimated_total_cost'    => $estimated, // theo đầu người (SPEC §8)
-            'actual_total_cost_group' => $actual,    // tổng cả nhóm
-            'items'                   => $rows,
+            'actual_total_cost_group' => $canViewActual && $hasActual ? $actual : null, // tổng cả nhóm, chỉ Premium và thành viên
+            'items'                   => $resultRows,
             'note'                    => 'Chi phí dự tính theo đầu người; chi phí thực tế là tổng cả nhóm.',
         ];
     }
@@ -451,13 +1283,22 @@ class PlanService
             ->where('user_id', $userId)->where('status', 'active')->countAllResults() > 0;
     }
 
+    private function assertPublicPlan(int $planId): void
+    {
+        $plan = $this->plans->find($planId);
+        if ($plan === null || ($plan['status'] ?? '') !== 'active'
+            || ($plan['visibility'] ?? '') !== 'public') {
+            throw new \RuntimeException('Plan công khai không tồn tại', 404);
+        }
+    }
+
     private function assertOwner(int $planId, int $userId): void
     {
         $plan = $this->plans->find($planId);
         if ($plan === null || ($plan['status'] ?? '') === 'deleted') {
             throw new \RuntimeException('Không tìm thấy plan', 404);
         }
-        if ((int) ($plan['owner_user_id'] ?? 0) !== $userId) {
+        if ((int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0) !== $userId) {
             throw new \RuntimeException('Chỉ trưởng nhóm được thực hiện thao tác này', 403);
         }
     }
@@ -473,6 +1314,29 @@ class PlanService
             'saves'    => $count('plan_saves'),
             'comments' => $count('plan_comments', ['status' => 'visible']),
             'shares'   => $count('plan_shares'),
+        ];
+    }
+
+    private function hasInteraction(string $table, int $planId, int $userId): bool
+    {
+        return $this->db->table($table)->where('plan_id', $planId)
+            ->where('user_id', $userId)->countAllResults() > 0;
+    }
+
+    /** @return array<string,mixed> */
+    private function formatComment(array $row, ?int $userId): array
+    {
+        $deleted = ($row['status'] ?? '') === 'deleted';
+        return [
+            'id' => (int) $row['id'],
+            'user_id' => (int) $row['user_id'],
+            'parent_comment_id' => $row['parent_comment_id'] === null ? null : (int) $row['parent_comment_id'],
+            'content' => $deleted ? 'Bình luận đã bị xóa.' : $row['content'],
+            'created_at' => $row['created_at'],
+            'author_name' => trim((string) ($row['name'] ?? '')) ?: (string) ($row['username'] ?? 'Người dùng'),
+            'avatar_url' => $row['avatar_url'] ?? null,
+            'is_own' => $userId !== null && (int) $row['user_id'] === $userId,
+            'is_deleted' => $deleted,
         ];
     }
 }

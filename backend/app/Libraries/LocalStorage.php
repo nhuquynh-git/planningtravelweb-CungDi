@@ -39,6 +39,9 @@ class LocalStorage implements StorageInterface
         if (! isset(self::ALLOWED[$ext])) {
             throw new \RuntimeException('Chỉ nhận ảnh jpg, png hoặc webp', 422);
         }
+        if ($file->getMimeType() !== self::ALLOWED[$ext]) {
+            throw new \RuntimeException('Định dạng ảnh không khớp nội dung tệp', 422);
+        }
 
         $absoluteDir = dirname(APPPATH) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $this->directory);
         if (! is_dir($absoluteDir) && ! @mkdir($absoluteDir, 0775, true)) {
@@ -51,5 +54,24 @@ class LocalStorage implements StorageInterface
         }
 
         return $this->webPrefix . '/' . $name;
+    }
+
+    public function delete(string $path): void
+    {
+        $prefix = $this->webPrefix . '/';
+        if (! str_starts_with($path, $prefix)) {
+            throw new \RuntimeException('Đường dẫn ảnh không hợp lệ', 422);
+        }
+
+        $name = substr($path, strlen($prefix));
+        if ($name === '' || basename($name) !== $name) {
+            throw new \RuntimeException('Đường dẫn ảnh không hợp lệ', 422);
+        }
+
+        $absoluteDir = dirname(APPPATH) . DIRECTORY_SEPARATOR . str_replace('/', DIRECTORY_SEPARATOR, $this->directory);
+        $absolutePath = $absoluteDir . DIRECTORY_SEPARATOR . $name;
+        if (is_file($absolutePath) && ! @unlink($absolutePath)) {
+            throw new \RuntimeException('Không thể xóa ảnh cũ', 500);
+        }
     }
 }

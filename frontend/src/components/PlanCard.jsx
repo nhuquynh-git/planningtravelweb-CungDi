@@ -1,32 +1,73 @@
 import { Link } from 'react-router-dom';
 import Icon from './Icons';
-import { PLAN_TYPE_LABELS, VISIBILITY_LABELS, formatVnd } from '../constants/labels';
+import { PLAN_TYPE_LABELS, formatVnd } from '../constants/labels';
+import { getPlanDurationDays } from '../pages/homeUtils';
 
-export default function PlanCard({ plan }) {
+export default function PlanCard({ plan, showStats = true }) {
   const stats = plan.interactions ?? {};
   const apiOrigin = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001/api').replace(/\/api\/?$/, '');
   const photo = plan.plan_photo_url
     ? (plan.plan_photo_url.startsWith('/') ? apiOrigin + plan.plan_photo_url : plan.plan_photo_url)
     : '';
+  const durationDays = getPlanDurationDays(plan);
+  const memberCount = Number(plan.active_member_count);
+  const hasMemberCount = Number.isInteger(memberCount) && memberCount >= 0;
+  const perPersonBudget = Number(plan.est_cost_per_person_day);
+  const hasPerPersonBudget = plan.est_cost_per_person_day !== null
+    && plan.est_cost_per_person_day !== undefined
+    && Number.isFinite(perPersonBudget)
+    && perPersonBudget >= 0;
+  const totalBudget = Number(plan.estimated_total_cost);
+  const hasTotalBudget = plan.estimated_total_cost !== null
+    && plan.estimated_total_cost !== undefined
+    && Number.isFinite(totalBudget)
+    && totalBudget > 0;
+  const budget = hasPerPersonBudget ? perPersonBudget : totalBudget;
+  const budgetLabel = hasPerPersonBudget ? 'Ngân sách/người/ngày' : 'Tổng dự toán';
+
+  const interactionStats = [
+    { key: 'likes', icon: 'heart', label: 'lượt thích' },
+    { key: 'comments', icon: 'comment', label: 'bình luận' },
+    { key: 'shares', icon: 'share', label: 'lượt chia sẻ' },
+    { key: 'saves', icon: 'bookmark', label: 'lượt lưu' },
+  ];
+
   return (
     <Link to={`/plans/${plan.id}`} className="plan-card">
       <div className="plan-card-cover">
         {photo && <img src={photo} alt="" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
-        <span className="plan-tag">{PLAN_TYPE_LABELS[plan.type] || plan.type || 'Du lịch'}</span>
-        {!photo && <span className="plan-photo-text">ẢNH</span>}
+        <div className="plan-card-badges">
+          <span className="plan-tag">{PLAN_TYPE_LABELS[plan.type] || plan.type || 'Du lịch'}</span>
+          {plan.plan_tier === 'premium' && <span className="plan-premium-badge"><Icon name="premium" size={12} /> Premium</span>}
+        </div>
+        {!photo && <span className="plan-card-placeholder"><Icon name="image" size={28} /><span>Chuyến đi đang chờ bạn</span></span>}
       </div>
       <div className="plan-card-body">
-        <h4>{plan.title}</h4>
-        <p className="plan-card-sub">{plan.destination || plan.destination_name}</p>
-        <div className="plan-card-stats">
-          <span><Icon name="heart" size={15} /> {stats.likes ?? 0}</span>
-          <span><Icon name="eye" size={15} /> {stats.saves ?? 0}</span>
-          <span><Icon name="wallet" size={15} /> {formatVnd(plan.estimated_total_cost ?? 0)}</span>
+        <h3>{plan.title}</h3>
+        <p className="plan-card-sub"><Icon name="pin" size={14} /><span>{plan.destination || plan.destination_name || 'Đang cập nhật điểm đến'}{hasMemberCount ? ` · ${memberCount} người đi` : ''}</span></p>
+        <div className="plan-card-details">
+          <span className="plan-card-duration">
+            <Icon name="calendar" size={14} />
+            {durationDays ? `${durationDays} ngày${durationDays > 1 ? ` ${durationDays - 1} đêm` : ''}` : 'Thời gian linh hoạt'}
+          </span>
+          <span className="plan-card-budget">
+            <small>{budgetLabel}</small>
+            <strong>{hasPerPersonBudget || hasTotalBudget ? formatVnd(budget) : 'Chưa cập nhật'}</strong>
+          </span>
         </div>
-        <span className="plan-card-visibility">
-          {plan.visibility === 'public' ? <Icon name="globe" size={14} /> : <Icon name="lock" size={14} />}
-          {VISIBILITY_LABELS[plan.visibility] || 'Riêng tư'}
-        </span>
+        {showStats && (
+          <div className="plan-card-stats" role="group" aria-label="Số lượt tương tác">
+            {interactionStats.map(({ key, icon, label }) => {
+              const count = Number(stats[key] ?? 0);
+              return (
+                <span key={key} className={`plan-stat plan-stat-${key}`} title={`${count.toLocaleString('vi-VN')} ${label}`}>
+                  <Icon name={icon} size={15} />
+                  <span>{count.toLocaleString('vi-VN')}</span>
+                </span>
+              );
+            })}
+          </div>
+        )}
       </div>
     </Link>
   );

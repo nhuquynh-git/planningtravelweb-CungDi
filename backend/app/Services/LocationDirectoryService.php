@@ -1,0 +1,684 @@
+<?php
+
+declare(strict_types=1);
+
+namespace App\Services;
+
+use App\Libraries\LocalStorage;
+use App\Libraries\LocationSubmissionPhotoStorage;
+use CodeIgniter\HTTP\Files\UploadedFile;
+
+class LocationDirectoryService
+{
+    private $db;
+
+    public function __construct()
+    {
+        $this->db = \Config\Database::connect();
+    }
+
+    /** @return array<string,mixed> */
+    public function directory(array $filters): array
+    {
+        $pageValue = $filters['page'] ?? 1;
+        $perPageValue = $filters['per_page'] ?? 12;
+        $queryValue = $filters['q'] ?? '';
+        $sort = $filters['sort'] ?? 'newest';
+        $providerClass = $filters['provider_class'] ?? '';
+        if ((! is_int($pageValue) && ! is_string($pageValue)) || ! ctype_digit((string) $pageValue) || (int) $pageValue < 1
+            || (! is_int($perPageValue) && ! is_string($perPageValue)) || ! ctype_digit((string) $perPageValue) || (int) $perPageValue < 1
+            || ! is_string($queryValue) || ! is_string($sort) || ! is_string($providerClass)) {
+            throw new \RuntimeException('Bộ lọc địa điểm không hợp lệ', 422);
+        }
+        $page = (int) $pageValue;
+        $perPage = min(24, (int) $perPageValue);
+        $query = trim($queryValue);
+        if (mb_strlen($query) > 255) {
+            throw new \RuntimeException('Từ khóa tìm kiếm quá dài', 422);
+        }
+        if (! in_array($sort, ['newest', 'rating', 'name'], true)) {
+            throw new \RuntimeException('Cách sắp xếp địa điểm không hợp lệ', 422);
+        }
+        if (mb_strlen($providerClass) > 64) {
+            throw new \RuntimeException('Loại địa điểm không hợp lệ', 422);
+        }
+
+        $builder = $this->publicLocations();
+        $countBuilder = $this->publicLocations();
+        foreach ([$builder, $countBuilder] as $locationBuilder) {
+            if ($query !== '') {
+                $locationBuilder->groupStart()
+                    ->like('l.name', $query)
+                    ->orLike('l.address', $query)
+                    ->groupEnd();
+            }
+            if ($providerClass !== '') {
+                $locationBuilder->where('l.provider_class', $providerClass);
+            }
+        }
+
+        $total = $countBuilder->countAllResults();
+        $order = match ($sort) {
+            'rating' => ['l.rating_avg' => 'DESC', 'l.rating_count' => 'DESC', 'l.name' => 'ASC'],
+            'name' => ['l.name' => 'ASC'],
+            default => ['ls.reviewed_at' => 'DESC', 'l.name' => 'ASC'],
+        };
+        foreach ($order as $column => $direction) {
+            $builder->orderBy($column, $direction);
+        }
+
+        return [
+            'locations' => $builder->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray(),
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'pages' => (int) ceil($total / $perPage),
+            ],
+        ];
+    }
+
+    /** @return array<string,mixed> */
+    public function detail(int $locationId): array
+    {
+        $location = $this->publicLocations()
+            ->where('l.id', $locationId)
+            ->get()->getRowArray();
+        if ($location === null) {
+            throw new \RuntimeException('Không tìm thấy địa điểm', 404);
+        }
+
+        $ratingCounts = array_fill(1, 5, 0);
+        foreach ($this->db->table('location_reviews')
+            ->select('rating, COUNT(*) AS count', false)
+            ->where('location_id', $locationId)
+            ->where('status', 'visible')
+            ->groupBy('rating')
+            ->get()->getResultArray() as $row) {
+            $ratingCounts[(int) $row['rating']] = (int) $row['count'];
+        }
+        $distribution = [];
+        for ($rating = 5; $rating >= 1; $rating--) {
+            $distribution[] = ['rating' => $rating, 'count' => $ratingCounts[$rating]];
+        }
+
+        $location['rating_distribution'] = $distribution;
+        $location['review_photos'] = $this->db->table('location_reviews')
+            ->select('id, photo_url, rating, created_at')
+            ->where('location_id', $locationId)
+            ->where('status', 'visible')
+            ->where('photo_url IS NOT NULL', null, false)
+            ->orderBy('created_at', 'desc')
+            ->limit(12)
+            ->get()->getResultArray();
+        $location['affiliate_links'] = $this->db->table('affiliate_links')
+            ->select('id, provider, link_type, title, image_url, price, url')
+            ->where('location_id', $locationId)
+            ->where('active', 1)
+            ->orderBy('id', 'desc')
+            ->get()->getResultArray();
+
+        return $location;
+    }
+
+    /** @return array<string,mixed> */
+    public function reviews(int $locationId, array $filters): array
+    {
+        $this->assertPublicLocation($locationId);
+        $pageValue = $filters['page'] ?? 1;
+        $perPageValue = $filters['per_page'] ?? 10;
+        $ratingValue = $filters['rating'] ?? 0;
+        $sort = $filters['sort'] ?? 'newest';
+        if ((! is_int($pageValue) && ! is_string($pageValue)) || ! ctype_digit((string) $pageValue) || (int) $pageValue < 1
+            || (! is_int($perPageValue) && ! is_string($perPageValue)) || ! ctype_digit((string) $perPageValue) || (int) $perPageValue < 1
+            || (! is_int($ratingValue) && ! is_string($ratingValue)) || ! ctype_digit((string) $ratingValue)
+            || ! is_string($sort)) {
+            throw new \RuntimeException('Bộ lọc đánh giá không hợp lệ', 422);
+        }
+        $page = (int) $pageValue;
+        $perPage = min(20, (int) $perPageValue);
+        $rating = (int) $ratingValue;
+        if ($rating !== 0 && ($rating < 1 || $rating > 5)) {
+            throw new \RuntimeException('Bộ lọc số sao không hợp lệ', 422);
+        }
+        if (! in_array($sort, ['newest', 'highest'], true)) {
+            throw new \RuntimeException('Cách sắp xếp đánh giá không hợp lệ', 422);
+        }
+
+        $builder = $this->reviewBuilder($locationId, $rating);
+        $countBuilder = $this->reviewBuilder($locationId, $rating);
+        $total = $countBuilder->countAllResults();
+        $builder->orderBy($sort === 'highest' ? 'lr.rating' : 'lr.created_at', 'DESC')
+            ->orderBy('lr.id', 'DESC');
+
+        return [
+            'reviews' => $builder->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray(),
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'pages' => (int) ceil($total / $perPage),
+            ],
+        ];
+    }
+
+    /** @return array<string,mixed>|null */
+    public function myReview(int $locationId, int $userId): ?array
+    {
+        $this->assertPublicLocation($locationId);
+
+        return $this->db->table('location_reviews')
+            ->where('location_id', $locationId)
+            ->where('user_id', $userId)
+            ->whereIn('status', ['visible', 'hidden'])
+            ->get()->getRowArray();
+    }
+
+    /** @return array<string,mixed> */
+    public function saveReview(int $locationId, int $userId, int $rating, string $comment, ?UploadedFile $photo, bool $removePhoto): array
+    {
+        $this->assertPublicLocation($locationId);
+        $comment = trim($comment);
+        if ($rating < 1 || $rating > 5 || mb_strlen($comment) > 2000) {
+            throw new \RuntimeException('Đánh giá cần có số sao hợp lệ và bình luận không quá 2.000 ký tự', 422);
+        }
+
+        $storage = new LocalStorage('public/uploads/location-reviews', '/uploads/location-reviews');
+        $newPhotoPath = $photo === null ? null : $storage->save($photo);
+        $oldPhotoPath = null;
+        $this->db->transBegin();
+
+        try {
+            $existing = $this->db->query(
+                'SELECT * FROM location_reviews WHERE location_id = ? AND user_id = ? FOR UPDATE',
+                [$locationId, $userId]
+            )->getRowArray();
+            $oldPhotoPath = $existing['photo_url'] ?? null;
+            $photoPath = $newPhotoPath ?? ($removePhoto ? null : $oldPhotoPath);
+            $values = [
+                'rating' => $rating,
+                'comment' => $comment === '' ? null : $comment,
+                'photo_url' => $photoPath,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ];
+
+            if ($existing === null) {
+                $values += [
+                    'user_id' => $userId,
+                    'location_id' => $locationId,
+                    'status' => 'visible',
+                    'created_at' => date('Y-m-d H:i:s'),
+                ];
+                $this->db->table('location_reviews')->insert($values);
+            } else {
+                $this->db->table('location_reviews')->where('id', $existing['id'])->update($values);
+            }
+            $this->refreshRating($locationId);
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể lưu đánh giá', 500);
+            }
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            if ($newPhotoPath !== null) {
+                $this->deletePhoto($storage, $newPhotoPath);
+            }
+            throw $e;
+        }
+
+        if ($oldPhotoPath !== null && ($removePhoto || $newPhotoPath !== null) && $oldPhotoPath !== $newPhotoPath) {
+            $this->deletePhoto($storage, $oldPhotoPath);
+        }
+
+        return $this->myReview($locationId, $userId) ?? [];
+    }
+
+    public function suggestionContext(int $locationId, int $userId): array
+    {
+        $location = $this->db->table('locations')
+            ->where('id', $locationId)
+            ->where('provider', 'osm')
+            ->get()->getRowArray();
+        if ($location === null) {
+            throw new \RuntimeException('Chỉ có thể đề xuất địa điểm đã xác thực từ OpenStreetMap', 404);
+        }
+
+        $existing = $this->db->table('location_submissions')
+            ->where('location_id', $locationId)
+            ->get()->getRowArray();
+        if ($existing !== null) {
+            $this->assertSubmissionCanBeEdited($existing, $userId);
+        }
+
+        return [
+            'location' => $location,
+            'submission' => $existing === null ? null : [
+                'id' => (int) $existing['id'],
+                'proposed_name' => $existing['proposed_name'],
+                'description' => $existing['description'],
+                'has_initial_photo' => $existing['initial_photo_key'] !== null,
+                'rejection_reason' => $existing['rejection_reason'],
+            ],
+        ];
+    }
+
+    public function submit(
+        int $locationId,
+        int $userId,
+        string $proposedName,
+        string $description,
+        ?UploadedFile $photo,
+        bool $removePhoto = false
+    ): array {
+        $proposedName = trim($proposedName);
+        $description = trim($description);
+        if ($proposedName === '' || mb_strlen($proposedName) > 150 || mb_strlen($description) > 2000) {
+            throw new \RuntimeException('Tên địa điểm bắt buộc và mô tả tối đa 2.000 ký tự', 422);
+        }
+
+        $location = $this->db->table('locations')
+            ->where('id', $locationId)
+            ->where('provider', 'osm')
+            ->get()->getRowArray();
+        if ($location === null) {
+            throw new \RuntimeException('Chỉ có thể đề xuất địa điểm đã xác thực từ OpenStreetMap', 404);
+        }
+
+        $photoStorage = new LocationSubmissionPhotoStorage();
+        $newPhotoKey = null;
+        $oldPhotoKey = null;
+        $submissionId = 0;
+        $this->db->transBegin();
+
+        try {
+            $existing = $this->db->query(
+                'SELECT * FROM location_submissions WHERE location_id = ? FOR UPDATE',
+                [$locationId]
+            )->getRowArray();
+            if ($existing !== null) {
+                $this->assertSubmissionCanBeEdited($existing, $userId);
+                $oldPhotoKey = $existing['initial_photo_key'];
+            }
+
+            if ($photo !== null) {
+                $newPhotoKey = $photoStorage->save($photo);
+            }
+            $photoKey = $newPhotoKey ?? ($removePhoto ? null : $oldPhotoKey);
+            $values = [
+                'proposed_name' => $proposedName,
+                'description' => $description === '' ? null : $description,
+                'initial_photo_key' => $photoKey,
+                'status' => 'pending',
+                'reviewed_by_user_id' => null,
+                'reviewed_at' => null,
+                'rejection_reason' => null,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ];
+
+            if ($existing === null) {
+                $values += [
+                    'location_id' => $locationId,
+                    'submitted_by_user_id' => $userId,
+                    'created_at' => date('Y-m-d H:i:s'),
+                ];
+                $this->db->table('location_submissions')->insert($values);
+                $submissionId = (int) $this->db->insertID();
+            } else {
+                $this->db->table('location_submissions')->where('id', $existing['id'])->update($values);
+                $submissionId = (int) $existing['id'];
+            }
+
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể gửi đề xuất địa điểm', 500);
+            }
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            if ($newPhotoKey !== null) {
+                $this->deleteSubmissionPhoto($photoStorage, $newPhotoKey);
+            }
+            throw $e;
+        }
+
+        if ($oldPhotoKey !== null && ($removePhoto || $newPhotoKey !== null) && $oldPhotoKey !== $newPhotoKey) {
+            $this->deleteSubmissionPhoto($photoStorage, $oldPhotoKey);
+        }
+
+        return ['id' => $locationId, 'submission_id' => $submissionId, 'status' => 'pending'];
+    }
+
+    /** @return list<array<string,mixed>> */
+    public function mySubmissions(int $userId): array
+    {
+        return $this->db->table('location_submissions ls')
+            ->select(
+                "ls.id AS submission_id, ls.status, ls.rejection_reason, ls.created_at, ls.reviewed_at,
+                 ls.proposed_name AS name, ls.description,
+                 (ls.initial_photo_key IS NOT NULL) AS has_private_photo, l.initial_photo_url,
+                 l.id AS location_id, l.address, l.provider_class, l.provider_type, l.rating_avg, l.rating_count",
+                false
+            )
+            ->join('locations l', 'l.id = ls.location_id')
+            ->where('ls.submitted_by_user_id', $userId)
+            ->orderBy('ls.created_at', 'desc')
+            ->get()->getResultArray();
+    }
+
+    /** @return list<array<string,mixed>> */
+    public function pendingSubmissions(): array
+    {
+        return $this->db->table('location_submissions ls')
+            ->select(
+                'ls.id AS submission_id, ls.created_at AS submitted_at, ls.proposed_name, ls.description,
+                 (ls.initial_photo_key IS NOT NULL) AS has_initial_photo, l.name AS osm_name, l.id AS location_id, l.address,
+                 l.provider_class, l.provider_type, l.lat, l.lng',
+                false
+            )
+            ->join('locations l', 'l.id = ls.location_id')
+            ->join('users u', 'u.id = ls.submitted_by_user_id')
+            ->join('user_profiles up', 'up.user_id = ls.submitted_by_user_id', 'left')
+            ->select("COALESCE(NULLIF(up.display_name, ''), u.username, 'Người dùng') AS submitter_name", false)
+            ->where('ls.status', 'pending')
+            ->orderBy('ls.created_at', 'asc')
+            ->get()->getResultArray();
+    }
+
+    /** @return array{path:string,mime:string} */
+    public function submissionPhoto(int $submissionId, int $userId, bool $isAdmin): array
+    {
+        $submission = $this->db->table('location_submissions')
+            ->select('submitted_by_user_id, initial_photo_key')
+            ->where('id', $submissionId)
+            ->get()->getRowArray();
+        if ($submission === null || (! $isAdmin && (int) $submission['submitted_by_user_id'] !== $userId)) {
+            throw new \RuntimeException('Không tìm thấy ảnh đề xuất', 404);
+        }
+        if ($submission['initial_photo_key'] === null) {
+            throw new \RuntimeException('Đề xuất này không có ảnh riêng tư', 404);
+        }
+
+        return (new LocationSubmissionPhotoStorage())->file($submission['initial_photo_key']);
+    }
+
+    public function moderateSubmission(int $submissionId, int $adminId, bool $approve, string $reason = ''): void
+    {
+        $reason = trim($reason);
+        if (! $approve && ($reason === '' || mb_strlen($reason) > 1000)) {
+            throw new \RuntimeException('Vui lòng nhập lý do từ chối (tối đa 1.000 ký tự)', 422);
+        }
+
+        $photoStorage = new LocationSubmissionPhotoStorage();
+        $publishedPhotoUrl = null;
+        $privatePhotoKey = null;
+        $this->db->transBegin();
+        try {
+            $submission = $this->db->query(
+                'SELECT * FROM location_submissions WHERE id = ? FOR UPDATE',
+                [$submissionId]
+            )->getRowArray();
+            if ($submission === null) {
+                throw new \RuntimeException('Không tìm thấy đề xuất', 404);
+            }
+            if ($submission['status'] !== 'pending') {
+                throw new \RuntimeException('Đề xuất này đã được xử lý', 409);
+            }
+            $privatePhotoKey = $submission['initial_photo_key'];
+            if ($approve && $privatePhotoKey !== null) {
+                $publishedPhotoUrl = $photoStorage->publish($privatePhotoKey);
+            }
+            $this->db->table('location_submissions')->where('id', $submissionId)->update([
+                'status' => $approve ? 'approved' : 'rejected',
+                'reviewed_by_user_id' => $adminId,
+                'reviewed_at' => date('Y-m-d H:i:s'),
+                'rejection_reason' => $approve ? null : $reason,
+                'initial_photo_key' => $approve ? null : $privatePhotoKey,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            if ($approve) {
+                $locationValues = [
+                    'name' => $submission['proposed_name'],
+                    'description' => $submission['description'],
+                ];
+                if ($publishedPhotoUrl !== null) {
+                    $locationValues['initial_photo_url'] = $publishedPhotoUrl;
+                }
+                $this->db->table('locations')->where('id', $submission['location_id'])->update($locationValues);
+            }
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể cập nhật trạng thái đề xuất', 500);
+            }
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            if ($publishedPhotoUrl !== null) {
+                $this->deletePublishedSubmissionPhoto($photoStorage, $publishedPhotoUrl);
+            }
+            throw $e;
+        }
+        if ($approve && $privatePhotoKey !== null) {
+            $this->deleteSubmissionPhoto($photoStorage, $privatePhotoKey);
+        }
+    }
+
+    /** @return list<array<string,mixed>> */
+    public function pendingReviewReports(): array
+    {
+        return $this->db->table('reports r')
+            ->select('r.id AS report_id, r.reason, r.description, r.created_at AS reported_at, lr.id AS review_id, lr.location_id, lr.rating, lr.comment, lr.photo_url, l.name AS location_name, up.display_name AS reviewer_name')
+            ->join('location_reviews lr', 'lr.id = r.reported_review_id')
+            ->join('locations l', 'l.id = lr.location_id')
+            ->join('user_profiles up', 'up.user_id = lr.user_id', 'left')
+            ->where('r.reported_review_id IS NOT NULL', null, false)
+            ->where('r.status', 'pending')
+            ->orderBy('r.created_at', 'asc')
+            ->get()->getResultArray();
+    }
+
+    public function reportReview(int $reviewId, int $reporterId, string $reason, string $description): int
+    {
+        $allowedReasons = ['spam', 'offensive', 'inappropriate_photo', 'other'];
+        if (! in_array($reason, $allowedReasons, true) || mb_strlen($description) > 1000) {
+            throw new \RuntimeException('Nội dung báo cáo không hợp lệ', 422);
+        }
+        $review = $this->db->table('location_reviews')->where('id', $reviewId)->get()->getRowArray();
+        if ($review === null || $review['status'] !== 'visible') {
+            throw new \RuntimeException('Không tìm thấy đánh giá để báo cáo', 404);
+        }
+        $this->assertPublicLocation((int) $review['location_id']);
+        if ((int) $review['user_id'] === $reporterId) {
+            throw new \RuntimeException('Bạn không thể báo cáo đánh giá của chính mình', 422);
+        }
+        if ($this->db->table('reports')
+            ->where('reporter_id', $reporterId)
+            ->where('reported_review_id', $reviewId)
+            ->countAllResults() > 0) {
+            throw new \RuntimeException('Bạn đã báo cáo đánh giá này', 409);
+        }
+
+        $this->db->table('reports')->insert([
+            'reporter_id' => $reporterId,
+            'reported_review_id' => $reviewId,
+            'reason' => $reason,
+            'description' => $description === '' ? null : $description,
+            'status' => 'pending',
+            'created_at' => date('Y-m-d H:i:s'),
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        return (int) $this->db->insertID();
+    }
+
+    public function moderateReviewReport(int $reportId, int $adminId, bool $hide, string $note = ''): void
+    {
+        $this->db->transBegin();
+        try {
+            $report = $this->db->query(
+                'SELECT * FROM reports WHERE id = ? AND reported_review_id IS NOT NULL FOR UPDATE',
+                [$reportId]
+            )->getRowArray();
+            if ($report === null || $report['status'] !== 'pending') {
+                throw new \RuntimeException('Không tìm thấy báo cáo đang chờ xử lý', 404);
+            }
+            $reviewId = (int) $report['reported_review_id'];
+            $review = $this->db->table('location_reviews')->where('id', $reviewId)->get()->getRowArray();
+            if ($review === null) {
+                throw new \RuntimeException('Đánh giá không còn tồn tại', 404);
+            }
+
+            if ($hide) {
+                $this->db->table('location_reviews')->where('id', $reviewId)->update([
+                    'status' => 'hidden',
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+                $this->db->table('locations')
+                    ->where('id', $review['location_id'])
+                    ->where('cover_review_id', $reviewId)
+                    ->update(['cover_review_id' => null]);
+                $this->refreshRating((int) $review['location_id']);
+                $this->db->table('reports')
+                    ->where('reported_review_id', $reviewId)
+                    ->where('status', 'pending')
+                    ->update([
+                        'status' => 'resolved',
+                        'handled_by' => $adminId,
+                        'resolution_note' => $note === '' ? null : $note,
+                        'handled_at' => date('Y-m-d H:i:s'),
+                        'updated_at' => date('Y-m-d H:i:s'),
+                    ]);
+            } else {
+                $this->db->table('reports')->where('id', $reportId)->update([
+                    'status' => 'dismissed',
+                    'handled_by' => $adminId,
+                    'resolution_note' => $note === '' ? null : $note,
+                    'handled_at' => date('Y-m-d H:i:s'),
+                    'updated_at' => date('Y-m-d H:i:s'),
+                ]);
+            }
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể xử lý báo cáo', 500);
+            }
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
+    public function chooseCover(int $locationId, int $reviewId): void
+    {
+        $this->assertPublicLocation($locationId);
+        $review = $this->db->table('location_reviews')
+            ->where('id', $reviewId)
+            ->where('location_id', $locationId)
+            ->where('status', 'visible')
+            ->where('photo_url IS NOT NULL', null, false)
+            ->get()->getRowArray();
+        if ($review === null) {
+            throw new \RuntimeException('Chỉ được chọn ảnh từ đánh giá công khai của địa điểm này', 422);
+        }
+
+        $this->db->table('locations')->where('id', $locationId)->update(['cover_review_id' => $reviewId]);
+    }
+
+    private function assertSubmissionCanBeEdited(array $submission, int $userId): void
+    {
+        if ($submission['status'] === 'approved') {
+            throw new \RuntimeException('Địa điểm này đã được công khai', 409);
+        }
+        if ($submission['status'] === 'pending') {
+            throw new \RuntimeException('Đề xuất địa điểm này đang chờ admin duyệt', 409);
+        }
+        if ((int) $submission['submitted_by_user_id'] !== $userId) {
+            throw new \RuntimeException('Địa điểm này đã được người khác đề xuất và từ chối', 409);
+        }
+    }
+
+    private function deleteSubmissionPhoto(LocationSubmissionPhotoStorage $storage, string $key): void
+    {
+        try {
+            $storage->delete($key);
+        } catch (\RuntimeException $e) {
+            log_message('warning', 'Không thể xóa ảnh đề xuất riêng tư: ' . $e->getMessage());
+        }
+    }
+
+    private function deletePublishedSubmissionPhoto(LocationSubmissionPhotoStorage $storage, string $url): void
+    {
+        try {
+            $storage->deletePublished($url);
+        } catch (\RuntimeException $e) {
+            log_message('warning', 'Không thể xóa ảnh địa điểm đã phát hành: ' . $e->getMessage());
+        }
+    }
+
+    private function publicLocations(): \CodeIgniter\Database\BaseBuilder
+    {
+        return $this->db->table('locations l')
+            ->select(
+                "l.id, l.name, l.address, l.description, l.lat, l.lng, l.provider_class, l.provider_type,
+                 l.rating_avg, l.rating_count, l.cover_review_id, ls.reviewed_at AS published_at,
+                 COALESCE((SELECT lr.photo_url FROM location_reviews lr
+                  WHERE lr.id = l.cover_review_id AND lr.location_id = l.id
+                    AND lr.status = 'visible' AND lr.photo_url IS NOT NULL), l.initial_photo_url) AS cover_photo_url",
+                false
+            )
+            ->join('location_submissions ls', 'ls.location_id = l.id')
+            ->where('ls.status', 'approved');
+    }
+
+    private function assertPublicLocation(int $locationId): void
+    {
+        $exists = $this->db->table('location_submissions')
+            ->where('location_id', $locationId)
+            ->where('status', 'approved')
+            ->countAllResults();
+        if ($exists === 0) {
+            throw new \RuntimeException('Không tìm thấy địa điểm công khai', 404);
+        }
+    }
+
+    private function reviewBuilder(int $locationId, int $rating): \CodeIgniter\Database\BaseBuilder
+    {
+        $builder = $this->db->table('location_reviews lr')
+            ->select(
+                "lr.id, lr.user_id, lr.rating, lr.comment, lr.photo_url, lr.created_at, lr.updated_at,
+                 COALESCE(NULLIF(up.display_name, ''), u.username, 'Người dùng') AS reviewer_name, up.avatar AS reviewer_avatar",
+                false
+            )
+            ->join('users u', 'u.id = lr.user_id')
+            ->join('user_profiles up', 'up.user_id = lr.user_id', 'left')
+            ->where('lr.location_id', $locationId)
+            ->where('lr.status', 'visible');
+        if ($rating > 0) {
+            $builder->where('lr.rating', $rating);
+        }
+
+        return $builder;
+    }
+
+    private function refreshRating(int $locationId): void
+    {
+        $rating = $this->db->table('location_reviews')
+            ->select('COUNT(*) AS total, COALESCE(AVG(rating), 0) AS average', false)
+            ->where('location_id', $locationId)
+            ->where('status', 'visible')
+            ->get()->getRowArray();
+        $this->db->table('locations')->where('id', $locationId)->update([
+            'rating_count' => (int) ($rating['total'] ?? 0),
+            'rating_avg' => round((float) ($rating['average'] ?? 0), 2),
+        ]);
+    }
+
+    private function deletePhoto(LocalStorage $storage, string $path): void
+    {
+        if (! str_starts_with($path, '/uploads/location-reviews/')) {
+            return;
+        }
+
+        try {
+            $storage->delete($path);
+        } catch (\RuntimeException $e) {
+            log_message('warning', 'Không thể xóa ảnh review cũ: ' . $e->getMessage());
+        }
+    }
+}

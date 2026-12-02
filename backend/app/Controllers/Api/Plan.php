@@ -29,12 +29,111 @@ class Plan extends BaseApiController
 
     public function index(): ResponseInterface
     {
-        return $this->handle(fn () => $this->success(['plans' => $this->service->explore()]));
+        return $this->handle(function () {
+            $filters = [];
+            $id = $this->request->getGet('id');
+            if ($id !== null) {
+                if (! ctype_digit((string) $id) || (int) $id < 1) {
+                    throw new \RuntimeException('Mã plan phải là một số nguyên dương', 422);
+                }
+                $filters['id'] = (int) $id;
+            }
+
+            $destination = trim((string) $this->request->getGet('destination'));
+            if ($destination !== '') {
+                $filters['destination'] = mb_substr($destination, 0, 255);
+            }
+
+            $type = $this->request->getGet('type');
+            if ($type !== null && $type !== '') {
+                $filters['type'] = (string) $type;
+            }
+
+            $budget = $this->request->getGet('budget');
+            if ($budget !== null && $budget !== '') {
+                if (! ctype_digit((string) $budget)) {
+                    throw new \RuntimeException('Ngân sách phải là số nguyên không âm', 422);
+                }
+                $filters['budget'] = (int) $budget;
+            }
+
+            $duration = $this->request->getGet('duration');
+            if ($duration !== null && $duration !== '') {
+                if (! in_array($duration, ['2', '3-4', '5+'], true)) {
+                    throw new \RuntimeException('Thời lượng plan không hợp lệ', 422);
+                }
+                $filters['duration'] = $duration;
+            }
+
+            $sort = $this->request->getGet('sort');
+            if ($sort !== null && $sort !== '') {
+                if (! in_array($sort, ['newest', 'likes', 'budget'], true)) {
+                    throw new \RuntimeException('Cách sắp xếp không hợp lệ', 422);
+                }
+                $filters['sort'] = $sort;
+            }
+
+            return $this->success(['plans' => $this->service->explore($filters)]);
+        });
     }
 
     public function mine(): ResponseInterface
     {
-        return $this->handle(fn () => $this->success(['plans' => $this->service->mine($this->uid())]));
+        return $this->handle(function () {
+            $lists = $this->service->mine($this->uid());
+
+            return $this->success(['plans' => array_merge($lists['created'], $lists['joined'])] + $lists);
+        });
+    }
+
+    public function previewInvite(): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->previewInvite((string) ($this->body()['invite_code'] ?? ''), $this->uid())
+        ));
+    }
+
+    public function requestToJoin(): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->requestToJoin((string) ($this->body()['invite_code'] ?? ''), $this->uid()),
+            'Đã gửi yêu cầu tham gia'
+        ));
+    }
+
+    public function cancelJoinRequest($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id) {
+            $this->service->cancelJoinRequest((int) $id, $this->uid());
+
+            return $this->success(null, 'Đã hủy yêu cầu tham gia');
+        });
+    }
+
+    public function leave($id): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->leavePlan((int) $id, $this->uid()),
+            'Đã rời plan'
+        ));
+    }
+
+    public function approveMember($id, $memberId): ResponseInterface
+    {
+        return $this->handle(function () use ($id, $memberId) {
+            $this->service->approveMemberRequest((int) $id, (int) $memberId, $this->uid());
+
+            return $this->success(null, 'Đã duyệt thành viên');
+        });
+    }
+
+    public function rejectMember($id, $memberId): ResponseInterface
+    {
+        return $this->handle(function () use ($id, $memberId) {
+            $this->service->rejectMemberRequest((int) $id, (int) $memberId, $this->uid());
+
+            return $this->success(null, 'Đã từ chối yêu cầu tham gia');
+        });
     }
 
     public function show($id): ResponseInterface
@@ -77,6 +176,109 @@ class Plan extends BaseApiController
     public function cost($id): ResponseInterface
     {
         return $this->handle(fn () => $this->success($this->service->costSummary((int) $id, $this->optionalUid())));
+    }
+
+    public function comments($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id) {
+            $page = (string) ($this->request->getGet('page') ?? '1');
+            if (! ctype_digit($page) || (int) $page < 1) {
+                throw new \RuntimeException('Số trang không hợp lệ', 422);
+            }
+
+            return $this->success($this->service->comments((int) $id, $this->optionalUid(), (int) $page));
+        });
+    }
+
+    public function like($id): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->setInteraction((int) $id, $this->uid(), 'like', true),
+            'Đã thích plan'
+        ));
+    }
+
+    public function unlike($id): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->setInteraction((int) $id, $this->uid(), 'like', false),
+            'Đã bỏ thích plan'
+        ));
+    }
+
+    public function save($id): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->setInteraction((int) $id, $this->uid(), 'save', true),
+            'Đã lưu plan'
+        ));
+    }
+
+    public function unsave($id): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->setInteraction((int) $id, $this->uid(), 'save', false),
+            'Đã bỏ lưu plan'
+        ));
+    }
+
+    public function share($id): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->recordShare((int) $id, $this->optionalUid()),
+            'Đã ghi nhận lượt chia sẻ'
+        ));
+    }
+
+    public function copy($id): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->copyPublicPlan((int) $id, $this->uid()),
+            'Đã sao chép plan',
+            201
+        ));
+    }
+
+    public function createComment($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id) {
+            $body = $this->body();
+            $parentId = $body['parent_comment_id'] ?? null;
+            if ($parentId !== null
+                && ((! is_int($parentId) && ! ctype_digit((string) $parentId)) || (int) $parentId < 1)) {
+                throw new \RuntimeException('Bình luận trả lời không hợp lệ', 422);
+            }
+
+            return $this->success(
+                $this->service->createComment((int) $id, $this->uid(), (string) ($body['content'] ?? ''), $parentId === null ? null : (int) $parentId),
+                'Đã gửi bình luận',
+                201
+            );
+        });
+    }
+
+    public function deleteComment($commentId): ResponseInterface
+    {
+        return $this->handle(function () use ($commentId) {
+            $this->service->deleteComment((int) $commentId, $this->uid());
+
+            return $this->success(null, 'Đã xóa bình luận');
+        });
+    }
+
+    public function reportComment($commentId): ResponseInterface
+    {
+        return $this->handle(function () use ($commentId) {
+            $body = $this->body();
+            $reportId = $this->service->reportComment(
+                (int) $commentId,
+                $this->uid(),
+                (string) ($body['reason'] ?? ''),
+                trim((string) ($body['description'] ?? ''))
+            );
+
+            return $this->success(['id' => $reportId], 'Đã gửi báo cáo', 201);
+        });
     }
 
     public function addRoute($id): ResponseInterface
@@ -150,7 +352,7 @@ class Plan extends BaseApiController
             return $fn();
         } catch (\RuntimeException $e) {
             $code = $e->getCode();
-            $status = in_array($code, [401, 403, 404, 409, 422], true) ? $code : 400;
+            $status = in_array($code, [401, 403, 404, 409, 422, 500], true) ? $code : 400;
 
             return $this->error($e->getMessage(), $status);
         } catch (\Throwable $e) {

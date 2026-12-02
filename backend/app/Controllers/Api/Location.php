@@ -4,25 +4,224 @@ declare(strict_types=1);
 
 namespace App\Controllers\Api;
 
+use App\Services\AuthService;
 use App\Services\LocationService;
+use App\Services\LocationDirectoryService;
 use CodeIgniter\HTTP\ResponseInterface;
 
-/** Tìm địa điểm (Google Places hoặc mock) và cache vào bảng locations. */
+/** Tìm OSM và cung cấp danh bạ địa điểm cộng đồng. */
 class Location extends BaseApiController
 {
+    private AuthService $auth;
+    private LocationDirectoryService $directory;
+
+    public function __construct()
+    {
+        $this->auth = new AuthService();
+        $this->directory = new LocationDirectoryService();
+    }
+
     public function search(): ResponseInterface
     {
-        try {
-            $query = trim((string) ($this->request->getGet('q') ?? ''));
+        return $this->handle(function () {
+            $query = $this->request->getGet('q') ?? '';
+            if (! is_string($query)) {
+                throw new \RuntimeException('Từ khóa tìm kiếm không hợp lệ', 422);
+            }
+            $query = trim($query);
             if ($query === '') {
-                return $this->error('Vui lòng nhập từ khóa tìm kiếm', 422);
+                throw new \RuntimeException('Vui lòng nhập từ khóa tìm kiếm', 422);
             }
 
             return $this->success(['locations' => (new LocationService())->search($query)]);
-        } catch (\Throwable $e) {
-            log_message('error', 'Location search error: ' . $e->getMessage());
+        });
+    }
 
-            return $this->error('Không thể tìm địa điểm', 500);
+    public function index(): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success($this->directory->directory([
+            'q' => $this->request->getGet('q'),
+            'sort' => $this->request->getGet('sort'),
+            'provider_class' => $this->request->getGet('provider_class'),
+            'page' => $this->request->getGet('page'),
+            'per_page' => $this->request->getGet('per_page'),
+        ])));
+    }
+
+    public function show($id): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success($this->directory->detail((int) $id)));
+    }
+
+    public function reviews($id): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success($this->directory->reviews((int) $id, [
+            'rating' => $this->request->getGet('rating'),
+            'sort' => $this->request->getGet('sort'),
+            'page' => $this->request->getGet('page'),
+            'per_page' => $this->request->getGet('per_page'),
+        ])));
+    }
+
+    public function myReview($id): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success($this->directory->myReview((int) $id, $this->uid())));
+    }
+
+    public function mySubmissions(): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(['submissions' => $this->directory->mySubmissions($this->uid())]));
+    }
+
+    public function suggestionContext($id): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success($this->directory->suggestionContext((int) $id, $this->uid())));
+    }
+
+    public function submit(): ResponseInterface
+    {
+        return $this->handle(function () {
+            $data = $this->request->getPost();
+            $locationId = $data['location_id'] ?? null;
+            $proposedName = $data['proposed_name'] ?? null;
+            $description = $data['description'] ?? '';
+            $removePhoto = $data['remove_photo'] ?? '';
+            if ((! is_int($locationId) && ! is_string($locationId))
+                || ! ctype_digit((string) $locationId) || (int) $locationId < 1) {
+                throw new \RuntimeException('Địa điểm đề xuất không hợp lệ', 422);
+            }
+            if (! is_string($proposedName) || ! is_string($description) || ! is_string($removePhoto)) {
+                throw new \RuntimeException('Thông tin đề xuất không hợp lệ', 422);
+            }
+
+            $photo = $this->request->getFile('photo');
+            if ($photo !== null && $photo->getError() === UPLOAD_ERR_NO_FILE) {
+                $photo = null;
+            }
+
+            return $this->success($this->directory->submit(
+                (int) $locationId,
+                $this->uid(),
+                $proposedName,
+                $description,
+                $photo,
+                in_array(strtolower($removePhoto), ['1', 'true'], true)
+            ), 'Đã gửi đề xuất chờ duyệt', 201);
+        });
+    }
+
+    public function submissionPhoto($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id) {
+            $user = $this->auth->getCurrentUser();
+            if ($user === null) {
+                throw new \RuntimeException('Vui lòng đăng nhập', 401);
+            }
+
+            $photo = $this->directory->submissionPhoto(
+                (int) $id,
+                (int) $user['id'],
+                in_array('admin', $user['groups'] ?? [], true)
+            );
+            $contents = file_get_contents($photo['path']);
+            if ($contents === false) {
+                throw new \RuntimeException('Không thể đọc ảnh đề xuất', 500);
+            }
+
+            return $this->response
+                ->setHeader('Content-Type', $photo['mime'])
+                ->setHeader('X-Content-Type-Options', 'nosniff')
+                ->setHeader('Cache-Control', 'private, no-store')
+                ->setBody($contents);
+        });
+    }
+
+    public function saveReview($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id) {
+            $data = $this->request->getPost();
+            $rating = $data['rating'] ?? null;
+            $comment = $data['comment'] ?? '';
+            $removePhoto = $data['remove_photo'] ?? '';
+            if ((! is_int($rating) && ! is_string($rating)) || ! ctype_digit((string) $rating)) {
+                throw new \RuntimeException('Vui lòng chọn số sao', 422);
+            }
+            if (! is_string($comment) || ! is_string($removePhoto)) {
+                throw new \RuntimeException('Nội dung đánh giá không hợp lệ', 422);
+            }
+
+            $photo = $this->request->getFile('photo');
+            if ($photo !== null && $photo->getError() === UPLOAD_ERR_NO_FILE) {
+                $photo = null;
+            }
+
+            $review = $this->directory->saveReview(
+                (int) $id,
+                $this->uid(),
+                (int) $rating,
+                $comment,
+                $photo,
+                in_array(strtolower($removePhoto), ['1', 'true'], true)
+            );
+
+            return $this->success($review, 'Đã lưu đánh giá');
+        });
+    }
+
+    public function reportReview($reviewId): ResponseInterface
+    {
+        return $this->handle(function () use ($reviewId) {
+            $body = $this->body();
+            $reason = $body['reason'] ?? '';
+            $description = $body['description'] ?? '';
+            if (! is_string($reason) || ! is_string($description)) {
+                throw new \RuntimeException('Nội dung báo cáo không hợp lệ', 422);
+            }
+            $reportId = $this->directory->reportReview(
+                (int) $reviewId,
+                $this->uid(),
+                $reason,
+                trim($description)
+            );
+
+            return $this->success(['id' => $reportId], 'Đã gửi báo cáo', 201);
+        });
+    }
+
+    private function body(): array
+    {
+        $body = $this->request->getJSON(true);
+
+        return is_array($body) ? $body : [];
+    }
+
+    private function uid(): int
+    {
+        $user = $this->auth->getCurrentUser();
+        if ($user === null) {
+            throw new \RuntimeException('Vui lòng đăng nhập', 401);
+        }
+
+        return (int) $user['id'];
+    }
+
+    private function handle(callable $fn): ResponseInterface
+    {
+        try {
+            return $fn();
+        } catch (\RuntimeException $e) {
+            $code = $e->getCode();
+            if (in_array($code, [401, 403, 404, 409, 422, 500, 502], true)) {
+                return $this->error($e->getMessage(), $code);
+            }
+
+            log_message('error', 'Location API error: ' . $e->getMessage());
+
+            return $this->error('Không thể xử lý yêu cầu địa điểm', 500);
+        } catch (\Throwable $e) {
+            log_message('error', 'Location API error: ' . $e->getMessage());
+
+            return $this->error('Không thể xử lý yêu cầu địa điểm', 500);
         }
     }
 }

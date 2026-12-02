@@ -143,7 +143,6 @@ export default function Profile() {
             <StatCard icon="users" value={stats.plans_joined ?? 0} label="Plan đang tham gia" tone="teal" />
             <StatCard icon="globe" value={stats.public_plans ?? 0} label="Plan công khai" tone="teal" />
             <StatCard icon="calendar" value={stats.member_since ? stats.member_since.slice(0, 10) : '—'} label="Ngày tham gia" tone="plain" />
-            <StatCard icon="premium" value={stats.role === 'admin' ? 'Admin' : 'Standard'} label="Vai trò" tone="plain" />
           </div>
         </section>
       </div>

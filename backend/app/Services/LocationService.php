@@ -28,6 +28,9 @@ class LocationService
         if ($query === '') {
             return [];
         }
+        if (mb_strlen($query) > 200) {
+            throw new \RuntimeException('Từ khóa tìm kiếm quá dài', 422);
+        }
         if (strtolower((string) env('LOCATION_PROVIDER', 'nominatim')) !== 'nominatim') {
             throw new \RuntimeException('Chỉ hỗ trợ LOCATION_PROVIDER=nominatim', 422);
         }
@@ -64,6 +67,8 @@ class LocationService
             'provider_place_id' => ($osmType !== '' && $osmId !== '') ? $osmType . '/' . $osmId : '',
             'name'              => $name,
             'address'           => $display,
+            'provider_class'    => (string) ($item['category'] ?? $item['class'] ?? ''),
+            'provider_type'     => (string) ($item['type'] ?? ''),
             'lat'               => isset($item['lat']) ? (float) $item['lat'] : null,
             'lng'               => isset($item['lon']) ? (float) $item['lon'] : null,
         ];
@@ -134,12 +139,23 @@ class LocationService
             ->where('provider_place_id', $place['provider_place_id'])
             ->get()->getRowArray();
         if ($existing !== null) {
+            if (($existing['provider_class'] ?? '') === '' || ($existing['provider_type'] ?? '') === '') {
+                $this->db->table('locations')->where('id', $existing['id'])->update([
+                    'provider_class' => ($existing['provider_class'] ?? '') ?: $place['provider_class'],
+                    'provider_type' => ($existing['provider_type'] ?? '') ?: $place['provider_type'],
+                ]);
+                $existing['provider_class'] = ($existing['provider_class'] ?? '') ?: $place['provider_class'];
+                $existing['provider_type'] = ($existing['provider_type'] ?? '') ?: $place['provider_type'];
+            }
+
             return $existing;
         }
 
         $this->db->table('locations')->insert([
             'provider'          => $place['provider'],
             'provider_place_id' => $place['provider_place_id'],
+            'provider_class'    => $place['provider_class'],
+            'provider_type'     => $place['provider_type'],
             'name'              => $place['name'],
             'address'           => $place['address'],
             'lat'               => $place['lat'],

@@ -8,9 +8,22 @@ const unwrap = async (request) => {
 };
 
 export const planService = {
-  explore: async () => (await unwrap(api.get('/plans'))).plans ?? [],
+  explore: async (filters = {}) => {
+    const params = new URLSearchParams(
+      Object.entries(filters).filter(([, value]) => value !== '' && value !== null && value !== undefined),
+    );
+    const queryString = params.toString();
+    const query = queryString ? `?${queryString}` : '';
+    return (await unwrap(api.get(`/plans${query}`))).plans ?? [];
+  },
   create: (payload) => unwrap(api.post('/plans', payload)),
-  mine: async () => (await unwrap(api.get('/plans/mine'))).plans ?? [],
+  mine: () => unwrap(api.get('/plans/mine')),
+  previewInvite: (inviteCode) => unwrap(api.post('/plans/invite-preview', { invite_code: inviteCode })),
+  requestToJoin: (inviteCode) => unwrap(api.post('/plans/join', { invite_code: inviteCode })),
+  cancelJoinRequest: (id) => unwrap(api.delete(`/plans/${id}/join-request`)),
+  leave: (id) => unwrap(api.delete(`/plans/${id}/membership`)),
+  approveMember: (planId, memberId) => unwrap(api.post(`/plans/${planId}/members/${memberId}/approve`, {})),
+  rejectMember: (planId, memberId) => unwrap(api.post(`/plans/${planId}/members/${memberId}/reject`, {})),
   detail: (id) => unwrap(api.get(`/plans/${id}`)),
   update: (id, payload) => unwrap(api.put(`/plans/${id}`, payload)),
   remove: (id) => unwrap(api.delete(`/plans/${id}`)),
@@ -21,6 +34,16 @@ export const planService = {
     return unwrap(api.upload(`/plans/${id}/photo`, form));
   },
   cost: (id) => unwrap(api.get(`/plans/${id}/cost`)),
+  like: (id) => unwrap(api.post(`/plans/${id}/likes`, {})),
+  unlike: (id) => unwrap(api.delete(`/plans/${id}/likes`)),
+  save: (id) => unwrap(api.post(`/plans/${id}/saves`, {})),
+  unsave: (id) => unwrap(api.delete(`/plans/${id}/saves`)),
+  share: (id) => unwrap(api.post(`/plans/${id}/shares`, {})),
+  copy: (id) => unwrap(api.post(`/plans/${id}/copy`, {})),
+  comments: (id, page = 1) => unwrap(api.get(`/plans/${id}/comments?page=${page}`)),
+  createComment: (id, payload) => unwrap(api.post(`/plans/${id}/comments`, payload)),
+  deleteComment: (commentId) => unwrap(api.delete(`/plan-comments/${commentId}`)),
+  reportComment: (commentId, payload) => unwrap(api.post(`/plan-comments/${commentId}/report`, payload)),
 
   addRoute: (planId, payload) => unwrap(api.post(`/plans/${planId}/routes`, payload)),
   updateRoute: (routeId, payload) => unwrap(api.put(`/routes/${routeId}`, payload)),
