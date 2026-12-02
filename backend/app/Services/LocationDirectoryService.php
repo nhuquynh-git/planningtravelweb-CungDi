@@ -237,15 +237,17 @@ class LocationDirectoryService
     {
         $location = $this->db->table('locations')
             ->where('id', $locationId)
-            ->where('provider', 'osm')
             ->get()->getRowArray();
-        if ($location === null) {
-            throw new \RuntimeException('Chỉ có thể đề xuất địa điểm đã xác thực từ OpenStreetMap', 404);
+        if ($location === null || ! in_array($location['provider'], ['osm', 'manual'], true)) {
+            throw new \RuntimeException('Nguồn vị trí đề xuất không hợp lệ', 404);
         }
 
         $existing = $this->db->table('location_submissions')
             ->where('location_id', $locationId)
             ->get()->getRowArray();
+        if ($location['provider'] === 'manual' && $existing === null) {
+            throw new \RuntimeException('Không tìm thấy đề xuất tọa độ riêng tư', 404);
+        }
         if ($existing !== null) {
             $this->assertSubmissionCanBeEdited($existing, $userId);
         }
@@ -256,6 +258,7 @@ class LocationDirectoryService
                 'id' => (int) $existing['id'],
                 'proposed_name' => $existing['proposed_name'],
                 'description' => $existing['description'],
+                'proposed_address' => $existing['proposed_address'],
                 'has_initial_photo' => $existing['initial_photo_key'] !== null,
                 'rejection_reason' => $existing['rejection_reason'],
             ],
@@ -263,12 +266,13 @@ class LocationDirectoryService
     }
 
     public function submit(
-        int $locationId,
+        ?int $locationId,
         int $userId,
         string $proposedName,
         string $description,
         ?UploadedFile $photo,
-        bool $removePhoto = false
+        bool $removePhoto = false,
+        ?array $manualLocation = null
     ): array {
         $proposedName = trim($proposedName);
         $description = trim($description);
@@ -276,12 +280,42 @@ class LocationDirectoryService
             throw new \RuntimeException('Tên địa điểm bắt buộc và mô tả tối đa 2.000 ký tự', 422);
         }
 
-        $location = $this->db->table('locations')
-            ->where('id', $locationId)
-            ->where('provider', 'osm')
-            ->get()->getRowArray();
-        if ($location === null) {
-            throw new \RuntimeException('Chỉ có thể đề xuất địa điểm đã xác thực từ OpenStreetMap', 404);
+        if ($manualLocation === null && ($locationId === null || $locationId < 1)) {
+            throw new \RuntimeException('Vui lòng chọn vị trí OSM hoặc nhập tọa độ', 422);
+        }
+        if ($manualLocation !== null) {
+            $latitude = $manualLocation['lat'] ?? null;
+            $longitude = $manualLocation['lng'] ?? null;
+            $address = $manualLocation['address'] ?? '';
+            if ((! is_int($latitude) && ! is_float($latitude) && ! is_string($latitude))
+                || (! is_int($longitude) && ! is_float($longitude) && ! is_string($longitude))
+                || ! is_numeric($latitude) || ! is_numeric($longitude)
+                || ! is_finite((float) $latitude) || ! is_finite((float) $longitude)
+                || (float) $latitude < -90 || (float) $latitude > 90
+                || (float) $longitude < -180 || (float) $longitude > 180
+                || ! is_string($address) || mb_strlen(trim($address)) > 500) {
+                throw new \RuntimeException('Tọa độ hoặc địa chỉ nhập thủ công không hợp lệ', 422);
+            }
+            $manualLocation = [
+                'lat' => round((float) $latitude, 7),
+                'lng' => round((float) $longitude, 7),
+                'address' => trim($address),
+            ];
+        }
+
+        $location = null;
+        if ($locationId !== null) {
+            $location = $this->db->table('locations')->where('id', $locationId)->get()->getRowArray();
+            if ($location === null
+                || ($manualLocation === null && $location['provider'] !== 'osm')
+                || ($manualLocation !== null && $location['provider'] !== 'manual')) {
+                throw new \RuntimeException('Nguồn hoặc vị trí đề xuất không hợp lệ', 404);
+            }
+            if ($manualLocation !== null
+                && (number_format((float) $location['lat'], 7, '.', '') !== number_format($manualLocation['lat'], 7, '.', '')
+                    || number_format((float) $location['lng'], 7, '.', '') !== number_format($manualLocation['lng'], 7, '.', ''))) {
+                throw new \RuntimeException('Không thể thay đổi tọa độ của đề xuất đã tạo', 422);
+            }
         }
 
         $photoStorage = new LocationSubmissionPhotoStorage();
@@ -291,6 +325,31 @@ class LocationDirectoryService
         $this->db->transBegin();
 
         try {
+            if ($locationId === null && $manualLocation !== null) {
+                $providerPlaceId = 'coords:' . number_format($manualLocation['lat'], 7, '.', '')
+                    . ',' . number_format($manualLocation['lng'], 7, '.', '');
+                $location = $this->db->query(
+                    'SELECT * FROM locations WHERE provider = ? AND provider_place_id = ? FOR UPDATE',
+                    ['manual', $providerPlaceId]
+                )->getRowArray();
+                if ($location === null) {
+                    $now = date('Y-m-d H:i:s');
+                    $this->db->table('locations')->insert([
+                        'provider' => 'manual',
+                        'provider_place_id' => $providerPlaceId,
+                        'name' => 'Địa điểm đang chờ duyệt',
+                        'address' => null,
+                        'lat' => $manualLocation['lat'],
+                        'lng' => $manualLocation['lng'],
+                        'created_at' => $now,
+                        'updated_at' => $now,
+                    ]);
+                    $locationId = (int) $this->db->insertID();
+                } else {
+                    $locationId = (int) $location['id'];
+                }
+            }
+
             $existing = $this->db->query(
                 'SELECT * FROM location_submissions WHERE location_id = ? FOR UPDATE',
                 [$locationId]
@@ -307,6 +366,9 @@ class LocationDirectoryService
             $values = [
                 'proposed_name' => $proposedName,
                 'description' => $description === '' ? null : $description,
+                'proposed_address' => $manualLocation === null || $manualLocation['address'] === ''
+                    ? null
+                    : $manualLocation['address'],
                 'initial_photo_key' => $photoKey,
                 'status' => 'pending',
                 'reviewed_by_user_id' => null,
@@ -355,7 +417,8 @@ class LocationDirectoryService
                 "ls.id AS submission_id, ls.status, ls.rejection_reason, ls.created_at, ls.reviewed_at,
                  ls.proposed_name AS name, ls.description,
                  (ls.initial_photo_key IS NOT NULL) AS has_private_photo, l.initial_photo_url,
-                 l.id AS location_id, l.address, l.provider_class, l.provider_type, l.rating_avg, l.rating_count",
+                 l.id AS location_id, COALESCE(ls.proposed_address, l.address) AS address,
+                 l.provider_class, l.provider_type, l.rating_avg, l.rating_count",
                 false
             )
             ->join('locations l', 'l.id = ls.location_id')
@@ -369,8 +432,9 @@ class LocationDirectoryService
     {
         return $this->db->table('location_submissions ls')
             ->select(
-                'ls.id AS submission_id, ls.created_at AS submitted_at, ls.proposed_name, ls.description,
-                 (ls.initial_photo_key IS NOT NULL) AS has_initial_photo, l.name AS osm_name, l.id AS location_id, l.address,
+                'ls.id AS submission_id, ls.created_at AS submitted_at, ls.proposed_name, ls.description, l.provider,
+                 (ls.initial_photo_key IS NOT NULL) AS has_initial_photo, l.name AS osm_name, l.id AS location_id,
+                 COALESCE(ls.proposed_address, l.address) AS address,
                  l.provider_class, l.provider_type, l.lat, l.lng',
                 false
             )
@@ -439,6 +503,9 @@ class LocationDirectoryService
                     'name' => $submission['proposed_name'],
                     'description' => $submission['description'],
                 ];
+                if ($submission['proposed_address'] !== null) {
+                    $locationValues['address'] = $submission['proposed_address'];
+                }
                 if ($publishedPhotoUrl !== null) {
                     $locationValues['initial_photo_url'] = $publishedPhotoUrl;
                 }
@@ -615,7 +682,7 @@ class LocationDirectoryService
     {
         return $this->db->table('locations l')
             ->select(
-                "l.id, l.name, l.address, l.description, l.lat, l.lng, l.provider_class, l.provider_type,
+                "l.id, l.name, l.address, l.description, l.lat, l.lng, l.provider, l.provider_class, l.provider_type,
                  l.rating_avg, l.rating_count, l.cover_review_id, ls.reviewed_at AS published_at,
                  COALESCE((SELECT lr.photo_url FROM location_reviews lr
                   WHERE lr.id = l.cover_review_id AND lr.location_id = l.id

@@ -121,10 +121,11 @@ export default function AdminLocations() {
                   <span className="location-detail-type">{locationTypeLabel(item)}</span>
                   <h2>{item.proposed_name}</h2>
                   {item.description && <p>{item.description}</p>}
-                  <small>Tên OpenStreetMap: {item.osm_name}</small>
+                  {item.provider === 'osm' && <small>Tên trên OpenStreetMap: {item.osm_name}</small>}
+                  {item.provider === 'manual' && <small>Vị trí và địa chỉ do người gửi cung cấp</small>}
                   <p>{item.address || 'Chưa có địa chỉ'}</p>
                   <small>Đề xuất bởi {item.submitter_name || 'Người dùng'} · {new Date(item.submitted_at).toLocaleDateString('vi-VN')}</small>
-                  {item.lat && item.lng && (
+                  {item.lat !== null && item.lng !== null && (
                     <a href={`https://www.openstreetmap.org/?mlat=${item.lat}&mlon=${item.lng}#map=16/${item.lat}/${item.lng}`} target="_blank" rel="noreferrer">Xem trên OpenStreetMap</a>
                   )}
                 </div>

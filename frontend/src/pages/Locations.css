@@ -49,7 +49,6 @@
 .status-pending { background: #fff5d9; color: #875b00; }
 .status-approved { background: #e8f6ee; color: #24744a; }
 .status-rejected { background: #fff0ef; color: #a4332d; }
-.location-modal-hint { margin-bottom: 16px; color: var(--cd-muted); font-size: 13px; line-height: 1.55; }
 .location-osm-search { display: grid; gap: 7px; }
 .location-osm-search label { font-size: 12px; font-weight: 700; }
 .location-osm-search > div { display: flex; gap: 8px; }
@@ -61,14 +60,31 @@
 .location-osm-result strong { font-size: 13px; }
 .location-osm-result small { overflow: hidden; color: var(--cd-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .location-osm-result.is-selected { border-color: var(--cd-teal); background: #f0f8f8; box-shadow: 0 0 0 2px rgba(14,107,115,.1); }
-.location-submit-preview { display: grid; justify-items: start; gap: 5px; margin-top: 14px; padding: 12px; border-radius: 11px; background: var(--cd-bg); }
-.location-submit-preview > strong { font-size: 14px; }
-.location-submit-preview > p:not(.location-private-note) { color: var(--cd-muted); font-size: 12px; }
 .location-form-error { margin-top: 9px; color: var(--cd-danger); font-size: 12px; }
 .location-suggestion-page { color: var(--cd-ink); }
 .location-suggestion-page > .back-link { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 16px; color: var(--cd-teal); font-size: 13px; font-weight: 700; }
 .location-suggestion-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(280px, .7fr); gap: 18px; align-items: start; }
+.location-suggestion-layout.is-picking { grid-template-columns: minmax(0, 1fr); }
 .location-suggestion-form, .location-suggestion-place { padding: 22px; border: 1px solid var(--cd-border); border-radius: 16px; background: #fff; box-shadow: var(--shadow-sm); }
+.location-picker + .location-suggestion-details { margin-top: 24px; padding-top: 22px; border-top: 1px solid var(--cd-border); }
+.location-picker-heading { display: flex; align-items: flex-start; gap: 11px; margin-bottom: 16px; }
+.location-picker-heading h2 { font-size: 16px; }
+.location-picker-heading p { margin-top: 4px; color: var(--cd-muted); font-size: 12px; line-height: 1.5; }
+.location-picker-step { display: grid; flex: 0 0 28px; width: 28px; height: 28px; place-items: center; border-radius: 50%; background: rgba(14,107,115,.1); color: var(--cd-teal); font-size: 12px; font-weight: 800; }
+.location-input-methods { display: inline-flex; gap: 4px; margin-bottom: 14px; padding: 4px; border: 1px solid var(--cd-border); border-radius: 10px; background: var(--cd-bg); }
+.location-input-methods button { min-height: 36px; padding: 0 12px; border: 0; border-radius: 7px; background: transparent; color: var(--cd-muted); font-size: 12px; font-weight: 700; }
+.location-input-methods button[aria-selected="true"] { background: #fff; color: var(--cd-teal); box-shadow: var(--shadow-sm); }
+.location-input-methods button:focus-visible { outline: 3px solid var(--cd-yellow); outline-offset: 2px; }
+.location-coordinate-form { display: grid; justify-items: start; gap: 4px; }
+.location-coordinate-form .field { width: min(100%, 560px); }
+.location-coordinate-form .btn { margin-top: 4px; }
+.location-selected-summary { display: flex; align-items: center; gap: 10px; margin: 0 0 18px; padding: 11px; border: 1px solid var(--cd-border); border-radius: 10px; background: var(--cd-bg); }
+.location-selected-summary > svg { flex: 0 0 auto; color: var(--cd-teal); }
+.location-selected-summary > span { display: grid; flex: 1; gap: 3px; min-width: 0; }
+.location-selected-summary strong { font-size: 12px; }
+.location-selected-summary small { overflow: hidden; color: var(--cd-muted); font-size: 10px; text-overflow: ellipsis; white-space: nowrap; }
+.location-selected-summary button { flex: 0 0 auto; }
+.location-suggestion-details { display: grid; gap: 0; }
 .location-suggestion-form .field { display: grid; gap: 8px; margin: 0 0 18px; }
 .location-suggestion-form .field > span { color: var(--cd-ink); font-size: 13px; font-weight: 750; }
 .location-suggestion-form .field input:not([type="file"]), .location-suggestion-form .field textarea { width: 100%; padding: 11px 12px; border: 1px solid var(--cd-border); border-radius: 10px; background: #fff; color: var(--cd-ink); font: inherit; font-size: 13px; }

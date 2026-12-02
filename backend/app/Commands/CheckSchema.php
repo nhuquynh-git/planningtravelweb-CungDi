@@ -176,6 +176,7 @@ class CheckSchema extends BaseCommand
         $expected = [
             'users.role'                  => ['user','admin'],
             'auth_identities.provider'    => ['google','facebook'],
+            'locations.provider'         => ['google','goong','osm','manual'],
             'verification_codes.purpose'  => ['reset_password','verify_email'],
             'credit_orders.package'       => ['credits_1','credits_10','credits_20'],
             'credit_orders.payment_method'=> ['momo','bank','zalopay'],
@@ -236,7 +237,7 @@ class CheckSchema extends BaseCommand
                 $notes[] = $key . ' giữ legacy: ' . implode(',', $extra);
             }
         }
-        $detail = $bad === [] ? '29 enum khớp' . ($notes === [] ? '' : ' (' . implode('; ', $notes) . ')') : implode(' | ', $bad);
+        $detail = $bad === [] ? count($expected) . ' enum khớp' . ($notes === [] ? '' : ' (' . implode('; ', $notes) . ')') : implode(' | ', $bad);
         $this->add('Enum SPEC §3 (ENUM hoặc CHECK IN)', $bad, $detail);
     }
 

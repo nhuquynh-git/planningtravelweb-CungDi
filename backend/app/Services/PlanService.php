@@ -1111,6 +1111,17 @@ class PlanService
         if ($locationId < 1) {
             throw new \RuntimeException('Thiếu địa điểm', 422);
         }
+        $location = $this->db->table('locations')->select('provider')->where('id', $locationId)->get()->getRowArray();
+        if ($location === null) {
+            throw new \RuntimeException('Không tìm thấy địa điểm', 404);
+        }
+        if ($location['provider'] === 'manual'
+            && $this->db->table('location_submissions')
+                ->where('location_id', $locationId)
+                ->where('status', 'approved')
+                ->countAllResults() === 0) {
+            throw new \RuntimeException('Địa điểm đang chờ duyệt nên chưa thể thêm vào plan', 404);
+        }
         if (! empty($data['is_anchor'])) {
             $this->db->table('location_items')->where('route_id', $routeId)->update(['is_anchor' => 0]);
         }
