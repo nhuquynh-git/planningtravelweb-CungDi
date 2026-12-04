@@ -1,23 +1,34 @@
 import { useEffect, useState } from 'react';
-import { useNavigate } from 'react-router-dom';
+import { Link, useNavigate } from 'react-router-dom';
 import Icon from '../components/Icons';
+import { useAuth } from '../contexts/AuthContext';
 import { planService } from '../services/planService';
-import { PLAN_TYPES, VISIBILITIES } from '../constants/enums';
-import { PLAN_TYPE_LABELS, VISIBILITY_LABELS } from '../constants/labels';
+import { PLAN_TIERS, PLAN_TYPES, VISIBILITIES } from '../constants/enums';
+import { PLAN_TIER_LABELS, PLAN_TYPE_LABELS, VISIBILITY_LABELS } from '../constants/labels';
 import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
 
 const empty = {
   title: '', destination: '', type: 'nghi_duong', start_date: '', end_date: '',
-  description: '', visibility: 'private',
+  description: '', visibility: 'private', plan_tier: 'standard',
+};
+
+const TIER_HINTS = {
+  standard: { desc: 'Chi phí dự tính.', ai: 'Trợ lý AI: 5 tin nhắn/plan.' },
+  premium: { desc: 'Quãng đường, chi phí thực tế.', ai: 'Trợ lý AI: 40 tin/plan, tối đa 15 tin/ngày.' },
 };
 
 export default function PlanCreate() {
   const navigate = useNavigate();
+  const { user, fetchCurrentUser } = useAuth();
   const [form, setForm] = useState(empty);
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
   const [photo, setPhoto] = useState(null);
   const [preview, setPreview] = useState('');
+
+  // Đăng nhập trả user không kèm stats -> lấy /auth/me để có số lượt chính xác.
+  const credits = user?.stats?.premium_credits;
+  useEffect(() => { if (!user?.stats) fetchCurrentUser(); }, [user?.stats, fetchCurrentUser]);
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
@@ -47,6 +58,10 @@ export default function PlanCreate() {
       setError('Ngày kết thúc phải sau ngày bắt đầu.');
       return;
     }
+    if (form.plan_tier === 'premium' && credits !== undefined && credits < 1) {
+      setError('Bạn chưa có lượt Premium. Hãy mua lượt trước khi tạo plan Premium.');
+      return;
+    }
     setBusy(true);
     setError('');
     try {
@@ -62,6 +77,7 @@ export default function PlanCreate() {
           console.warn('Plan đã tạo nhưng upload ảnh thất bại:', uploadErr.message);
         }
       }
+      if (form.plan_tier === 'premium') fetchCurrentUser();
       navigate(`/plans/${plan.id}`);
     } catch (err) {
       setError(err.message);
@@ -99,7 +115,6 @@ export default function PlanCreate() {
           <label className="field"><span>Ngày bắt đầu</span><input type="date" value={form.start_date} onChange={(e) => set('start_date', e.target.value)} /></label>
           <label className="field"><span>Ngày kết thúc</span><input type="date" value={form.end_date} onChange={(e) => set('end_date', e.target.value)} /></label>
         </div>
-        <p className="page-hint">Mỗi route tương ứng với một ngày đi. Route sẽ được tạo tự động.</p>
 
         <label className="field"><span>Mô tả</span>
           <textarea rows="4" value={form.description} onChange={(e) => set('description', e.target.value)} placeholder="Giới thiệu ngắn về chuyến đi..." />
@@ -111,23 +126,54 @@ export default function PlanCreate() {
 
         <fieldset className="choice-field">
           <legend>Chế độ hiển thị *</legend>
-          {VISIBILITIES.map((value) => (
-            <label key={value} className={`choice ${form.visibility === value ? 'is-active' : ''}`}>
-              <input type="radio" name="visibility" checked={form.visibility === value} onChange={() => set('visibility', value)} />
-              <span className="choice-icon">{value === 'public' ? <Icon name="globe" /> : <Icon name="lock" />}</span>
-              <span><strong>{VISIBILITY_LABELS[value]}</strong><small>{value === 'public' ? 'Mọi người có thể xem, thích, lưu, bình luận.' : 'Chỉ bạn và thành viên được mời xem.'}</small></span>
-            </label>
-          ))}
+          <div className="choice-row">
+            {VISIBILITIES.map((value) => (
+              <label key={value} className={`choice ${form.visibility === value ? 'is-active' : ''}`}>
+                <input type="radio" name="visibility" checked={form.visibility === value} onChange={() => set('visibility', value)} />
+                <span className="choice-icon">{value === 'public' ? <Icon name="globe" /> : <Icon name="lock" />}</span>
+                <span><strong>{VISIBILITY_LABELS[value]}</strong><small>{value === 'public' ? 'Mọi người có thể xem, thích, lưu, bình luận.' : 'Chỉ bạn và thành viên được mời xem.'}</small></span>
+              </label>
+            ))}
+          </div>
         </fieldset>
 
-        <div className="tier-note">
-          <Icon name="premium" size={18} />
-          <span>Plan mới luôn là <strong>Standard</strong> (miễn phí, chỉ chi phí dự tính). Nâng cấp Premium làm sau.</span>
-        </div>
+        <fieldset className="choice-field">
+          <legend>Loại plan *</legend>
+          <div className="choice-row">
+            {PLAN_TIERS.map((tier) => (
+              <label key={tier} className={`choice ${form.plan_tier === tier ? 'is-active' : ''}`}>
+                <input type="radio" name="plan_tier" checked={form.plan_tier === tier} onChange={() => set('plan_tier', tier)} />
+                <span className="choice-icon">{tier === 'premium' ? <Icon name="premium" /> : <Icon name="wallet" />}</span>
+                <span>
+                  <strong>{PLAN_TIER_LABELS[tier]}{tier === 'premium' ? ' · tốn 1 lượt' : ' · miễn phí'}</strong>
+                  <small>{TIER_HINTS[tier].desc}</small>
+                  <small className="tier-ai-note">{TIER_HINTS[tier].ai}</small>
+                </span>
+              </label>
+            ))}
+          </div>
+        </fieldset>
+
+        {form.plan_tier === 'premium' ? (
+          <div className="tier-note">
+            <Icon name="premium" size={18} />
+            <span>
+              Bạn còn <strong>{credits ?? '—'}</strong> lượt Premium. Tạo plan sẽ trừ 1 lượt.{' '}
+              <Link to="/premium">Mua thêm lượt</Link>
+            </span>
+          </div>
+        ) : (
+          <div className="tier-note">
+            <Icon name="wallet" size={18} />
+            <span>Plan Standard miễn phí, chỉ có chi phí dự tính. Cần quãng đường và chi phí thực tế thì chọn Premium.</span>
+          </div>
+        )}
 
         <div className="form-actions">
           <button type="button" className="btn btn-ghost" onClick={() => navigate(-1)}>Hủy</button>
-          <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Đang tạo...' : 'Tạo plan'}</button>
+          <button type="submit" className="btn btn-primary" disabled={busy}>
+            {busy ? 'Đang tạo...' : form.plan_tier === 'premium' ? 'Tạo plan Premium' : 'Tạo plan'}
+          </button>
         </div>
       </form>
 

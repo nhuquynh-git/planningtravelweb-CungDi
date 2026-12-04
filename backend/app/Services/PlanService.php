@@ -44,6 +44,9 @@ class PlanService
         $duration = $this->computedDayCount($start, $end) ?? $this->normalizeDurationDays($data['duration_days'] ?? null);
         $days  = $duration ?? 1;
 
+        // Plan Premium tốn 1 lượt; lượt được trừ trong cùng transaction với việc tạo plan.
+        $tier = ($data['plan_tier'] ?? 'standard') === 'premium' ? 'premium' : 'standard';
+
         $this->db->transStart();
         try {
             $planId = $this->plans->insert([
@@ -55,7 +58,7 @@ class PlanService
                 'destination_name'       => trim((string) ($data['destination'] ?? '')),
                 'destination'            => trim((string) ($data['destination'] ?? '')),
                 'description'            => $data['description'] ?? null,
-                'plan_tier'              => 'standard',
+                'plan_tier'              => $tier,
                 'type'                   => $data['type'] ?? 'resort',
                 'plan_photo_url'         => $data['plan_photo_url'] ?? null,
                 'status'                 => 'active',
@@ -89,6 +92,10 @@ class PlanService
                 ]);
             }
 
+            if ($tier === 'premium') {
+                (new CreditService())->consumeForCreate($userId, (int) $planId);
+            }
+
             $this->db->transComplete();
         } catch (\Throwable $e) {
             $this->db->transRollback();
@@ -96,6 +103,128 @@ class PlanService
         }
 
         return $this->detail((int) $planId, $userId);
+    }
+
+    /**
+     * Nâng cấp plan Standard lên Premium (US-23, SPEC §7).
+     * Một transaction: trừ 1 lượt + ghi sổ + đổi tier + tạo ô chi phí trống + thông báo.
+     * Không hạ cấp, không hoàn lượt khi trưởng nhóm tự xóa plan.
+     *
+     * @return array{plan:array<string,mixed>,balance:int}
+     */
+    public function upgradeToPremium(int $planId, int $userId): array
+    {
+        $plan = $this->plans->find($planId);
+        if ($plan === null || ($plan['status'] ?? '') === 'deleted') {
+            throw new \RuntimeException('Không tìm thấy plan', 404);
+        }
+        $ownerId = (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0);
+        if ($ownerId !== $userId) {
+            throw new \RuntimeException('Chỉ trưởng nhóm được nâng cấp plan', 403);
+        }
+
+        $now = date('Y-m-d H:i:s');
+
+        $this->db->transBegin();
+        try {
+            // Khóa plan để hai tab bấm cùng lúc không nâng cấp/trừ lượt hai lần.
+            $locked = $this->db->query(
+                'SELECT id, plan_tier, status, title FROM plans WHERE id = ? FOR UPDATE',
+                [$planId]
+            )->getRowArray();
+            if ($locked === null || ($locked['status'] ?? '') === 'deleted') {
+                throw new \RuntimeException('Không tìm thấy plan', 404);
+            }
+            if (($locked['status'] ?? '') !== 'active') {
+                throw new \RuntimeException('Plan này không thể nâng cấp lúc này', 409);
+            }
+            if (($locked['plan_tier'] ?? 'standard') === 'premium') {
+                throw new \RuntimeException('Plan đã là Premium', 409);
+            }
+
+            // Trừ lượt trước: hết lượt thì rollback, plan vẫn Standard.
+            $balance = (new CreditService())->consumeForUpgrade($userId, $planId);
+
+            if (! $this->db->table('plans')->where('id', $planId)->update([
+                'plan_tier'   => 'premium',
+                'upgraded_at' => $now,
+                'updated_at'  => $now,
+            ])) {
+                throw new \RuntimeException('Không thể nâng cấp plan', 500);
+            }
+
+            $this->createBlankExpenseShares($planId, $now);
+            $this->notifyPlanUpgraded($planId, $userId, (string) ($locked['title'] ?? ''), $now);
+
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+
+        return ['plan' => $this->detail($planId, $userId), 'balance' => $balance];
+    }
+
+    /** Tạo ô chi phí trống cho mọi thành viên active × mọi địa điểm của plan. */
+    private function createBlankExpenseShares(int $planId, string $now): void
+    {
+        $members  = $this->db->table('plan_members')->select('id')
+            ->where('plan_id', $planId)->where('status', 'active')->get()->getResultArray();
+        $itemRows = $this->db->table('location_items li')->select('li.id')
+            ->join('routes r', 'r.id = li.route_id')->where('r.plan_id', $planId)
+            ->get()->getResultArray();
+        if ($members === [] || $itemRows === []) {
+            return;
+        }
+        $itemIds = array_map(static fn ($row) => (int) $row['id'], $itemRows);
+
+        foreach ($members as $member) {
+            $memberId = (int) $member['id'];
+            $existing = array_map(
+                'intval',
+                array_column($this->db->table('expense_shares')->select('location_item_id')
+                    ->where('plan_member_id', $memberId)->whereIn('location_item_id', $itemIds)
+                    ->get()->getResultArray(), 'location_item_id')
+            );
+            foreach (array_diff($itemIds, $existing) as $itemId) {
+                if (! $this->db->table('expense_shares')->insert([
+                    'plan_id'          => $planId,
+                    'location_item_id' => $itemId,
+                    'plan_member_id'   => $memberId,
+                    'amount_owed'      => 0,
+                    'amount_paid'      => 0,
+                    'payment_status'   => 'unpaid',
+                    'status'           => 'unpaid',
+                    'created_at'       => $now,
+                    'updated_at'       => $now,
+                ])) {
+                    throw new \RuntimeException('Không thể tạo ô chi phí cho plan Premium', 500);
+                }
+            }
+        }
+    }
+
+    /** Gửi thông báo plan_upgraded cho thành viên active (trừ trưởng nhóm). */
+    private function notifyPlanUpgraded(int $planId, int $ownerId, string $title, string $now): void
+    {
+        $members = $this->db->table('plan_members')->select('user_id')
+            ->where('plan_id', $planId)->where('status', 'active')
+            ->where('user_id !=', $ownerId)->get()->getResultArray();
+
+        foreach ($members as $member) {
+            $this->db->table('notifications')->insert([
+                'recipient_id' => (int) $member['user_id'],
+                'actor_id'     => $ownerId,
+                'type'         => 'plan_upgraded',
+                'plan_id'      => $planId,
+                'data'         => json_encode(['plan_title' => $title], JSON_UNESCAPED_UNICODE),
+                'group_key'    => 'plan_upgraded:' . $planId . ':' . $member['user_id'],
+                'count'        => 1,
+                'is_read'      => 0,
+                'created_at'   => $now,
+                'updated_at'   => $now,
+            ]);
+        }
     }
 
     /** @return array{created:list<array<string,mixed>>,joined:list<array<string,mixed>>,pending:list<array<string,mixed>>,saved:list<array<string,mixed>>} */

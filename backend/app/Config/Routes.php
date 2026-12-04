@@ -31,6 +31,7 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
     $routes->get('plans/(:num)/cost', 'Api\Plan::cost/$1');
     $routes->get('plans/(:num)/comments', 'Api\Plan::comments/$1');
     $routes->post('plans/(:num)/shares', 'Api\Plan::share/$1');
+    $routes->get('credits/packages', 'Api\Credit::packages');
 
     // Auth Routes (public)
     $routes->group('auth', function ($routes) {
@@ -79,6 +80,8 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
 
         // Plan / route / địa điểm (GĐ1)
         $routes->post('plans', 'Api\Plan::create');
+        $routes->post('plans/(:num)/upgrade', 'Api\Plan::upgrade/$1');
+        $routes->post('credits/purchase', 'Api\Credit::purchase');
         $routes->get('plans/mine', 'Api\Plan::mine');
         $routes->post('plans/invite-preview', 'Api\Plan::previewInvite');
         $routes->post('plans/join', 'Api\Plan::requestToJoin');

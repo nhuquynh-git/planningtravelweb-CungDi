@@ -27,6 +27,16 @@ class Plan extends BaseApiController
         });
     }
 
+    /** POST /api/plans/{id}/upgrade - nâng cấp plan Standard lên Premium (tốn 1 lượt). */
+    public function upgrade(int $planId): ResponseInterface
+    {
+        return $this->handle(function () use ($planId) {
+            $result = $this->service->upgradeToPremium($planId, $this->uid());
+
+            return $this->success($result, 'Nâng cấp plan Premium thành công');
+        });
+    }
+
     public function index(): ResponseInterface
     {
         return $this->handle(function () {

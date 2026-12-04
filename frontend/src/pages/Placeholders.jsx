@@ -13,8 +13,8 @@ function Placeholder({ icon, title, message }) {
 export const MiniGames = () => (
   <Placeholder icon="game" title="Gợi ý mini game" message="Màn hình mini game và affiliate sẽ được dựng ở giai đoạn 3." />
 );
-export const Premium = () => (
-  <Placeholder icon="premium" title="Premium" message="Gói lượt và nâng cấp Premium sẽ được nối ở giai đoạn sau." />
+export const PremiumHistory = () => (
+  <Placeholder icon="premium" title="Lịch sử mua và dùng lượt" message="Màn hình lịch sử mua và dùng lượt sẽ được hoàn thiện ở giai đoạn sau." />
 );
 export const Notifications = () => (
   <Placeholder icon="bell" title="Thông báo" message="Bạn chưa có thông báo mới." />

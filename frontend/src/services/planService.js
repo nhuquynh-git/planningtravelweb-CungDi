@@ -42,6 +42,7 @@ export const planService = {
   unsave: (id) => unwrap(api.delete(`/plans/${id}/saves`)),
   share: (id) => unwrap(api.post(`/plans/${id}/shares`, {})),
   copy: (id) => unwrap(api.post(`/plans/${id}/copy`, {})),
+  upgrade: (id) => unwrap(api.post(`/plans/${id}/upgrade`, {})),
   comments: (id, page = 1) => unwrap(api.get(`/plans/${id}/comments?page=${page}`)),
   createComment: (id, payload) => unwrap(api.post(`/plans/${id}/comments`, payload)),
   deleteComment: (commentId) => unwrap(api.delete(`/plan-comments/${commentId}`)),

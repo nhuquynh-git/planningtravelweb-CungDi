@@ -16,7 +16,8 @@ import PlanDetail from './pages/PlanDetail';
 import Profile from './pages/Profile';
 import MiniGames from './pages/MiniGames';
 import MiniGameDetail from './pages/MiniGameDetail';
-import { Premium, Notifications } from './pages/Placeholders';
+import Premium from './pages/Premium';
+import { PremiumHistory, Notifications } from './pages/Placeholders';
 import './App.css';
 
 function LoadingScreen() {
@@ -88,6 +89,7 @@ function AppRoutes() {
         <Route path="/mini-games" element={<MiniGames />} />
         <Route path="/mini-games/:id" element={<MiniGameDetail />} />
         <Route path="/premium" element={<Premium />} />
+        <Route path="/premium/history" element={<ProtectedRoute><PremiumHistory /></ProtectedRoute>} />
         <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
       </Route>
 

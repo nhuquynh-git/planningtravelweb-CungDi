@@ -17,7 +17,7 @@ export default function PlanDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
   const location = useLocation();
-  const { isAuthenticated } = useAuth();
+  const { user, isAuthenticated, fetchCurrentUser } = useAuth();
   const [plan, setPlan] = useState(null);
   const [cost, setCost] = useState(null);
   const [loading, setLoading] = useState(true);
@@ -29,6 +29,7 @@ export default function PlanDetail() {
   const [editingRoute, setEditingRoute] = useState(null);
   const [editingPlan, setEditingPlan] = useState(false);
   const [deleting, setDeleting] = useState(null);
+  const [upgrading, setUpgrading] = useState(false);
   const [drag, setDrag] = useState(null);
   const [budgetTab, setBudgetTab] = useState('estimated');
 
@@ -37,6 +38,9 @@ export default function PlanDetail() {
     .catch((err) => setError(err.message))
     .finally(() => setLoading(false)), [id]);
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  // Đăng nhập trả user không kèm stats -> lấy /auth/me để có số lượt cho hộp thoại nâng cấp.
+  useEffect(() => { if (isAuthenticated && !user?.stats) fetchCurrentUser(); }, [isAuthenticated, user?.stats, fetchCurrentUser]);
 
   // Cập nhật ngầm: không bật màn hình loading nên trang không bị remount.
   const run = async (fn) => {
@@ -114,6 +118,23 @@ export default function PlanDetail() {
       setBusyAction('');
     }
   };
+  const upgradePlan = async () => {
+    setBusyAction('upgrade');
+    try {
+      await planService.upgrade(id);
+      setNotice('Đã nâng cấp plan lên Premium và trừ 1 lượt.');
+      setError('');
+      setUpgrading(false);
+      fetchCurrentUser();
+      await fetchData();
+    } catch (err) {
+      setError(err.message);
+      setUpgrading(false);
+    } finally {
+      setBusyAction('');
+    }
+  };
+  const startUpgrade = () => { setUpgrading(true); setError(''); };
   const updateCommentCount = (delta) => setPlan((current) => ({
     ...current,
     interactions: { ...current.interactions, comments: Math.max(0, current.interactions.comments + delta) },
@@ -131,6 +152,8 @@ export default function PlanDetail() {
   const ownerAvatar = plan.owner?.avatar_url
     ? (plan.owner.avatar_url.startsWith('/') ? apiOrigin + plan.owner.avatar_url : plan.owner.avatar_url)
     : '';
+  const credits = user?.stats?.premium_credits;
+  const canUpgrade = plan.can_edit && (plan.plan_tier ?? 'standard') === 'standard';
   const categoryTotals = (cost?.items ?? []).reduce((totals, item) => {
     totals[item.category] = (totals[item.category] || 0) + Number(item.estimated_cost || 0);
     return totals;
@@ -214,12 +237,22 @@ export default function PlanDetail() {
               <button type="button" className="btn btn-primary plan-copy-button" onClick={copyPlan} disabled={busyAction === 'copy'}>
                 {busyAction === 'copy' ? 'Đang sao chép...' : 'Sao chép plan này'}
               </button>
+              {canUpgrade && (
+                <button type="button" className="btn plan-upgrade-button" onClick={startUpgrade} disabled={busyAction === 'upgrade'}>
+                  <Icon name="premium" size={16} /> Nâng cấp Premium
+                </button>
+              )}
             </div>
           )}
 
           {plan.can_edit && (
             <div className="detail-actions plan-owner-actions">
               <button type="button" className="btn btn-sm btn-ghost" onClick={() => setEditingPlan(true)}><Icon name="edit" size={16} /> Sửa plan</button>
+              {canUpgrade && plan.visibility !== 'public' && (
+                <button type="button" className="btn btn-sm plan-upgrade-button" onClick={startUpgrade} disabled={busyAction === 'upgrade'}>
+                  <Icon name="premium" size={16} /> Nâng cấp Premium
+                </button>
+              )}
               <button type="button" className="btn btn-sm btn-ghost" onClick={toggleVisibility}>
                 <Icon name={plan.visibility === 'public' ? 'lock' : 'globe'} size={16} />
                 Chuyển {plan.visibility === 'public' ? 'riêng tư' : 'công khai'}
@@ -435,6 +468,30 @@ export default function PlanDetail() {
               else await planService.removeItem(deleting.id);
               setDeleting(null);
             })}>Xóa</button>
+          </div>
+        </Modal>
+      )}
+      {upgrading && (
+        <Modal title="Nâng cấp lên Premium" onClose={() => setUpgrading(false)}>
+          <p>Plan <strong>{plan.title}</strong> sẽ được nâng cấp lên Premium và trừ <strong>1 lượt</strong>.</p>
+          <ul className="plan-upgrade-benefits">
+            <li><Icon name="check" size={15} /> Tự tính quãng đường và thời gian từ điểm mốc.</li>
+            <li><Icon name="check" size={15} /> Theo dõi chi phí thực tế và trạng thái đóng tiền của thành viên.</li>
+            <li><Icon name="check" size={15} /> Trợ lý AI trong plan: 40 tin nhắn/plan, tối đa 15 tin/ngày.</li>
+          </ul>
+          <p className="plan-upgrade-note">
+            {credits !== undefined ? `Bạn còn ${credits} lượt. ` : ''}Không hạ cấp và không hoàn lượt khi tự xóa plan.
+          </p>
+          {credits === 0 && (
+            <p className="plan-upgrade-note is-warning">
+              Bạn đã hết lượt Premium. <Link to="/premium">Mua thêm lượt</Link> rồi quay lại nâng cấp.
+            </p>
+          )}
+          <div className="modal-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setUpgrading(false)}>Hủy</button>
+            <button type="button" className="btn plan-upgrade-confirm" disabled={busyAction === 'upgrade' || credits === 0} onClick={upgradePlan}>
+              {busyAction === 'upgrade' ? 'Đang nâng cấp...' : 'Nâng cấp'}
+            </button>
           </div>
         </Modal>
       )}

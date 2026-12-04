@@ -45,6 +45,12 @@ export const PLAN_TIER_LABELS = {
   premium: 'Premium',
 };
 
+export const PAYMENT_METHOD_LABELS = {
+  momo: 'MoMo',
+  bank: 'Chuyển khoản ngân hàng',
+  zalopay: 'ZaloPay',
+};
+
 export const formatVnd = (value) => {
   const number = Number(value ?? 0);
   return `${number.toLocaleString('vi-VN')}đ`;
