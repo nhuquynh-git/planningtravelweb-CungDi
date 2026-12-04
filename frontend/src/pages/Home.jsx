@@ -20,16 +20,19 @@ const EMPTY_FILTERS = {
 
 const BUDGETS = [
   { value: '', label: 'Mọi ngân sách' },
-  { value: '250000', label: 'Dưới 250.000đ' },
-  { value: '500000', label: 'Dưới 500.000đ' },
   { value: '1000000', label: 'Dưới 1.000.000đ' },
+  { value: '2000000', label: 'Dưới 2.000.000đ' },
+  { value: '5000000', label: 'Dưới 5.000.000đ' },
+  { value: '10000000', label: 'Dưới 10.000.000đ' },
 ];
 
 const DURATIONS = [
   { value: '', label: 'Mọi thời lượng' },
   { value: '2', label: '2 ngày 1 đêm' },
-  { value: '3-4', label: '3–4 ngày' },
-  { value: '5+', label: 'Từ 5 ngày' },
+  { value: '3', label: '3 ngày 2 đêm' },
+  { value: '7', label: '1 tuần' },
+  { value: '14', label: '2 tuần' },
+  { value: '30', label: '1 tháng' },
 ];
 
 const SORT_OPTIONS = [
@@ -135,29 +138,30 @@ export default function Home() {
                 </span>
               </label>
 
-              <label className="field">
-                <span>Loại hình du lịch</span>
-                <select value={draftFilters.type} onChange={update('type')} aria-label="Lọc theo loại hình du lịch">
-                  <option value="">Tất cả loại hình</option>
-                  {PLAN_TYPES.map((type) => (
-                    <option key={type} value={type}>{PLAN_TYPE_LABELS[type] || type}</option>
-                  ))}
-                </select>
-              </label>
-
-              <label className="field">
-                <span>Ngân sách mỗi người mỗi ngày</span>
-                <select value={draftFilters.budget} onChange={update('budget')} aria-label="Lọc theo ngân sách mỗi người mỗi ngày">
-                  {BUDGETS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                </select>
-              </label>
-
-              <label className="field">
-                <span>Thời gian</span>
-                <select value={draftFilters.duration} onChange={update('duration')} aria-label="Lọc theo thời lượng chuyến đi">
-                  {DURATIONS.map((item) => <option key={item.value} value={item.value}>{item.label}</option>)}
-                </select>
-              </label>
+              <DropdownFilter
+                id="plan-type"
+                label="Loại hình du lịch"
+                value={draftFilters.type}
+                options={[
+                  { value: '', label: 'Tất cả loại hình' },
+                  ...PLAN_TYPES.map((type) => ({ value: type, label: PLAN_TYPE_LABELS[type] || type })),
+                ]}
+                onChange={(value) => setDraftFilters((previous) => ({ ...previous, type: value }))}
+              />
+              <DropdownFilter
+                id="plan-budget"
+                label="Ngân sách mỗi người mỗi ngày"
+                value={draftFilters.budget}
+                options={BUDGETS}
+                onChange={(value) => setDraftFilters((previous) => ({ ...previous, budget: value }))}
+              />
+              <DropdownFilter
+                id="plan-duration"
+                label="Thời gian"
+                value={draftFilters.duration}
+                options={DURATIONS}
+                onChange={(value) => setDraftFilters((previous) => ({ ...previous, duration: value }))}
+              />
             </div>
 
             <div className="search-toolbar">
@@ -258,6 +262,68 @@ export default function Home() {
           </button>
         </div>
       </section>
+    </div>
+  );
+}
+
+function DropdownFilter({ id, label, options, value, onChange }) {
+  const [open, setOpen] = useState(false);
+  const containerRef = useRef(null);
+  const triggerRef = useRef(null);
+  const selected = options.find((option) => option.value === value) ?? options[0];
+
+  useEffect(() => {
+    if (!open) return undefined;
+    const closeOnOutsideOrEscape = (event) => {
+      if (event.type === 'keydown' && event.key === 'Escape') {
+        setOpen(false);
+        triggerRef.current?.focus();
+      } else if (event.type === 'pointerdown' && !containerRef.current?.contains(event.target)) {
+        setOpen(false);
+      }
+    };
+    document.addEventListener('pointerdown', closeOnOutsideOrEscape);
+    document.addEventListener('keydown', closeOnOutsideOrEscape);
+    return () => {
+      document.removeEventListener('pointerdown', closeOnOutsideOrEscape);
+      document.removeEventListener('keydown', closeOnOutsideOrEscape);
+    };
+  }, [open]);
+
+  return (
+    <div className="field home-filter-dropdown" ref={containerRef}>
+      <span>{label}</span>
+      <button
+        ref={triggerRef}
+        type="button"
+        className="filter-dropdown-trigger"
+        aria-label={`${label}: ${selected.label}`}
+        aria-expanded={open}
+        aria-controls={`${id}-options`}
+        onClick={() => setOpen((current) => !current)}
+      >
+        {selected.label}
+        <Icon name="down" size={16} aria-hidden="true" />
+      </button>
+      {open && (
+        <div id={`${id}-options`} className="filter-dropdown-options" role="group" aria-label={`Chọn ${label}`}>
+          {options.map((option) => (
+            <button
+              key={option.value || 'all'}
+              type="button"
+              className={`filter-dropdown-option ${value === option.value ? 'is-selected' : ''}`}
+              aria-pressed={value === option.value}
+              onClick={() => {
+                onChange(option.value);
+                setOpen(false);
+                triggerRef.current?.focus();
+              }}
+            >
+              {option.label}
+            </button>
+          ))}
+        </div>
+      )}
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useEffect, useRef } from 'react';
 import Icon from './Icons';
 
-export default function Modal({ title, onClose, children, wide = false }) {
+export default function Modal({ title, onClose, children, wide = false, className = '' }) {
   const panelRef = useRef(null);
 
   useEffect(() => {
@@ -19,7 +19,7 @@ export default function Modal({ title, onClose, children, wide = false }) {
         role="dialog"
         aria-modal="true"
         aria-label={title}
-        className={`modal-panel ${wide ? 'is-wide' : ''}`}
+        className={`modal-panel ${wide ? 'is-wide' : ''} ${className}`}
       >
         <div className="modal-head">
           <h3>{title}</h3>

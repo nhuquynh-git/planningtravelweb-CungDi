@@ -59,7 +59,7 @@ class Plan extends BaseApiController
 
             $duration = $this->request->getGet('duration');
             if ($duration !== null && $duration !== '') {
-                if (! in_array($duration, ['2', '3-4', '5+'], true)) {
+                if (! in_array($duration, ['2', '3', '7', '14', '30', '3-4', '5+'], true)) {
                     throw new \RuntimeException('Thời lượng plan không hợp lệ', 422);
                 }
                 $filters['duration'] = $duration;

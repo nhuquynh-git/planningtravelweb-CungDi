@@ -115,7 +115,7 @@ frontend/src/
 | credit_orders.status | `pending`, `success`, `failed`, `refunded` |
 | credit_ledger.type | `purchase`, `consume_create`, `consume_upgrade`, `refund`, `adjust` |
 | plans.plan_tier | `standard`, `premium` |
-| plans.type (loại hình) | `nghi_duong`, `sinh_thai`, `kham_pha`, `mao_hiem`, `giai_tri` |
+| plans.type (loại hình) | `nghi_duong`, `sinh_thai`, `culture`, `giai_tri`, `adventure`, `sport`, `mice`, `food_shopping`, `resort`, `eco`, `entertainment`, `kham_pha`, `mao_hiem` |
 | plans.status | `active`, `hidden_by_admin`, `deleted` |
 | plans.visibility | `private`, `public` |
 | plan_members.role | `truong_nhom`, `thanh_vien` |

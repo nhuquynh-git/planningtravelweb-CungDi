@@ -62,7 +62,7 @@ Web cho phép: tạo plan du lịch (nhiều route, mỗi route nhiều địa �
 | credit_orders.status | `pending`, `success`, `failed`, `refunded` |
 | credit_ledger.type | `purchase`, `consume_create`, `consume_upgrade`, `refund`, `adjust` |
 | plans.plan_tier | `standard`, `premium` |
-| plans.type (loại hình) | `nghi_duong`, `sinh_thai`, `kham_pha`, `mao_hiem`, `giai_tri` |
+| plans.type (loại hình) | `nghi_duong`, `sinh_thai`, `culture`, `giai_tri`, `adventure`, `sport`, `mice`, `food_shopping`, `resort`, `eco`, `entertainment`, `kham_pha`, `mao_hiem` |
 | plans.status | `active`, `hidden_by_admin`, `deleted` |
 | plans.visibility | `private`, `public` |
 | plan_members.role | `truong_nhom`, `thanh_vien` |
@@ -245,7 +245,7 @@ Mọi thay đổi `users.premium_credits` PHẢI đi qua **một service duy nh�
 - HTTP code: 200/201, 400 (validate), 401 (chưa đăng nhập), 403 (không đủ quyền), 404, 409 (xung đột, ví dụ trùng/đã là Premium), 422 (validate), 429 (hết hạn mức/rate limit).
 - Mã lỗi nghiệp vụ chuẩn: `NO_CREDITS`, `ALREADY_PREMIUM`, `AI_QUOTA_PLAN`, `AI_QUOTA_DAILY`, `AI_QUOTA_MONTHLY`, `AI_DISABLED_BUDGET`, `PHOTO_LIMIT_REACHED`, `INVALID_INVITE_CODE`, `LEADER_CANNOT_LEAVE`, `FORBIDDEN_NOT_LEADER`, `PAYMENT_PENDING`.
 - Phân trang `?page=&per_page=`; id dạng số; thời gian ISO 8601 (DB lưu UTC hoặc đặt rõ một chuẩn và ghi vào AGENTS.md).
-- `GET /api/plans` chỉ trả plan `public` đang `active`, tối đa 24 kết quả; hỗ trợ lọc `destination`, `type`, `budget` (ngân sách/người/ngày), `duration` (`2`, `3-4`, `5+`), `id` và sắp xếp `sort` (`newest`, `likes`, `budget`). Tìm theo ID không làm lộ plan private.
+- `GET /api/plans` chỉ trả plan `public` đang `active`, tối đa 24 kết quả; hỗ trợ lọc `destination`, `type`, `budget` (ngưỡng VND/người/ngày; UI gợi ý 1/2/5/10 triệu), `duration` (`2`, `3`, `7`, `14`, `30` ngày; `3-4` và `5+` còn được chấp nhận cho client cũ), `id` và sắp xếp `sort` (`newest`, `likes`, `budget`). Bộ lọc loại hình gồm 8 nhóm giao diện nêu tại mục 15; alias cũ tương đương được gộp khi tìm kiếm. Tìm theo ID không làm lộ plan private.
 - Chi tiết plan public hiển thị lịch trình, chi phí dự tính, chủ plan và tương tác cộng đồng. Plan private chỉ TN/thành viên active xem được; không hiển thị tương tác cộng đồng hoặc mã mời cho người không phải TN. Chi phí thực tế chỉ trả cho TN/thành viên active của plan Premium.
 - `GET /api/plans/{id}/comments?page=` trả bình luận public theo luồng gốc, tối đa 10 luồng/trang và kèm các phản hồi. `POST /api/plans/{id}/comments` tạo bình luận/phản hồi; `DELETE /api/plan-comments/{id}` chỉ cho chủ bình luận xóa; `POST /api/plan-comments/{id}/report` tạo báo cáo kiểm duyệt.
 - Like/lưu dùng `POST|DELETE /api/plans/{id}/likes` và `POST|DELETE /api/plans/{id}/saves`; `POST /api/plans/{id}/shares` chỉ ghi nhận tổng lượt share, không lưu kênh. Các thao tác cộng đồng chỉ áp dụng cho plan public.
@@ -293,7 +293,7 @@ Schema đã được tạo bởi migration `2026-11-30-100000` → `100900`. Cá
 
 1. **Kiểu FK:** cột FK mới sang `users.id` / `plans.id` dùng `INT UNSIGNED` để khớp DB hiện tại (Shield). `id` của bảng mới vẫn `BIGINT UNSIGNED`. Việc mở rộng toàn bộ ID sang `BIGINT` làm riêng, không trộn migration nghiệp vụ.
 2. **Cột sinh:** `credit_ledger.refund_plan_key`, `reports.*_key`, `affiliate_links.target_count`, `ai_usage_daily.plan_key`, `mini_game_rule_steps.review_state_key` dùng `VIRTUAL` thay vì `STORED`: MySQL 8.4 từ chối `STORED` trên cột sinh có liên quan tới FK. `UNIQUE`/`CHECK` vẫn hoạt động bình thường.
-3. **Enum tạm thời giữ giá trị cũ** để không mất dữ liệu, chờ map riêng: `plans.type` (8 giá trị cũ + 5 SPEC), `plan_members.status` (`inactive`), `expense_shares.status` (`partial|pays_for_all|free`), `notifications.type` (`premium_expiring`).
+3. **Giá trị `plans.type` đã mở rộng cho danh mục Khám phá:** giao diện dùng 8 nhóm `nghi_duong`, `sinh_thai`, `culture`, `giai_tri`, `adventure`, `sport`, `mice`, `food_shopping`; các giá trị tương thích dữ liệu cũ (`resort`, `eco`, `entertainment`, `kham_pha`, `mao_hiem`) vẫn được chấp nhận và hiển thị cùng nhãn. CHECK hiện tại đã cho phép các giá trị này nên không cần migration. Các enum legacy khác vẫn được giữ để không mất dữ liệu: `plan_members.status` (`inactive`), `expense_shares.status` (`partial|pays_for_all|free`), `notifications.type` (`premium_expiring`).
 4. **Không tự chuyển dữ liệu tiền:** `expense_shares.amount_owed = 0` chưa đổi thành `NULL`; cần xác nhận nghiệp vụ.
 5. **Bảng/cột ngoài SPEC được giữ nguyên** theo `docs/AUDIT.md` §5 (Shield, legacy plan/expense/minigame, `subscriptions`, `email_otps`, `user_profiles`, `mini_game_rule_steps`, `test_connection`, `rating_avg/rating_count`, `plans` counters, v.v.). Không drop.
 6. **Timestamp:** bảng cũ có `created_at` nullable; bảng mới dùng `DATETIME NOT NULL DEFAULT CURRENT_TIMESTAMP`. Chuẩn hóa `NOT NULL` toàn hệ thống để sau.

@@ -536,15 +536,27 @@ class PlanService
                 ->groupEnd();
         }
         if (! empty($filters['type'])) {
-            $query->where('type', $filters['type']);
+            $typeGroups = [
+                'nghi_duong' => ['nghi_duong', 'resort'],
+                'resort' => ['nghi_duong', 'resort'],
+                'sinh_thai' => ['sinh_thai', 'eco'],
+                'eco' => ['sinh_thai', 'eco'],
+                'giai_tri' => ['giai_tri', 'entertainment'],
+                'entertainment' => ['giai_tri', 'entertainment'],
+                'adventure' => ['adventure', 'kham_pha', 'mao_hiem'],
+                'kham_pha' => ['adventure', 'kham_pha', 'mao_hiem'],
+                'mao_hiem' => ['adventure', 'kham_pha', 'mao_hiem'],
+            ];
+            $query->whereIn('type', $typeGroups[$filters['type']] ?? [$filters['type']]);
         }
         if (isset($filters['budget'])) {
             $query->where('est_cost_per_person_day <=', $filters['budget']);
         }
         if (! empty($filters['duration'])) {
             $days = 'DATEDIFF(end_date, start_date) + 1';
-            if ($filters['duration'] === '2') {
-                $query->where($days . ' = 2', null, false);
+            $exactDays = ['2' => 2, '3' => 3, '7' => 7, '14' => 14, '30' => 30];
+            if (isset($exactDays[$filters['duration']])) {
+                $query->where($days . ' = ' . $exactDays[$filters['duration']], null, false);
             } elseif ($filters['duration'] === '3-4') {
                 $query->where($days . ' >= 3 AND ' . $days . ' <= 4', null, false);
             } elseif ($filters['duration'] === '5+') {

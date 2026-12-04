@@ -183,7 +183,7 @@ class CheckSchema extends BaseCommand
             'credit_orders.status'        => ['pending','success','failed','refunded'],
             'credit_ledger.type'          => ['purchase','consume_create','consume_upgrade','refund','adjust'],
             'plans.plan_tier'             => ['standard','premium'],
-            'plans.type'                  => ['nghi_duong','sinh_thai','kham_pha','mao_hiem','giai_tri'],
+            'plans.type'                  => ['nghi_duong','sinh_thai','kham_pha','mao_hiem','giai_tri','resort','eco','adventure','entertainment','food_shopping','mice','culture','sport'],
             'plans.status'                => ['active','hidden_by_admin','deleted'],
             'plans.visibility'            => ['private','public'],
             'plan_members.role'           => ['truong_nhom','thanh_vien'],
@@ -206,7 +206,6 @@ class CheckSchema extends BaseCommand
             'ai_usage_daily.kind'         => ['draft','assistant'],
         ];
         $allowedExtra = [
-            'plans.type'                  => ['resort','eco','adventure','entertainment','food_shopping','mice','culture','sport'],
             'plan_members.status'         => ['inactive'],
             'expense_shares.status'       => ['partial','pays_for_all','free'],
             'notifications.type'          => ['premium_expiring'],

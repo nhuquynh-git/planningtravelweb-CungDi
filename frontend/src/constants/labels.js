@@ -2,9 +2,17 @@
 export const PLAN_TYPE_LABELS = {
   nghi_duong: 'Nghỉ dưỡng',
   sinh_thai: 'Sinh thái',
+  culture: 'Văn hóa, lịch sử',
+  giai_tri: 'Giải trí',
+  adventure: 'Khám phá, mạo hiểm',
+  sport: 'Thể thao',
+  mice: 'MICE',
+  food_shopping: 'Ẩm thực, mua sắm',
+  resort: 'Nghỉ dưỡng',
+  eco: 'Sinh thái',
   kham_pha: 'Khám phá, mạo hiểm',
   mao_hiem: 'Mạo hiểm',
-  giai_tri: 'Giải trí',
+  entertainment: 'Giải trí',
 };
 
 export const VISIBILITY_LABELS = {
