@@ -35,6 +35,16 @@ export const TRAVEL_MODE_LABELS = {
   walking: 'Đi bộ',
 };
 
+export const MEMBER_ROLE_LABELS = {
+  truong_nhom: 'Trưởng nhóm',
+  thanh_vien: 'Thành viên',
+};
+
+export const PLAN_TIER_LABELS = {
+  standard: 'Standard',
+  premium: 'Premium',
+};
+
 export const formatVnd = (value) => {
   const number = Number(value ?? 0);
   return `${number.toLocaleString('vi-VN')}đ`;

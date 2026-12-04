@@ -8,7 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { CATEGORIES, TRAVEL_MODES } from '../constants/enums';
 import {
   CATEGORY_LABELS, TRAVEL_MODE_LABELS, PLAN_TYPE_LABELS,
-  VISIBILITY_LABELS, formatVnd,
+  VISIBILITY_LABELS, MEMBER_ROLE_LABELS, PLAN_TIER_LABELS, formatVnd,
 } from '../constants/labels';
 import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
 import { locationImageUrl } from './locationUtils';
@@ -30,16 +30,17 @@ export default function PlanDetail() {
   const [editingPlan, setEditingPlan] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const [drag, setDrag] = useState(null);
+  const [budgetTab, setBudgetTab] = useState('estimated');
 
   const fetchData = useCallback(() => Promise.all([planService.detail(id), planService.cost(id)])
     .then(([p, c]) => { setPlan(p); setCost(c); })
     .catch((err) => setError(err.message))
     .finally(() => setLoading(false)), [id]);
-  const load = () => { setLoading(true); return fetchData(); };
   useEffect(() => { fetchData(); }, [fetchData]);
 
+  // Cập nhật ngầm: không bật màn hình loading nên trang không bị remount.
   const run = async (fn) => {
-    try { await fn(); setError(''); load(); }
+    try { await fn(); setError(''); await fetchData(); }
     catch (err) { setError(err.message); }
   };
 
@@ -130,12 +131,30 @@ export default function PlanDetail() {
   const ownerAvatar = plan.owner?.avatar_url
     ? (plan.owner.avatar_url.startsWith('/') ? apiOrigin + plan.owner.avatar_url : plan.owner.avatar_url)
     : '';
-  const routeDays = new Set(plan.routes.map((route) => route.day_number).filter(Boolean)).size || plan.routes.length;
-  const stopCount = plan.routes.reduce((total, route) => total + route.items.length, 0);
   const categoryTotals = (cost?.items ?? []).reduce((totals, item) => {
     totals[item.category] = (totals[item.category] || 0) + Number(item.estimated_cost || 0);
     return totals;
   }, {});
+  // Bảng thực tế: giá trị chưa nhập thì lấy theo dự tính (coi như đã sao chép).
+  const actualItems = (cost?.items ?? []).map((item) => ({
+    ...item,
+    actual_display: item.actual_cost ?? item.estimated_cost ?? 0,
+  }));
+  const actualTotal = actualItems.reduce((total, item) => total + Number(item.actual_display || 0), 0);
+  const actualCategoryTotals = actualItems.reduce((totals, item) => {
+    totals[item.category] = (totals[item.category] || 0) + Number(item.actual_display || 0);
+    return totals;
+  }, {});
+  const saveActualCost = async (item, actualCost) => {
+    try {
+      await planService.updateItem(item.id, { actual_cost: actualCost });
+      setError('');
+      await fetchData();
+    } catch (err) {
+      setError(err.message);
+      throw err;
+    }
+  };
 
   return (
     <div className="page-shell detail-page plan-view">
@@ -160,14 +179,18 @@ export default function PlanDetail() {
 
         <div className="plan-hero-content">
           <div className="badge-row">
-            <span className="badge">{PLAN_TYPE_LABELS[plan.type] || plan.type}</span>
             <span className="badge badge-teal"><Icon name="pin" size={14} /> {plan.destination || plan.destination_name || 'Chưa chọn điểm đến'}</span>
             <span className={`badge ${plan.visibility === 'public' ? 'badge-public' : ''}`}>
               <Icon name={plan.visibility === 'public' ? 'globe' : 'lock'} size={14} />
               {VISIBILITY_LABELS[plan.visibility]}
             </span>
           </div>
-          <h1>{plan.title}</h1>
+          <div className="plan-title-row">
+            <h1>{plan.title}</h1>
+            {plan.can_edit && (
+              <PlanQuickPanels plan={plan} onReload={fetchData} setError={setError} />
+            )}
+          </div>
           <p className="plan-description">{plan.description || 'Chưa có mô tả cho plan này.'}</p>
           <div className="plan-owner">
             {ownerAvatar
@@ -210,8 +233,6 @@ export default function PlanDetail() {
       <section className="plan-overview" aria-label="Thông tin tóm tắt">
         <article><span>Điểm đến</span><strong>{plan.destination || plan.destination_name || 'Chưa cập nhật'}</strong></article>
         <article><span>Loại hình</span><strong>{PLAN_TYPE_LABELS[plan.type] || plan.type}</strong></article>
-        <article><span>Thời lượng</span><strong>{routeDays} ngày</strong></article>
-        <article><span>Địa điểm</span><strong>{stopCount} điểm dừng</strong></article>
         <article><span>Dự tính mỗi người</span><strong>{formatVnd(cost?.estimated_total_cost ?? plan.estimated_total_cost ?? 0)}</strong></article>
       </section>
 
@@ -291,34 +312,95 @@ export default function PlanDetail() {
 
       <section className="detail-section">
         <div className="plan-section-heading">
-          <div><span className="section-eyebrow">NGÂN SÁCH</span><h2>Chi phí dự tính</h2></div>
-          <p className="page-hint">Mức dự tính tính theo đầu người.</p>
+          <div><span className="section-eyebrow">NGÂN SÁCH</span><h2>Chi phí</h2></div>
+          <div className="segmented-control" role="tablist" aria-label="Chế độ xem chi phí">
+            <button
+              type="button" role="tab" aria-selected={budgetTab === 'estimated'}
+              className={budgetTab === 'estimated' ? 'is-active' : ''}
+              onClick={() => setBudgetTab('estimated')}
+            >
+              Dự tính
+            </button>
+            <button
+              type="button" role="tab" aria-selected={budgetTab === 'actual'}
+              className={budgetTab === 'actual' ? 'is-active' : ''}
+              onClick={() => setBudgetTab('actual')}
+            >
+              Thực tế
+            </button>
+          </div>
         </div>
-        <div className="cost-table-wrap">
-          <table className="cost-table">
-            <thead><tr><th>STT</th><th>Địa điểm</th><th>Mục</th><th>Dự tính / người</th>{plan.can_view_actual_cost && <th>Thực tế cả nhóm</th>}</tr></thead>
-            <tbody>
-              {(cost?.items ?? []).map((item, index) => (
-                <tr key={item.id}>
-                  <td>{index + 1}</td>
-                  <td>{item.location_name}</td>
-                  <td>{CATEGORY_LABELS[item.category] || item.category}</td>
-                  <td><strong>{formatVnd(item.estimated_cost ?? 0)}</strong></td>
-                  {plan.can_view_actual_cost && <td>{item.actual_cost === null ? 'Chưa cập nhật' : formatVnd(item.actual_cost ?? 0)}</td>}
-                </tr>
+
+        {budgetTab === 'estimated' ? (
+          <>
+            <p className="page-hint budget-hint">
+              Số liệu lấy từ chi phí dự tính khi thêm địa điểm. Muốn thay đổi, sửa mục “Chi phí dự tính” của địa điểm.
+            </p>
+            <div className="cost-table-wrap">
+              <table className="cost-table">
+                <thead><tr><th>STT</th><th>Địa điểm</th><th>Mục</th><th>Dự tính / người</th></tr></thead>
+                <tbody>
+                  {(cost?.items ?? []).length === 0 && <tr><td colSpan={4} className="cost-empty">Chưa có địa điểm nào.</td></tr>}
+                  {(cost?.items ?? []).map((item, index) => (
+                    <tr key={item.id}>
+                      <td>{index + 1}</td>
+                      <td>{item.location_name}</td>
+                      <td>{CATEGORY_LABELS[item.category] || item.category}</td>
+                      <td><strong>{formatVnd(item.estimated_cost ?? 0)}</strong></td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr><td colSpan={3}>Tổng dự tính mỗi người</td><td><strong>{formatVnd(cost?.estimated_total_cost ?? 0)}</strong></td></tr>
+                </tfoot>
+              </table>
+            </div>
+            <div className="cost-category-summary">
+              {CATEGORIES.filter((category) => categoryTotals[category] > 0).map((category) => (
+                <article key={category}><span>{CATEGORY_LABELS[category]}</span><strong>{formatVnd(categoryTotals[category])}</strong></article>
               ))}
-            </tbody>
-            <tfoot>
-              <tr><td colSpan={plan.can_view_actual_cost ? 3 : 3}>Tổng dự tính mỗi người</td><td><strong>{formatVnd(cost?.estimated_total_cost ?? 0)}</strong></td>{plan.can_view_actual_cost && <td>{cost?.actual_total_cost_group === null ? 'Chưa cập nhật' : formatVnd(cost?.actual_total_cost_group ?? 0)}</td>}</tr>
-            </tfoot>
-          </table>
-        </div>
-        <div className="cost-category-summary">
-          {CATEGORIES.filter((category) => categoryTotals[category] > 0).map((category) => (
-            <article key={category}><span>{CATEGORY_LABELS[category]}</span><strong>{formatVnd(categoryTotals[category])}</strong></article>
-          ))}
-        </div>
-        {!plan.can_view_actual_cost && <p className="plan-cost-note">Chi phí thực tế chỉ hiển thị cho trưởng nhóm và thành viên của plan Premium.</p>}
+            </div>
+          </>
+        ) : plan.can_view_actual_cost ? (
+          <>
+            <p className="page-hint budget-hint">
+              Số liệu thực tế được sao chép từ bảng dự tính, bấm vào ô để sửa trực tiếp.
+            </p>
+            <div className="cost-table-wrap">
+              <table className="cost-table">
+                <thead><tr><th>STT</th><th>Địa điểm</th><th>Mục</th><th>Thực tế</th></tr></thead>
+                <tbody>
+                  {actualItems.length === 0 && <tr><td colSpan={4} className="cost-empty">Chưa có địa điểm nào.</td></tr>}
+                  {actualItems.map((item, index) => (
+                    <tr key={item.id}>
+                      <td>{index + 1}</td>
+                      <td>{item.location_name}</td>
+                      <td>{CATEGORY_LABELS[item.category] || item.category}</td>
+                      <td>
+                        <ActualCostInput
+                          key={`${item.id}-${item.actual_cost ?? 'null'}-${item.estimated_cost ?? 0}`}
+                          item={item}
+                          canEdit={plan.can_edit}
+                          onSave={saveActualCost}
+                        />
+                      </td>
+                    </tr>
+                  ))}
+                </tbody>
+                <tfoot>
+                  <tr><td colSpan={3}>Tổng thực tế</td><td><strong>{formatVnd(actualTotal)}</strong></td></tr>
+                </tfoot>
+              </table>
+            </div>
+            <div className="cost-category-summary">
+              {CATEGORIES.filter((category) => actualCategoryTotals[category] > 0).map((category) => (
+                <article key={category}><span>{CATEGORY_LABELS[category]}</span><strong>{formatVnd(actualCategoryTotals[category])}</strong></article>
+              ))}
+            </div>
+          </>
+        ) : (
+          <p className="plan-cost-note">Chi phí thực tế chỉ hiển thị cho trưởng nhóm và thành viên của plan Premium.</p>
+        )}
       </section>
 
       {plan.visibility === 'public'
@@ -329,17 +411,18 @@ export default function PlanDetail() {
         <LocationPicker
           route={pickerRoute}
           onClose={() => setPickerRoute(null)}
-          onAdded={() => { setPickerRoute(null); load(); }}
+          onAdded={() => { setPickerRoute(null); fetchData(); }}
+          setError={setError}
         />
       )}
       {editingItem && (
-        <ItemEditor item={editingItem} onClose={() => setEditingItem(null)} onSaved={() => { setEditingItem(null); load(); }} setError={setError} />
+        <ItemEditor item={editingItem} onClose={() => setEditingItem(null)} onSaved={() => { setEditingItem(null); fetchData(); }} setError={setError} />
       )}
       {editingRoute && (
-        <RouteEditor route={editingRoute} onClose={() => setEditingRoute(null)} onSaved={() => { setEditingRoute(null); load(); }} setError={setError} />
+        <RouteEditor route={editingRoute} onClose={() => setEditingRoute(null)} onSaved={() => { setEditingRoute(null); fetchData(); }} setError={setError} />
       )}
       {editingPlan && (
-        <PlanEditor plan={plan} onClose={() => setEditingPlan(false)} onSaved={() => { setEditingPlan(false); load(); }} setError={setError} />
+        <PlanEditor plan={plan} onClose={() => setEditingPlan(false)} onSaved={() => { setEditingPlan(false); fetchData(); }} setError={setError} />
       )}
       {deleting && (
         <Modal title="Xác nhận xóa" onClose={() => setDeleting(null)}>
@@ -814,5 +897,255 @@ function PlanEditor({ plan, onClose, onSaved, setError }) {
       </div>
       <div className="modal-actions"><button type="button" className="btn btn-ghost" onClick={onClose}>Hủy</button><button type="button" className="btn btn-primary" onClick={save}>Lưu</button></div>
     </Modal>
+  );
+}
+
+/** Số ngày suy ra từ khoảng ngày; null khi thiếu/không hợp lệ để cho phép nhập tay. */
+function daysBetween(start, end) {
+  if (!start || !end) return null;
+  const from = new Date(`${start}T00:00:00`);
+  const to = new Date(`${end}T00:00:00`);
+  if (Number.isNaN(from.getTime()) || Number.isNaN(to.getTime()) || to < from) return null;
+  return Math.min(30, Math.round((to - from) / 86400000) + 1);
+}
+
+/** 3 nút nhanh cạnh tiêu đề plan: thông tin, chờ duyệt, thành viên. */
+function PlanQuickPanels({ plan, onReload, setError }) {
+  const [open, setOpen] = useState(null);
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(false);
+  const [busy, setBusy] = useState('');
+
+  const loadMembers = useCallback(async () => {
+    setLoading(true);
+    try {
+      setData(await planService.members(plan.id));
+      setError('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
+  }, [plan.id, setError]);
+
+  const openTab = (key) => {
+    if (open === key) {
+      setOpen(null);
+      return;
+    }
+    setOpen(key);
+    if ((key === 'members' || key === 'pending') && !data) loadMembers();
+  };
+
+  const act = async (key, fn) => {
+    setBusy(key);
+    try {
+      await fn();
+      await loadMembers();
+      await onReload();
+      setError('');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const tabs = [
+    { key: 'members', label: 'Danh sách thành viên' },
+    { key: 'pending', label: 'Danh sách chờ duyệt' },
+    { key: 'info', label: 'Thông tin plan' },
+  ];
+  const pendingCount = data?.pending?.length ?? 0;
+
+  return (
+    <div className="plan-quick">
+      <div className="plan-quick-tabs" role="tablist" aria-label="Thông tin nhanh của plan">
+        {tabs.map((tab) => (
+          <button
+            key={tab.key}
+            type="button"
+            role="tab"
+            aria-selected={open === tab.key}
+            className={`plan-quick-tab ${open === tab.key ? 'is-active' : ''}`}
+            onClick={() => openTab(tab.key)}
+          >
+            {tab.label}{tab.key === 'pending' && pendingCount > 0 ? ` (${pendingCount})` : ''}
+            {open === tab.key && <Icon name="up" size={12} />}
+          </button>
+        ))}
+      </div>
+
+      {open && (
+        <div className="plan-quick-panel" role="tabpanel">
+          {open === 'info' && <PlanInfoRows plan={plan} onReload={onReload} setError={setError} />}
+
+          {open === 'members' && (
+            !data ? <p className="plan-quick-empty">{loading ? 'Đang tải danh sách...' : 'Chưa có dữ liệu'}</p>
+              : data.members.length === 0 ? <p className="plan-quick-empty">Chưa có thành viên</p>
+                : (
+                  <ul className="plan-quick-list">
+                    {data.members.map((member) => (
+                      <li key={member.id} className="plan-quick-row">
+                        <span className="plan-quick-avatar" aria-hidden="true">{member.name.slice(0, 1).toUpperCase()}</span>
+                        <span className="plan-quick-row-name">
+                          <strong>{member.name}</strong>
+                          <small>{MEMBER_ROLE_LABELS[member.role] || member.role}</small>
+                        </span>
+                        {member.role !== 'truong_nhom' && (
+                          <span className="plan-quick-actions">
+                            <button
+                              type="button"
+                              className="is-reject"
+                              disabled={busy === `remove-${member.id}`}
+                              onClick={() => {
+                                if (window.confirm(`Xóa ${member.name} khỏi plan?`)) {
+                                  act(`remove-${member.id}`, () => planService.removeMember(plan.id, member.id));
+                                }
+                              }}
+                            >
+                              Xóa
+                            </button>
+                          </span>
+                        )}
+                      </li>
+                    ))}
+                  </ul>
+                )
+          )}
+
+          {open === 'pending' && (
+            !data ? <p className="plan-quick-empty">{loading ? 'Đang tải danh sách...' : 'Chưa có dữ liệu'}</p>
+              : data.pending.length === 0 ? <p className="plan-quick-empty">Không có yêu cầu chờ duyệt</p>
+                : (
+                  <ul className="plan-quick-list">
+                    {data.pending.map((request) => (
+                      <li key={request.id} className="plan-quick-row">
+                        <span className="plan-quick-avatar" aria-hidden="true">{request.name.slice(0, 1).toUpperCase()}</span>
+                        <span className="plan-quick-row-name">
+                          <strong>{request.name}</strong>
+                          <small>Chờ duyệt</small>
+                        </span>
+                        <span className="plan-quick-actions">
+                          <button
+                            type="button"
+                            className="is-approve"
+                            disabled={busy === `approve-${request.id}`}
+                            onClick={() => act(`approve-${request.id}`, () => planService.approveMember(plan.id, request.id))}
+                          >
+                            Duyệt
+                          </button>
+                          <button
+                            type="button"
+                            className="is-reject"
+                            disabled={busy === `reject-${request.id}`}
+                            onClick={() => act(`reject-${request.id}`, () => planService.rejectMember(plan.id, request.id))}
+                          >
+                            Từ chối
+                          </button>
+                        </span>
+                      </li>
+                    ))}
+                  </ul>
+                )
+          )}
+        </div>
+      )}
+    </div>
+  );
+}
+
+function PlanInfoRows({ plan, onReload, setError }) {
+  return (
+    <dl className="plan-quick-rows">
+      <div><dt>id</dt><dd>{String(plan.id).padStart(3, '0')}</dd></div>
+      <div><dt>Trạng thái</dt><dd>{VISIBILITY_LABELS[plan.visibility] || plan.visibility}</dd></div>
+      <div><dt>Mã mời</dt><dd>{plan.invite_code || '—'}</dd></div>
+      <div><dt>Số ngày</dt><dd><PlanDurationField key={`${plan.id}-${plan.duration_days ?? ''}`} plan={plan} onReload={onReload} setError={setError} /></dd></div>
+      <div><dt>Loại plan</dt><dd>{PLAN_TIER_LABELS[plan.plan_tier] || plan.plan_tier}</dd></div>
+    </dl>
+  );
+}
+
+/** Ô chi phí thực tế sửa trực tiếp; chưa nhập thì hiển thị giá trị dự tính. */
+function ActualCostInput({ item, canEdit, onSave }) {
+  const [value, setValue] = useState(item.actual_display ?? '');
+  const [dirty, setDirty] = useState(false);
+  const [saving, setSaving] = useState(false);
+
+  if (!canEdit) {
+    return <strong>{formatVnd(item.actual_display ?? 0)}</strong>;
+  }
+
+  const commit = async () => {
+    if (!dirty) return;
+    const next = value === '' ? null : Number(value);
+    if (next !== null && (!Number.isFinite(next) || next < 0)) return;
+    setSaving(true);
+    try {
+      await onSave(item, next);
+      setDirty(false);
+    } catch {
+      // Lỗi đã được hiển thị ở trang; giữ nguyên giá trị vừa nhập để sửa lại.
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <input
+      className="cost-input"
+      type="number" min="0" inputMode="numeric"
+      value={value}
+      disabled={saving}
+      aria-label={`Chi phí thực tế của ${item.location_name}`}
+      onChange={(event) => { setValue(event.target.value); setDirty(true); }}
+      onBlur={commit}
+      onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
+    />
+  );
+}
+
+function PlanDurationField({ plan, onReload, setError }) {
+  const computed = daysBetween(plan.start_date, plan.end_date);
+  const [value, setValue] = useState(plan.duration_days ?? '');
+  const [saving, setSaving] = useState(false);
+
+  // Có đủ ngày bắt đầu + kết thúc thì luôn hiển thị số ngày tự tính.
+  if (computed !== null) {
+    return (
+      <span className="plan-quick-auto" title="Tự động tính từ ngày bắt đầu và ngày kết thúc">
+        {computed} ngày
+      </span>
+    );
+  }
+
+  const valid = value === '' || (Number(value) >= 1 && Number(value) <= 30);
+  const changed = String(value) !== String(plan.duration_days ?? '');
+  const save = async () => {
+    setSaving(true);
+    try {
+      await planService.update(plan.id, { duration_days: value === '' ? null : Number(value) });
+      setError('');
+      await onReload();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <span className="plan-quick-days">
+      <input
+        type="number" min="1" max="30" inputMode="numeric" placeholder="Trống"
+        aria-label="Số ngày của plan"
+        value={value}
+        onChange={(event) => setValue(event.target.value)}
+      />
+      <button type="button" className="btn btn-sm btn-primary" onClick={save} disabled={saving || !changed || !valid}>
+        {saving ? 'Đang lưu...' : 'Lưu'}
+      </button>
+    </span>
   );
 }

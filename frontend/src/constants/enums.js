@@ -3,3 +3,5 @@ export const PLAN_TYPES = ['nghi_duong', 'sinh_thai', 'culture', 'giai_tri', 'ad
 export const VISIBILITIES = ['private', 'public'];
 export const CATEGORIES = ['di_chuyen', 'noi_o', 'an_uong', 'ca_phe', 'vui_choi', 'mua_sam'];
 export const TRAVEL_MODES = ['motorbike', 'car', 'walking'];
+export const MEMBER_ROLES = ['truong_nhom', 'thanh_vien'];
+export const PLAN_TIERS = ['standard', 'premium'];
