@@ -1,9 +1,9 @@
 import { useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icons';
 import { EmptyState, LoadingStatus, Modal, PlanCard } from '../components';
 import { planService } from '../services/planService';
-import { VISIBILITY_LABELS } from '../constants/labels';
+import { PLAN_MEMBER_STATUS_LABELS, VISIBILITY_LABELS } from '../constants/labels';
 import './MyPlans.css';
 
 const EMPTY_PLANS = { created: [], joined: [], pending: [], saved: [] };
@@ -15,17 +15,20 @@ const TABS = [
 
 export default function MyPlans() {
   const navigate = useNavigate();
+  const [searchParams, setSearchParams] = useSearchParams();
+  const initialInvite = (searchParams.get('invite') || '').trim().toUpperCase();
   const [plans, setPlans] = useState(EMPTY_PLANS);
-  const [activeTab, setActiveTab] = useState('created');
+  const [activeTab, setActiveTab] = useState(initialInvite ? 'joined' : 'created');
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [toDelete, setToDelete] = useState(null);
   const [toLeave, setToLeave] = useState(null);
   const [toCancel, setToCancel] = useState(null);
   const [toReject, setToReject] = useState(null);
-  const [busyAction, setBusyAction] = useState('');
-  const [inviteOpen, setInviteOpen] = useState(false);
-  const [inviteCode, setInviteCode] = useState('');
+  const [busyAction, setBusyAction] = useState(initialInvite ? 'preview' : '');
+  const [inviteOpen, setInviteOpen] = useState(Boolean(initialInvite));
+  const [inviteCode, setInviteCode] = useState(initialInvite);
   const [invitePreview, setInvitePreview] = useState(null);
   const [inviteError, setInviteError] = useState('');
 
@@ -50,17 +53,46 @@ export default function MyPlans() {
     return () => { active = false; };
   }, []);
 
-  const runAction = async (key, action, closeDialog) => {
+  useEffect(() => {
+    const inviteParam = (searchParams.get('invite') || '').trim().toUpperCase();
+    if (!inviteParam) return;
+    let active = true;
+    planService.previewInvite(inviteParam)
+      .then((preview) => { if (active) setInvitePreview(preview); })
+      .catch((err) => { if (active) setInviteError(err.message); })
+      .finally(() => {
+        if (!active) return;
+        setBusyAction('');
+        const next = new URLSearchParams(searchParams);
+        next.delete('invite');
+        setSearchParams(next, { replace: true });
+      });
+    return () => { active = false; };
+  }, [searchParams, setSearchParams]);
+
+  const runAction = async (key, action, closeDialog, successText = '') => {
     setBusyAction(key);
     setError('');
+    setNotice('');
     try {
       await action();
       closeDialog?.();
+      if (successText) setNotice(successText);
       await load();
     } catch (err) {
       setError(err.message);
     } finally {
       setBusyAction('');
+    }
+  };
+
+  const copyInviteCode = async (code) => {
+    try {
+      await navigator.clipboard.writeText(code);
+      setNotice(`Đã sao chép mã mời ${code}.`);
+      setError('');
+    } catch {
+      setError('Không thể sao chép mã mời vào bộ nhớ tạm.');
     }
   };
 
@@ -87,6 +119,7 @@ export default function MyPlans() {
       setInvitePreview(null);
       setInviteCode('');
       setActiveTab('joined');
+      setNotice(result.status === 'active' ? 'Bạn đã là thành viên của plan.' : 'Đã gửi yêu cầu tham gia. Vui lòng chờ trưởng nhóm duyệt.');
       await load();
       if (result.status === 'active') {
         navigate(`/plans/${result.plan_id}`);
@@ -111,26 +144,32 @@ export default function MyPlans() {
   const approve = (planId, memberId) => runAction(
     `approve-${memberId}`,
     () => planService.approveMember(planId, memberId),
+    undefined,
+    'Đã duyệt thành viên tham gia plan.',
   );
   const reject = () => runAction(
     `reject-${toReject.id}`,
     () => planService.rejectMember(toReject.planId, toReject.id),
     () => setToReject(null),
+    'Đã từ chối yêu cầu tham gia.',
   );
   const cancelRequest = () => runAction(
     `cancel-${toCancel.id}`,
     () => planService.cancelJoinRequest(toCancel.id),
     () => setToCancel(null),
+    'Đã hủy yêu cầu tham gia.',
   );
   const leavePlan = () => runAction(
     `leave-${toLeave.id}`,
     () => planService.leave(toLeave.id),
     () => setToLeave(null),
+    'Bạn đã rời plan.',
   );
   const deletePlan = () => runAction(
     `delete-${toDelete.id}`,
     () => planService.remove(toDelete.id),
     () => setToDelete(null),
+    'Đã xóa plan.',
   );
 
   const tabCounts = {
@@ -146,7 +185,7 @@ export default function MyPlans() {
         <div>
           <span className="my-plans-eyebrow">HÀNH TRÌNH CỦA BẠN</span>
           <h1>Plan của tôi</h1>
-          <p>Quản lý chuyến đi bạn đã tạo, tham gia hoặc lưu lại.</p>
+          <p>Quản lý các chuyến đi bạn đã tạo, đã lưu và đang tham gia.</p>
         </div>
         {activeTab === 'joined' && (
           <button type="button" className="btn btn-primary" onClick={() => {
@@ -155,7 +194,7 @@ export default function MyPlans() {
             setInvitePreview(null);
             setInviteError('');
           }}>
-            <Icon name="plus" size={18} /> Nhập mã mới để tham gia plan
+            <Icon name="plus" size={18} /> Nhập mã mời để tham gia plan
           </button>
         )}
       </header>
@@ -180,6 +219,7 @@ export default function MyPlans() {
       </div>
 
       {error && <div className="inline-error" role="alert">{error}</div>}
+      {notice && <div className="inline-success" role="status">{notice}</div>}
       {loading ? (
         <LoadingStatus label="Đang tải danh sách plan..." />
       ) : (
@@ -200,6 +240,17 @@ export default function MyPlans() {
                       <details className="account-plan-menu">
                         <summary aria-label={`Tùy chọn ${plan.title}`}><Icon name="more" size={18} /></summary>
                         <div>
+                          {plan.invite_code && (
+                            <button type="button" className="account-menu-neutral" onClick={(e) => {
+                              e.currentTarget.closest('details')?.removeAttribute('open');
+                              copyInviteCode(plan.invite_code);
+                            }}>
+                              <Icon name="share" size={15} /> Sao chép mã mời
+                            </button>
+                          )}
+                          <button type="button" className="account-menu-neutral" onClick={() => navigate(`/plans/${plan.id}#members`)}>
+                            <Icon name="users" size={15} /> Thành viên ({plan.active_member_count ?? 1})
+                          </button>
                           <button type="button" onClick={() => setToDelete(plan)}>
                             <Icon name="trash" size={15} /> Xóa plan
                           </button>
@@ -225,8 +276,8 @@ export default function MyPlans() {
                 <section className="account-approval-section" aria-labelledby="account-approval-title">
                   <div className="account-subheading">
                     <div>
-                      <h2 id="account-approval-title">Yêu cầu tham gia</h2>
-                      <p>Duyệt thành viên đang chờ vào các plan bạn tạo.</p>
+                      <h2 id="account-approval-title">Yêu cầu tham gia đang chờ duyệt</h2>
+                      <p>Duyệt thành viên đang chờ vào các plan bạn làm trưởng nhóm.</p>
                     </div>
                   </div>
                   <div className="account-approval-list">
@@ -275,7 +326,7 @@ export default function MyPlans() {
                         <Icon name={plan.visibility === 'public' ? 'globe' : 'lock'} size={14} />
                         {VISIBILITY_LABELS[plan.visibility] || 'Riêng tư'}
                       </span>
-                      <button type="button" className="account-card-action" onClick={() => setToLeave(plan)}>
+                      <button type="button" className="account-card-action account-card-action-danger" onClick={() => setToLeave(plan)}>
                         Rời plan
                       </button>
                     </AccountPlanCard>
@@ -294,7 +345,7 @@ export default function MyPlans() {
                   <div className="account-plan-grid">
                     {plans.pending.map((plan) => (
                       <AccountPlanCard key={plan.membership_id} plan={plan} showStats={plan.visibility === 'public' && plan.status === 'active'}>
-                        <span className="account-plan-status">Chờ duyệt</span>
+                        <span className="account-plan-status">{PLAN_MEMBER_STATUS_LABELS.pending}</span>
                         <button type="button" className="account-card-action" onClick={() => setToCancel(plan)}>
                           Hủy yêu cầu
                         </button>
@@ -382,6 +433,9 @@ export default function MyPlans() {
 
       {inviteOpen && (
         <Modal title="Tham gia plan bằng mã mời" onClose={() => setInviteOpen(false)}>
+          <p className="account-invite-lead">
+            Nhập mã mời mà chủ plan đã gửi cho bạn. Bạn sẽ xem thông tin plan trước khi quyết định tham gia.
+          </p>
           <form className="account-invite-form" onSubmit={handlePreviewInvite}>
             <label htmlFor="plan-invite-code">Mã mời</label>
             <div className="account-invite-input">
@@ -400,25 +454,60 @@ export default function MyPlans() {
                 required
               />
               <button type="submit" className="btn btn-primary" disabled={busyAction === 'preview' || !inviteCode.trim()}>
-                Xem plan
+                {busyAction === 'preview' ? 'Đang tìm...' : 'Xem plan'}
               </button>
             </div>
+            <small className="account-invite-hint">
+              Mã không phân biệt chữ hoa, chữ thường. Ví dụ: CD-12AB34CD
+            </small>
           </form>
+
+          <div className="account-invite-tip">
+            Chưa có mã? Hãy nhờ chủ plan gửi link mời hoặc mã mời cho bạn.
+          </div>
+
           {inviteError && <p className="account-invite-error" role="alert">{inviteError}</p>}
+
           {invitePreview && (
             <div className="account-invite-preview">
-              <span>{invitePreview.visibility === 'public' ? 'Công khai' : 'Riêng tư'}</span>
-              <h4>{invitePreview.title}</h4>
-              <p>{invitePreview.destination || 'Chưa cập nhật điểm đến'}</p>
-              {invitePreview.description && <p>{invitePreview.description}</p>}
-              {invitePreview.owner && <small>Trưởng nhóm: {invitePreview.owner.name}</small>}
-              {invitePreview.membership_status === 'pending' && <p className="account-invite-notice">Yêu cầu của bạn đang chờ trưởng nhóm duyệt.</p>}
-              {invitePreview.membership_status === 'active' && <p className="account-invite-notice">Bạn đã là thành viên của plan này.</p>}
+              <div className="account-invite-preview-meta">
+                <span className={`account-plan-visibility ${invitePreview.visibility === 'public' ? 'is-public' : ''}`}>
+                  <Icon name={invitePreview.visibility === 'public' ? 'globe' : 'lock'} size={13} />
+                  {VISIBILITY_LABELS[invitePreview.visibility] || 'Riêng tư'}
+                </span>
+                {invitePreview.owner && (
+                  <small>Trưởng nhóm: <strong>{invitePreview.owner.name}</strong></small>
+                )}
+              </div>
+
+              <div className="account-invite-preview-card">
+                <PlanCard
+                  plan={invitePreview}
+                  showStats={invitePreview.visibility === 'public'}
+                  interactive={false}
+                />
+              </div>
+
+              {invitePreview.membership_status === 'pending' && (
+                <p className="account-invite-notice">Yêu cầu của bạn đang chờ trưởng nhóm duyệt.</p>
+              )}
+              {invitePreview.membership_status === 'active' && (
+                <p className="account-invite-notice">
+                  {invitePreview.is_owner ? 'Bạn là trưởng nhóm của plan này.' : 'Bạn đã là thành viên của plan này.'}
+                </p>
+              )}
+              {['left', 'removed', 'rejected', 'cancelled'].includes(invitePreview.membership_status) && (
+                <p className="account-invite-notice">
+                  Trạng thái trước đó: {PLAN_MEMBER_STATUS_LABELS[invitePreview.membership_status]}. Bạn có thể gửi lại yêu cầu tham gia.
+                </p>
+              )}
+
               <div className="modal-actions">
+                <button type="button" className="btn btn-ghost" onClick={() => setInviteOpen(false)}>Hủy</button>
                 {invitePreview.membership_status === 'active' ? (
                   <button type="button" className="btn btn-primary" onClick={() => navigate(`/plans/${invitePreview.id}`)}>Mở plan</button>
                 ) : invitePreview.membership_status === 'pending' ? (
-                  <button type="button" className="btn btn-ghost" onClick={() => { setInviteOpen(false); setActiveTab('joined'); }}>Xem yêu cầu</button>
+                  <button type="button" className="btn btn-primary" onClick={() => { setInviteOpen(false); setActiveTab('joined'); }}>Xem yêu cầu</button>
                 ) : (
                   <button type="button" className="btn btn-primary" disabled={busyAction === 'invite'} onClick={handleRequestJoin}>
                     {busyAction === 'invite' ? 'Đang gửi...' : 'Xin tham gia'}

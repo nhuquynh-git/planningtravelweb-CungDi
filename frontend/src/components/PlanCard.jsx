@@ -3,7 +3,7 @@ import Icon from './Icons';
 import { PLAN_TYPE_LABELS, formatVnd } from '../constants/labels';
 import { getPlanDurationDays } from '../pages/homeUtils';
 
-export default function PlanCard({ plan, showStats = true }) {
+export default function PlanCard({ plan, showStats = true, interactive = true }) {
   const stats = plan.interactions ?? {};
   const apiOrigin = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001/api').replace(/\/api\/?$/, '');
   const photo = plan.plan_photo_url
@@ -32,8 +32,8 @@ export default function PlanCard({ plan, showStats = true }) {
     { key: 'saves', icon: 'bookmark', label: 'lượt lưu' },
   ];
 
-  return (
-    <Link to={`/plans/${plan.id}`} className="plan-card">
+  const cardBody = (
+    <>
       <div className="plan-card-cover">
         {photo && <img src={photo} alt="" onError={(e) => { e.currentTarget.style.display = 'none'; }} />}
         <div className="plan-card-badges">
@@ -69,6 +69,12 @@ export default function PlanCard({ plan, showStats = true }) {
           </div>
         )}
       </div>
-    </Link>
+    </>
   );
+
+  if (!interactive) {
+    return <div className="plan-card is-preview">{cardBody}</div>;
+  }
+
+  return <Link to={`/plans/${plan.id}`} className="plan-card">{cardBody}</Link>;
 }
