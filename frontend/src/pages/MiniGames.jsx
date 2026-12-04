@@ -26,6 +26,7 @@ export default function MiniGames() {
   const [affiliates, setAffiliates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const apiOrigin = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001/api').replace(/\/api\/?$/, '');
 
   useEffect(() => {
     let alive = true;
@@ -80,23 +81,28 @@ export default function MiniGames() {
       {loading && <LoadingStatus label="Đang tải mini game..." />}
       {!loading && games.length === 0 && <EmptyState title="Không có trò phù hợp" message="Thử đổi bộ lọc hoặc xóa lọc." />}
       <div className="game-grid">
-        {games.map((game) => (
-          <Link key={game.id} to={`/mini-games/${game.id}`} className="game-card">
-            <div className="game-cover">
-              <span>ẢNH</span>
-              <span className="game-badge">{(game.tags ?? []).find((t) => t.tag_type === 'equipment')?.value || '—'}</span>
-            </div>
-            <div className="game-body">
-              <strong>{game.name}</strong>
-              <p>{game.description}</p>
-              <div className="game-meta">
-                <span>{game.min_players}–{game.max_players} người</span>
-                <span>{game.min_minutes}–{game.max_minutes} phút</span>
+        {games.map((game) => {
+          const coverUrl = game.cover_url
+            ? (game.cover_url.startsWith('/') ? `${apiOrigin}${game.cover_url}` : game.cover_url)
+            : '';
+          return (
+            <Link key={game.id} to={`/mini-games/${game.id}`} className="game-card">
+              <div className="game-cover">
+                {coverUrl ? <img src={coverUrl} alt="" loading="lazy" /> : <span>ẢNH</span>}
+                <span className="game-badge">{(game.tags ?? []).find((t) => t.tag_type === 'equipment')?.value || '—'}</span>
               </div>
-              <span className="game-more">Xem luật chơi →</span>
-            </div>
-          </Link>
-        ))}
+              <div className="game-body">
+                <strong>{game.name}</strong>
+                <p>{game.description}</p>
+                <div className="game-meta">
+                  <span>{game.min_players}–{game.max_players} người</span>
+                  <span>{game.min_minutes}–{game.max_minutes} phút</span>
+                </div>
+                <span className="game-more">Xem luật chơi <Icon name="back" size={13} /></span>
+              </div>
+            </Link>
+          );
+        })}
       </div>
 
       <AffiliateSection affiliates={affiliates} />

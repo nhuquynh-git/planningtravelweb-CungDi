@@ -25,9 +25,15 @@ export const locationService = {
   mine: () => api.get('/locations/mine').then(unwrap),
   suggestionContext: (id) => api.get(`/locations/${id}/suggestion`).then(unwrap),
   submissionPhoto: (id) => api.blob(`/locations/submissions/${id}/photo`),
-  submit: ({ locationId, proposedName, description, photo, removePhoto }) => {
+  submit: ({ locationId, locationSource = 'osm', lat, lng, address = '', proposedName, description, photo, removePhoto }) => {
     const form = new FormData();
-    form.set('location_id', String(locationId));
+    if (locationId !== null && locationId !== undefined) form.set('location_id', String(locationId));
+    form.set('location_source', locationSource);
+    if (locationSource === 'manual') {
+      form.set('lat', String(lat));
+      form.set('lng', String(lng));
+      form.set('address', address);
+    }
     form.set('proposed_name', proposedName);
     form.set('description', description);
     if (photo) form.set('photo', photo);

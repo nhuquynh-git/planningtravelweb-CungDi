@@ -83,15 +83,40 @@ class Location extends BaseApiController
         return $this->handle(function () {
             $data = $this->request->getPost();
             $locationId = $data['location_id'] ?? null;
+            $locationSource = $data['location_source'] ?? 'osm';
             $proposedName = $data['proposed_name'] ?? null;
             $description = $data['description'] ?? '';
             $removePhoto = $data['remove_photo'] ?? '';
-            if ((! is_int($locationId) && ! is_string($locationId))
-                || ! ctype_digit((string) $locationId) || (int) $locationId < 1) {
+            if (! is_string($locationSource) || ! in_array($locationSource, ['osm', 'manual'], true)) {
+                throw new \RuntimeException('Nguồn vị trí không hợp lệ', 422);
+            }
+            if ($locationId !== null && $locationId !== ''
+                && ((! is_int($locationId) && ! is_string($locationId))
+                    || ! ctype_digit((string) $locationId) || (int) $locationId < 1)) {
                 throw new \RuntimeException('Địa điểm đề xuất không hợp lệ', 422);
+            }
+            if ($locationSource === 'osm' && ($locationId === null || $locationId === '')) {
+                throw new \RuntimeException('Vui lòng chọn vị trí từ OpenStreetMap', 422);
             }
             if (! is_string($proposedName) || ! is_string($description) || ! is_string($removePhoto)) {
                 throw new \RuntimeException('Thông tin đề xuất không hợp lệ', 422);
+            }
+            $manualLocation = null;
+            if ($locationSource === 'manual') {
+                $latitude = $data['lat'] ?? null;
+                $longitude = $data['lng'] ?? null;
+                $address = $data['address'] ?? '';
+                if ((! is_string($latitude) && ! is_int($latitude) && ! is_float($latitude))
+                    || (! is_string($longitude) && ! is_int($longitude) && ! is_float($longitude))
+                    || ! is_numeric($latitude) || ! is_numeric($longitude)
+                    || ! is_string($address)) {
+                    throw new \RuntimeException('Vui lòng nhập tọa độ hợp lệ', 422);
+                }
+                $manualLocation = [
+                    'lat' => $latitude,
+                    'lng' => $longitude,
+                    'address' => $address,
+                ];
             }
 
             $photo = $this->request->getFile('photo');
@@ -100,12 +125,13 @@ class Location extends BaseApiController
             }
 
             return $this->success($this->directory->submit(
-                (int) $locationId,
+                $locationId === null || $locationId === '' ? null : (int) $locationId,
                 $this->uid(),
                 $proposedName,
                 $description,
                 $photo,
-                in_array(strtolower($removePhoto), ['1', 'true'], true)
+                in_array(strtolower($removePhoto), ['1', 'true'], true),
+                $manualLocation
             ), 'Đã gửi đề xuất chờ duyệt', 201);
         });
     }

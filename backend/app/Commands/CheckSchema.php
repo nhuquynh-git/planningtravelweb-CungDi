@@ -176,13 +176,14 @@ class CheckSchema extends BaseCommand
         $expected = [
             'users.role'                  => ['user','admin'],
             'auth_identities.provider'    => ['google','facebook'],
+            'locations.provider'         => ['google','goong','osm','manual'],
             'verification_codes.purpose'  => ['reset_password','verify_email'],
             'credit_orders.package'       => ['credits_1','credits_10','credits_20'],
             'credit_orders.payment_method'=> ['momo','bank','zalopay'],
             'credit_orders.status'        => ['pending','success','failed','refunded'],
             'credit_ledger.type'          => ['purchase','consume_create','consume_upgrade','refund','adjust'],
             'plans.plan_tier'             => ['standard','premium'],
-            'plans.type'                  => ['nghi_duong','sinh_thai','kham_pha','mao_hiem','giai_tri'],
+            'plans.type'                  => ['nghi_duong','sinh_thai','kham_pha','mao_hiem','giai_tri','resort','eco','adventure','entertainment','food_shopping','mice','culture','sport'],
             'plans.status'                => ['active','hidden_by_admin','deleted'],
             'plans.visibility'            => ['private','public'],
             'plan_members.role'           => ['truong_nhom','thanh_vien'],
@@ -205,7 +206,6 @@ class CheckSchema extends BaseCommand
             'ai_usage_daily.kind'         => ['draft','assistant'],
         ];
         $allowedExtra = [
-            'plans.type'                  => ['resort','eco','adventure','entertainment','food_shopping','mice','culture','sport'],
             'plan_members.status'         => ['inactive'],
             'expense_shares.status'       => ['partial','pays_for_all','free'],
             'notifications.type'          => ['premium_expiring'],
@@ -236,7 +236,7 @@ class CheckSchema extends BaseCommand
                 $notes[] = $key . ' giữ legacy: ' . implode(',', $extra);
             }
         }
-        $detail = $bad === [] ? '29 enum khớp' . ($notes === [] ? '' : ' (' . implode('; ', $notes) . ')') : implode(' | ', $bad);
+        $detail = $bad === [] ? count($expected) . ' enum khớp' . ($notes === [] ? '' : ' (' . implode('; ', $notes) . ')') : implode(' | ', $bad);
         $this->add('Enum SPEC §3 (ENUM hoặc CHECK IN)', $bad, $detail);
     }
 

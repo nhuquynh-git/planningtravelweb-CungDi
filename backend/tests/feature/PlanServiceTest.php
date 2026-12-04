@@ -124,12 +124,36 @@ final class PlanServiceTest extends DatabaseTestCase
 
         $matches = $service->explore([
             'destination' => 'Vũng Tàu',
-            'type' => 'resort',
+            'type' => 'nghi_duong',
             'budget' => 250000,
             'duration' => '2',
         ]);
         $this->assertSame([$planId], array_map(static fn ($row) => (int) $row['id'], $matches));
         $this->assertSame([], $service->explore(['destination' => 'Vũng Tàu', 'budget' => 100000]));
+    }
+
+    public function testExploreSupportsExpandedCategoriesAndWeekDuration(): void
+    {
+        $service = new PlanService();
+        $userId = $this->firstUserId();
+        $plan = $service->create($userId, [
+            'title' => 'Một tuần khám phá',
+            'destination' => 'Đà Lạt',
+            'type' => 'culture',
+            'start_date' => '2026-12-01',
+            'end_date' => '2026-12-07',
+            'visibility' => 'public',
+        ]);
+        $this->db->table('plans')->where('id', $plan['id'])->update(['est_cost_per_person_day' => 1500000]);
+
+        $matches = $service->explore([
+            'type' => 'culture',
+            'budget' => 2000000,
+            'duration' => '7',
+        ]);
+
+        $this->assertSame([(int) $plan['id']], array_map(static fn ($row) => (int) $row['id'], $matches));
+        $this->assertSame([], $service->explore(['type' => 'culture', 'duration' => '14']));
     }
 
     public function testPublicPlanHidesActualCostsAndInviteCodeFromGuests(): void

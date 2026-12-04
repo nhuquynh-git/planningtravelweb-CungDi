@@ -28,6 +28,7 @@ export function locationImageUrl(path) {
 }
 
 export function locationTypeLabel(location) {
+  if (location.provider === 'manual') return 'Tọa độ cộng đồng';
   return TYPE_LABELS[location.provider_type]
     || CLASS_LABELS[location.provider_class]
     || location.provider_type?.replaceAll('_', ' ')

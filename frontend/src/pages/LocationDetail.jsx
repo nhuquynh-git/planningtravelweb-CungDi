@@ -141,7 +141,7 @@ export default function LocationDetail() {
           <dl className="location-detail-facts">
             <div><dt>Địa chỉ</dt><dd>{location.address || 'Chưa có địa chỉ'}</dd></div>
             <div><dt>Tọa độ</dt><dd>{location.lat}, {location.lng}</dd></div>
-            <div><dt>Nguồn dữ liệu</dt><dd>OpenStreetMap</dd></div>
+            <div><dt>Nguồn vị trí</dt><dd>{location.provider === 'manual' ? 'Người gửi cung cấp' : 'OpenStreetMap'}</dd></div>
           </dl>
           <a className="btn btn-ghost" href={mapUrl} target="_blank" rel="noreferrer">
             <Icon name="pin" size={16} /> Mở bản đồ

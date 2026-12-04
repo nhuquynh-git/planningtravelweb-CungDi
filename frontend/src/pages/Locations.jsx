@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { Modal, EmptyState, LoadingStatus } from '../components';
+import { EmptyState, LoadingStatus } from '../components';
 import Icon from '../components/Icons';
 import SubmissionPhoto from '../components/SubmissionPhoto';
 import { useAuth } from '../contexts/AuthContext';
@@ -31,12 +31,6 @@ export default function Locations() {
   const [submissions, setSubmissions] = useState([]);
   const [loadedRequest, setLoadedRequest] = useState('');
   const [error, setError] = useState('');
-  const [suggestionOpen, setSuggestionOpen] = useState(false);
-  const [suggestionQuery, setSuggestionQuery] = useState('');
-  const [searchResults, setSearchResults] = useState([]);
-  const [selectedLocation, setSelectedLocation] = useState(null);
-  const [suggestionBusy, setSuggestionBusy] = useState(false);
-  const [suggestionError, setSuggestionError] = useState('');
   const requestKey = JSON.stringify([appliedQuery, providerClass, sort, page]);
   const loading = loadedRequest !== requestKey;
   const visibleTab = activeTab === 'mine' && isAuthenticated ? 'mine' : 'discover';
@@ -75,32 +69,6 @@ export default function Locations() {
     setAppliedQuery(query.trim());
   };
 
-  const searchOsm = async (event) => {
-    event.preventDefault();
-    setSuggestionError('');
-    setSelectedLocation(null);
-    setSuggestionBusy(true);
-    try {
-      setSearchResults(await locationService.search(suggestionQuery.trim()));
-    } catch (err) {
-      setSuggestionError(err.message);
-    } finally {
-      setSuggestionBusy(false);
-    }
-  };
-
-  const continueSuggestion = () => {
-    if (!selectedLocation) return;
-    navigate(`/locations/suggest/${selectedLocation.id}`);
-  };
-
-  const closeSuggestion = () => {
-    setSuggestionOpen(false);
-    setSuggestionError('');
-    setSelectedLocation(null);
-    setSearchResults([]);
-  };
-
   return (
     <div className="page-shell locations-page">
       <header className="locations-heading">
@@ -111,8 +79,7 @@ export default function Locations() {
         </div>
         <button type="button" className="btn btn-primary" onClick={() => {
           if (!isAuthenticated) return navigate('/login');
-          setSuggestionOpen(true);
-          setSuggestionError('');
+          navigate('/locations/suggest');
         }}>
           <Icon name="plus" size={17} /> Đề xuất địa điểm
         </button>
@@ -214,50 +181,6 @@ export default function Locations() {
         </section>
       )}
 
-      {suggestionOpen && (
-        <Modal title="Đề xuất địa điểm công khai" onClose={closeSuggestion} wide>
-          <p className="location-modal-hint">Tìm trên OpenStreetMap rồi chọn đúng địa điểm. Admin sẽ duyệt trước khi địa điểm xuất hiện công khai.</p>
-          <form className="location-osm-search" onSubmit={searchOsm}>
-            <label htmlFor="osm-location-search">Tên địa điểm hoặc địa chỉ</label>
-            <div>
-              <input id="osm-location-search" value={suggestionQuery} onChange={(event) => setSuggestionQuery(event.target.value)} placeholder="Ví dụ: Bãi Sau, Vũng Tàu" required />
-              <button type="submit" className="btn btn-primary" disabled={suggestionBusy || !suggestionQuery.trim()}>
-                {suggestionBusy ? 'Đang tìm...' : 'Tìm trên bản đồ'}
-              </button>
-            </div>
-          </form>
-          {suggestionError && <p className="location-form-error" role="alert">{suggestionError}</p>}
-          <div className="location-osm-results">
-            {searchResults.map((result) => (
-              <button
-                type="button"
-                key={result.id || result.provider_place_id}
-                className={`location-osm-result ${selectedLocation?.id === result.id ? 'is-selected' : ''}`}
-                aria-pressed={selectedLocation?.id === result.id}
-                onClick={() => setSelectedLocation(result)}
-              >
-                <Icon name="pin" size={18} />
-                <span><strong>{result.name}</strong><small>{result.address}</small></span>
-                <small>{locationTypeLabel(result)}</small>
-              </button>
-            ))}
-          </div>
-          {selectedLocation && (
-            <div className="location-submit-preview">
-              <span className="location-status status-pending">Chờ admin duyệt</span>
-              <strong>{selectedLocation.name}</strong>
-              <p>{selectedLocation.address}</p>
-              <p className="location-private-note"><Icon name="lock" size={15} /> Hãy hoàn thiện tên, mô tả và ảnh ở bước tiếp theo. Chỉ bạn và admin xem được trước khi duyệt.</p>
-            </div>
-          )}
-          <div className="modal-actions">
-            <button type="button" className="btn btn-ghost" onClick={closeSuggestion}>Hủy</button>
-            <button type="button" className="btn btn-primary" disabled={!selectedLocation || suggestionBusy} onClick={continueSuggestion}>
-              Tiếp tục nhập thông tin
-            </button>
-          </div>
-        </Modal>
-      )}
     </div>
   );
 }

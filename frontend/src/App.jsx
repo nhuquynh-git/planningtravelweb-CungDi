@@ -77,6 +77,7 @@ function AppRoutes() {
       <Route element={<SiteLayout />}>
         <Route path="/" element={<Home />} />
         <Route path="/locations" element={<Locations />} />
+        <Route path="/locations/suggest" element={<ProtectedRoute><LocationSuggestion /></ProtectedRoute>} />
         <Route path="/locations/suggest/:locationId" element={<ProtectedRoute><LocationSuggestion /></ProtectedRoute>} />
         <Route path="/locations/:id" element={<LocationDetail />} />
         <Route path="/my-plans" element={<ProtectedRoute><MyPlans /></ProtectedRoute>} />

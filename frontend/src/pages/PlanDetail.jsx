@@ -11,6 +11,7 @@ import {
   VISIBILITY_LABELS, MEMBER_ROLE_LABELS, PLAN_TIER_LABELS, formatVnd,
 } from '../constants/labels';
 import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
+import { locationImageUrl } from './locationUtils';
 
 export default function PlanDetail() {
   const { id } = useParams();
@@ -663,21 +664,48 @@ function PlanComments({ planId, isAuthenticated, currentPath, count, onCountChan
   );
 }
 
-function LocationPicker({ route, onClose, onAdded, setError }) {
+function LocationPicker({ route, onClose, onAdded }) {
+  const [source, setSource] = useState('public');
   const [query, setQuery] = useState('');
   const [results, setResults] = useState([]);
   const [selected, setSelected] = useState(null);
-  const [form, setForm] = useState({ category: 'an_uong', estimated_cost: 0, is_anchor: false, travel_mode: 'motorbike' });
+  const [form, setForm] = useState({
+    category: 'an_uong', estimated_cost: 0, is_anchor: false, travel_mode: 'motorbike', note: '',
+  });
   const [busy, setBusy] = useState(false);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
 
-  const search = async () => {
-    try { setResults(await locationService.search(query)); }
-    catch (err) { setError(err.message); }
+  const search = async (activeSource = source) => {
+    setLoading(true);
+    setError('');
+    try {
+      if (activeSource === 'public') {
+        const data = await locationService.directory({ q: query.trim(), page: 1, per_page: 12, sort: 'rating' });
+        setResults(data.locations ?? []);
+      } else {
+        setResults(await locationService.search(query));
+      }
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setLoading(false);
+    }
   };
+
+  useEffect(() => {
+    let active = true;
+    locationService.directory({ page: 1, per_page: 12, sort: 'rating' })
+      .then((data) => { if (active) setResults(data.locations ?? []); })
+      .catch((err) => { if (active) setError(err.message); })
+      .finally(() => { if (active) setLoading(false); });
+    return () => { active = false; };
+  }, []);
 
   const add = async () => {
     if (!selected) return;
     setBusy(true);
+    setError('');
     try {
       await planService.addItem(route.id, { location_id: selected.id, ...form });
       onAdded();
@@ -685,38 +713,117 @@ function LocationPicker({ route, onClose, onAdded, setError }) {
   };
 
   return (
-    <Modal title={`Thêm địa điểm · ${route.name}`} onClose={onClose} wide>
-      <div className="picker-row">
-        <input value={query} onChange={(e) => setQuery(e.target.value)} onKeyDown={(e) => e.key === 'Enter' && search()} placeholder="Tìm địa điểm, ví dụ: Vũng Tàu" aria-label="Tìm địa điểm" />
-        <button type="button" className="btn btn-primary btn-sm" onClick={search}><Icon name="search" size={16} /> Tìm kiếm</button>
+    <Modal title="Thêm địa điểm" onClose={onClose} wide className="route-location-modal">
+      <div className="route-location-subtitle">Vào {route.name}: chọn điểm đến và thiết lập cho lịch trình.</div>
+      <div className="route-location-tabs" role="group" aria-label="Nguồn địa điểm">
+        <button type="button" aria-pressed={source === 'public'} onClick={() => {
+          setSource('public');
+          setSelected(null);
+          search('public');
+        }}>Địa điểm công khai</button>
+        <button type="button" aria-pressed={source === 'search'} onClick={() => {
+          setSource('search');
+          setSelected(null);
+          setResults([]);
+          setError('');
+        }}>Tìm địa điểm mới</button>
       </div>
-      <div className="picker-results">
-        {results.map((place) => (
-          <button key={place.id || place.provider_place_id} type="button" className={`picker-item ${selected?.id === place.id ? 'is-selected' : ''}`} onClick={() => setSelected(place)}>
-            <Icon name="pin" size={18} />
-            <span><strong>{place.name}</strong><small>{place.address}</small></span>
-          </button>
-        ))}
+      <form className="route-location-search" onSubmit={(event) => { event.preventDefault(); search(); }}>
+        <Icon name="search" size={17} aria-hidden="true" />
+        <input
+          value={query}
+          onChange={(event) => setQuery(event.target.value)}
+          placeholder={source === 'public' ? 'Tìm trong danh bạ địa điểm công khai' : 'Tìm địa điểm trên OpenStreetMap'}
+          aria-label="Tìm địa điểm"
+        />
+        <button type="submit" className="btn btn-primary btn-sm" disabled={loading}>
+          {loading ? 'Đang tìm...' : 'Tìm kiếm'}
+        </button>
+      </form>
+      {error && <div className="inline-error" role="alert">{error}</div>}
+      <div className="route-location-layout">
+        <section className="route-location-results" aria-label="Kết quả địa điểm">
+          <div className="route-location-result-heading">
+            <strong>{source === 'public' ? 'Địa điểm đã được duyệt' : 'Kết quả tìm kiếm'}</strong>
+            <span>{results.length} địa điểm</span>
+          </div>
+          {loading ? <LoadingStatus label="Đang tải địa điểm..." /> : results.length === 0 ? (
+            <EmptyState
+              title={source === 'public' ? 'Chưa có địa điểm công khai phù hợp' : 'Chưa có kết quả'}
+              message={source === 'public' ? 'Thử từ khóa khác hoặc chuyển sang tìm địa điểm mới.' : 'Nhập tên địa điểm hoặc khu vực rồi tìm kiếm.'}
+            />
+          ) : (
+            <div className="route-location-cards">
+              {results.map((place) => {
+                const photo = locationImageUrl(place.cover_photo_url);
+                return (
+                  <button
+                    key={place.id || place.provider_place_id}
+                    type="button"
+                    className={`route-location-card ${selected?.id === place.id ? 'is-selected' : ''}`}
+                    aria-pressed={selected?.id === place.id}
+                    onClick={() => setSelected(place)}
+                  >
+                    <span className="route-location-card-cover">
+                      {photo ? <img src={photo} alt="" loading="lazy" /> : <Icon name="pin" size={25} aria-hidden="true" />}
+                    </span>
+                    <span className="route-location-card-copy">
+                      <strong>{place.name}</strong>
+                      <small>{place.address || 'Chưa có địa chỉ'}</small>
+                      {place.rating_count > 0 && <small className="route-location-rating">★ {Number(place.rating_avg).toFixed(1)} · {place.rating_count} đánh giá</small>}
+                    </span>
+                    {selected?.id === place.id && <span className="route-location-selected">Đã chọn</span>}
+                  </button>
+                );
+              })}
+            </div>
+          )}
+        </section>
+        <aside className="route-location-settings" aria-label="Thiết lập địa điểm đã chọn">
+          {selected ? (
+            <>
+              <div className="route-location-selected-head">
+                <strong>Thiết lập khi thêm vào route</strong>
+                <span>{selected.name}</span>
+                <small>{selected.address || 'Chưa có địa chỉ'}</small>
+              </div>
+              <fieldset className="route-location-choice">
+                <legend>Mục trong lịch trình</legend>
+                {CATEGORIES.map((category) => (
+                  <button key={category} type="button" aria-pressed={form.category === category} className={form.category === category ? 'is-selected' : ''} onClick={() => setForm({ ...form, category })}>
+                    {CATEGORY_LABELS[category]}
+                  </button>
+                ))}
+              </fieldset>
+              <label className="field"><span>Chi phí dự tính / người (VND)</span>
+                <input type="number" min="0" value={form.estimated_cost} onChange={(event) => setForm({ ...form, estimated_cost: Number(event.target.value) })} />
+              </label>
+              <fieldset className="route-location-choice">
+                <legend>Phương tiện từ điểm mốc</legend>
+                {TRAVEL_MODES.map((mode) => (
+                  <button key={mode} type="button" aria-pressed={form.travel_mode === mode} className={form.travel_mode === mode ? 'is-selected' : ''} onClick={() => setForm({ ...form, travel_mode: mode })}>
+                    {TRAVEL_MODE_LABELS[mode]}
+                  </button>
+                ))}
+              </fieldset>
+              <label className="field"><span>Ghi chú (tùy chọn)</span>
+                <textarea rows="2" value={form.note} onChange={(event) => setForm({ ...form, note: event.target.value })} placeholder="Ví dụ: đặt bàn trước, giờ mở cửa..." />
+              </label>
+              <label className="check-line"><input type="checkbox" checked={form.is_anchor} onChange={(event) => setForm({ ...form, is_anchor: event.target.checked })} /> Đặt làm điểm mốc</label>
+              <div className="modal-actions">
+                <button type="button" className="btn btn-ghost" onClick={onClose}>Hủy</button>
+                <button type="button" className="btn btn-primary" disabled={busy} onClick={add}>{busy ? 'Đang thêm...' : 'Thêm vào route'}</button>
+              </div>
+            </>
+          ) : (
+            <div className="route-location-empty-settings">
+              <Icon name="pin" size={24} aria-hidden="true" />
+              <strong>Chọn một địa điểm</strong>
+              <span>Thông tin chi phí, danh mục và ghi chú sẽ hiện tại đây.</span>
+            </div>
+          )}
+        </aside>
       </div>
-      {selected && (
-        <div className="picker-form">
-          <strong>Thông tin thêm cho route</strong>
-          <div className="two-cols">
-            <label className="field"><span>Mục</span><select value={form.category} onChange={(e) => setForm({ ...form, category: e.target.value })}>
-              {CATEGORIES.map((c) => <option key={c} value={c}>{CATEGORY_LABELS[c]}</option>)}
-            </select></label>
-            <label className="field"><span>Phương tiện</span><select value={form.travel_mode} onChange={(e) => setForm({ ...form, travel_mode: e.target.value })}>
-              {TRAVEL_MODES.map((m) => <option key={m} value={m}>{TRAVEL_MODE_LABELS[m]}</option>)}
-            </select></label>
-          </div>
-          <label className="field"><span>Chi phí dự tính / người (VND)</span><input type="number" min="0" value={form.estimated_cost} onChange={(e) => setForm({ ...form, estimated_cost: Number(e.target.value) })} /></label>
-          <label className="check-line"><input type="checkbox" checked={form.is_anchor} onChange={(e) => setForm({ ...form, is_anchor: e.target.checked })} /> Đặt làm điểm mốc</label>
-          <div className="modal-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setSelected(null)}>Chọn địa điểm khác</button>
-            <button type="button" className="btn btn-primary" disabled={busy} onClick={add}>{busy ? 'Đang thêm...' : 'Thêm vào route'}</button>
-          </div>
-        </div>
-      )}
     </Modal>
   );
 }
