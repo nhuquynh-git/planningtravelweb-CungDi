@@ -4,6 +4,7 @@ export const VISIBILITIES = ['private', 'public'];
 export const CATEGORIES = ['di_chuyen', 'noi_o', 'an_uong', 'ca_phe', 'vui_choi', 'mua_sam'];
 export const TRAVEL_MODES = ['motorbike', 'car', 'walking'];
 export const MEMBER_ROLES = ['truong_nhom', 'thanh_vien'];
+export const PLAN_MEMBER_STATUSES = ['pending', 'active', 'left', 'removed', 'rejected', 'cancelled'];
 export const PLAN_TIERS = ['standard', 'premium'];
 export const CREDIT_PACKAGES = ['credits_1', 'credits_10', 'credits_20'];
 export const PAYMENT_METHODS = ['momo', 'bank', 'zalopay'];

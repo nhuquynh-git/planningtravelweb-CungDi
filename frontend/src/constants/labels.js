@@ -40,6 +40,15 @@ export const MEMBER_ROLE_LABELS = {
   thanh_vien: 'Thành viên',
 };
 
+export const PLAN_MEMBER_STATUS_LABELS = {
+  pending: 'Chờ duyệt',
+  active: 'Đang tham gia',
+  left: 'Đã rời plan',
+  removed: 'Đã bị xóa',
+  rejected: 'Đã từ chối',
+  cancelled: 'Đã hủy yêu cầu',
+};
+
 export const PLAN_TIER_LABELS = {
   standard: 'Standard',
   premium: 'Premium',

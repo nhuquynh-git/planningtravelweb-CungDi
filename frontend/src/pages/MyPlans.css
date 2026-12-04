@@ -31,13 +31,17 @@
 .account-card-action { display: inline-flex; min-height: 30px; align-items: center; justify-content: center; padding: 0 8px; border: 0; border-radius: 7px; background: transparent; color: var(--cd-teal); font-size: 11px; font-weight: 700; cursor: pointer; }
 .account-card-action:hover { background: #edf6f6; }
 .account-card-action:disabled { color: var(--cd-muted); cursor: wait; }
+.account-card-action-danger { color: var(--cd-danger); }
+.account-card-action-danger:hover { background: #fff1f0; }
 .account-plan-menu { position: relative; margin-left: auto; }
 .account-plan-menu summary { display: grid; width: 30px; height: 30px; place-items: center; border-radius: 7px; list-style: none; cursor: pointer; }
 .account-plan-menu summary::-webkit-details-marker { display: none; }
 .account-plan-menu summary:hover, .account-plan-menu[open] summary { background: #edf6f6; }
-.account-plan-menu > div { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; min-width: 145px; padding: 4px; border: 1px solid var(--cd-border); border-radius: 9px; background: #fff; box-shadow: var(--shadow-md); }
-.account-plan-menu button { display: flex; width: 100%; min-height: 34px; align-items: center; gap: 7px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--cd-danger); text-align: left; cursor: pointer; }
+.account-plan-menu > div { position: absolute; z-index: 5; top: calc(100% + 4px); right: 0; min-width: 175px; padding: 4px; border: 1px solid var(--cd-border); border-radius: 9px; background: #fff; box-shadow: var(--shadow-md); }
+.account-plan-menu button { display: flex; width: 100%; min-height: 34px; align-items: center; gap: 7px; padding: 0 8px; border: 0; border-radius: 6px; background: transparent; color: var(--cd-danger); font-size: 12px; font-weight: 600; text-align: left; cursor: pointer; }
 .account-plan-menu button:hover { background: #fff1f0; }
+.account-plan-menu button.account-menu-neutral { color: var(--cd-ink); }
+.account-plan-menu button.account-menu-neutral:hover { background: #edf6f6; color: var(--cd-teal-dark); }
 .create-plan-tile { display: grid; min-height: 235px; align-content: center; justify-items: center; gap: 8px; padding: 16px; border: 1px dashed #9fc5c9; border-radius: 14px; background: rgba(255,255,255,.62); color: var(--cd-teal-dark); text-align: center; transition: background 160ms ease, border-color 160ms ease; }
 .create-plan-tile:hover { border-color: var(--cd-teal); background: #f1f8f7; }
 .create-plan-tile > span { display: grid; width: 38px; height: 38px; place-items: center; border-radius: 50%; background: #dceff0; }
@@ -64,18 +68,23 @@
 .account-unavailable-card span { color: var(--cd-muted); font-size: 10px; font-weight: 700; text-transform: uppercase; }
 .account-unavailable-card h3 { overflow: hidden; margin-top: 4px; color: var(--cd-ink); font-size: 13px; text-overflow: ellipsis; white-space: nowrap; }
 .account-unavailable-card p { margin-top: 4px; color: var(--cd-muted); font-size: 11px; }
-.account-warning, .account-invite-notice { margin-top: 12px; padding: 10px; border-radius: 9px; background: #fff5dd; color: #77570b; font-size: 12px; line-height: 1.5; }
+.account-warning, .account-invite-notice { margin-top: 12px; padding: 10px 12px; border: 1px solid #f4d88c; border-radius: 9px; background: #fff5dd; color: #77570b; font-size: 12px; line-height: 1.5; }
+.account-invite-lead { margin-bottom: 14px; color: var(--cd-muted); font-size: 13px; line-height: 1.55; }
 .account-invite-form label { display: block; margin-bottom: 6px; color: var(--cd-ink); font-size: 12px; font-weight: 700; }
 .account-invite-input { display: flex; gap: 8px; }
-.account-invite-input input { min-width: 0; flex: 1; padding: 9px 11px; border: 1px solid var(--cd-border); border-radius: 9px; color: var(--cd-ink); font: inherit; text-transform: uppercase; }
-.account-invite-input input:focus-visible { border-color: var(--cd-teal); outline: 3px solid rgba(14,107,115,.16); }
-.account-invite-error { margin-top: 10px; color: var(--cd-danger); font-size: 12px; }
-.account-invite-preview { margin-top: 16px; padding: 14px; border: 1px solid var(--cd-border); border-radius: 12px; background: #f8fbfb; }
-.account-invite-preview > span { display: inline-flex; padding: 4px 8px; border-radius: 999px; background: #e8f5ed; color: #28714b; font-size: 10px; font-weight: 700; }
-.account-invite-preview h4 { margin-top: 9px; color: var(--cd-ink); font-size: 16px; }
-.account-invite-preview p { margin-top: 5px; color: var(--cd-muted); font-size: 12px; line-height: 1.5; }
-.account-invite-preview small { display: block; margin-top: 8px; color: var(--cd-muted); font-size: 11px; }
-.account-invite-preview .modal-actions { margin-top: 12px; }
+.account-invite-input input { min-width: 0; flex: 1; padding: 10px 12px; border: 1.5px solid var(--cd-teal); border-radius: 9px; color: var(--cd-ink); font: inherit; font-size: 15px; font-weight: 700; letter-spacing: .04em; text-transform: uppercase; }
+.account-invite-input input:focus-visible { border-color: var(--cd-teal-dark); outline: 3px solid rgba(14,107,115,.16); }
+.account-invite-hint { display: block; margin-top: 6px; color: var(--cd-muted); font-size: 11px; }
+.account-invite-tip { margin-top: 12px; padding: 10px 12px; border-radius: 9px; background: #f2f7f8; color: var(--cd-muted); font-size: 12px; line-height: 1.45; }
+.account-invite-error { margin-top: 10px; color: var(--cd-danger); font-size: 12px; font-weight: 600; }
+.account-invite-preview { margin-top: 16px; }
+.account-invite-preview-meta { display: flex; align-items: center; justify-content: space-between; gap: 8px; margin-bottom: 10px; }
+.account-invite-preview-meta small { color: var(--cd-muted); font-size: 12px; }
+.account-invite-preview-meta strong { color: var(--cd-ink); }
+.account-invite-preview-card .plan-card.is-preview { border: 1px solid var(--cd-border); border-radius: 14px; box-shadow: var(--shadow-sm); cursor: default; }
+.account-invite-preview-card .plan-card.is-preview:hover { transform: none; box-shadow: var(--shadow-sm); }
+.account-invite-preview-card .plan-card-cover { min-height: 130px; }
+.account-invite-preview .modal-actions { margin-top: 14px; }
 
 @media (max-width: 900px) {
   .account-plan-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }

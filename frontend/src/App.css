@@ -257,6 +257,8 @@ input[type="file"]::file-selector-button { border: 1px solid var(--cd-border); b
 .plan-quick-actions .is-approve { color: var(--cd-teal); }
 .plan-quick-actions .is-reject { color: var(--cd-danger); }
 .plan-quick-empty { margin: 0; padding: 8px 0; color: var(--cd-muted); font-size: 11px; }
+.badge-warning { background: #fff5dd; color: #85610d; }
+.plan-cost-warning { margin-top: 12px; padding: 10px 12px; border: 1px solid #f4d88c; border-radius: 9px; background: #fff5dd; color: #77570b; font-size: 12px; line-height: 1.5; }
 .plan-description { max-width: 760px; margin-top: 8px; color: var(--cd-muted); font-size: 14px; line-height: 1.65; }
 .plan-owner { display: flex; align-items: center; flex-wrap: wrap; gap: 9px; margin-top: 16px; color: var(--cd-muted); font-size: 12px; }
 .plan-owner > img, .plan-owner-fallback { width: 32px; height: 32px; flex: 0 0 32px; object-fit: cover; border-radius: 50%; }

@@ -30,6 +30,7 @@ export default function PlanDetail() {
   const [editingPlan, setEditingPlan] = useState(false);
   const [deleting, setDeleting] = useState(null);
   const [upgrading, setUpgrading] = useState(false);
+  const [confirmLeave, setConfirmLeave] = useState(false);
   const [drag, setDrag] = useState(null);
   const [budgetTab, setBudgetTab] = useState('estimated');
 
@@ -135,6 +136,16 @@ export default function PlanDetail() {
     }
   };
   const startUpgrade = () => { setUpgrading(true); setError(''); };
+  const leaveThisPlan = async () => {
+    setBusyAction('leave-plan');
+    try {
+      await planService.leave(id);
+      navigate('/my-plans');
+    } catch (err) {
+      setError(err.message);
+      setBusyAction('');
+    }
+  };
   const updateCommentCount = (delta) => setPlan((current) => ({
     ...current,
     interactions: { ...current.interactions, comments: Math.max(0, current.interactions.comments + delta) },
@@ -258,6 +269,13 @@ export default function PlanDetail() {
                 Chuyển {plan.visibility === 'public' ? 'riêng tư' : 'công khai'}
               </button>
               <button type="button" className="btn btn-sm btn-danger-ghost" onClick={() => setDeleting({ type: 'plan' })}><Icon name="trash" size={16} /> Xóa</button>
+            </div>
+          )}
+          {!plan.can_edit && plan.my_membership?.status === 'active' && (
+            <div className="detail-actions plan-owner-actions">
+              <button type="button" className="btn btn-sm btn-danger-ghost" onClick={() => setConfirmLeave(true)}>
+                <Icon name="logout" size={16} /> Rời plan
+              </button>
             </div>
           )}
         </div>
@@ -491,6 +509,27 @@ export default function PlanDetail() {
             <button type="button" className="btn btn-ghost" onClick={() => setUpgrading(false)}>Hủy</button>
             <button type="button" className="btn plan-upgrade-confirm" disabled={busyAction === 'upgrade' || credits === 0} onClick={upgradePlan}>
               {busyAction === 'upgrade' ? 'Đang nâng cấp...' : 'Nâng cấp'}
+            </button>
+          </div>
+        </Modal>
+      )}
+      {confirmLeave && (
+        <Modal title="Rời plan" onClose={() => setConfirmLeave(false)}>
+          <p>Bạn sẽ không còn xem được nội dung riêng tư của plan <strong>{plan.title}</strong> sau khi rời.</p>
+          {plan.my_membership?.has_unsettled_costs && (
+            <p className="plan-cost-warning">
+              Plan Premium còn khoản chi phí chưa tất toán. Dữ liệu chi phí sẽ được giữ lại để đối chiếu.
+            </p>
+          )}
+          <div className="modal-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setConfirmLeave(false)}>Ở lại</button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={busyAction === 'leave-plan'}
+              onClick={leaveThisPlan}
+            >
+              {busyAction === 'leave-plan' ? 'Đang rời...' : 'Rời plan'}
             </button>
           </div>
         </Modal>
@@ -972,6 +1011,7 @@ function PlanQuickPanels({ plan, onReload, setError }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(false);
   const [busy, setBusy] = useState('');
+  const [memberToRemove, setMemberToRemove] = useState(null);
 
   const loadMembers = useCallback(async () => {
     setLoading(true);
@@ -1047,7 +1087,12 @@ function PlanQuickPanels({ plan, onReload, setError }) {
                         <span className="plan-quick-avatar" aria-hidden="true">{member.name.slice(0, 1).toUpperCase()}</span>
                         <span className="plan-quick-row-name">
                           <strong>{member.name}</strong>
-                          <small>{MEMBER_ROLE_LABELS[member.role] || member.role}</small>
+                          <small>
+                            {MEMBER_ROLE_LABELS[member.role] || member.role}
+                            {plan.plan_tier === 'premium' && member.has_unsettled_costs && (
+                              <> · <span className="badge badge-warning">Chưa tất toán</span></>
+                            )}
+                          </small>
                         </span>
                         {member.role !== 'truong_nhom' && (
                           <span className="plan-quick-actions">
@@ -1055,11 +1100,7 @@ function PlanQuickPanels({ plan, onReload, setError }) {
                               type="button"
                               className="is-reject"
                               disabled={busy === `remove-${member.id}`}
-                              onClick={() => {
-                                if (window.confirm(`Xóa ${member.name} khỏi plan?`)) {
-                                  act(`remove-${member.id}`, () => planService.removeMember(plan.id, member.id));
-                                }
-                              }}
+                              onClick={() => setMemberToRemove(member)}
                             >
                               Xóa
                             </button>
@@ -1107,6 +1148,30 @@ function PlanQuickPanels({ plan, onReload, setError }) {
                 )
           )}
         </div>
+      )}
+      {memberToRemove && (
+        <Modal title="Xóa thành viên" onClose={() => setMemberToRemove(null)}>
+          <p>Bạn có chắc muốn xóa <strong>{memberToRemove.name}</strong> khỏi plan <strong>{plan.title}</strong>?</p>
+          {memberToRemove.has_unsettled_costs && (
+            <p className="plan-cost-warning">
+              Thành viên này còn khoản chi phí Premium chưa tất toán. Lịch sử chi phí sẽ được giữ lại để đối chiếu.
+            </p>
+          )}
+          <div className="modal-actions">
+            <button type="button" className="btn btn-ghost" onClick={() => setMemberToRemove(null)}>Hủy</button>
+            <button
+              type="button"
+              className="btn btn-danger"
+              disabled={busy === `remove-${memberToRemove.id}`}
+              onClick={async () => {
+                await act(`remove-${memberToRemove.id}`, () => planService.removeMember(plan.id, memberToRemove.id));
+                setMemberToRemove(null);
+              }}
+            >
+              {busy === `remove-${memberToRemove.id}` ? 'Đang xóa...' : 'Xóa thành viên'}
+            </button>
+          </div>
+        </Modal>
       )}
     </div>
   );
