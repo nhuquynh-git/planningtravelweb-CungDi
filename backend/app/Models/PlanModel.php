@@ -19,7 +19,7 @@ class PlanModel extends Model
         'destination_source_kind', 'destination_source_key', 'destination_source_reference',
         'destination_name', 'destination', 'description',
         'plan_tier', 'type', 'plan_photo_url', 'status', 'visibility',
-        'estimated_total_cost', 'actual_total_cost', 'start_date', 'end_date',
+        'estimated_total_cost', 'actual_total_cost', 'start_date', 'end_date', 'duration_days',
         'upgraded_at', 'copied_from_plan_id', 'credit_refunded_at',
         'ai_messages_used', 'is_official',
     ];

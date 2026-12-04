@@ -40,7 +40,9 @@ class PlanService
 
         $start = $data['start_date'] ?? null;
         $end   = $data['end_date'] ?? null;
-        $days  = $this->dayCount($start, $end);
+        // Số ngày: ưu tiên suy ra từ khoảng ngày; chỉ nhận tay khi thiếu ngày.
+        $duration = $this->computedDayCount($start, $end) ?? $this->normalizeDurationDays($data['duration_days'] ?? null);
+        $days  = $duration ?? 1;
 
         $this->db->transStart();
         try {
@@ -61,6 +63,7 @@ class PlanService
                 'estimated_total_cost'   => 0,
                 'start_date'             => $start,
                 'end_date'               => $end,
+                'duration_days'          => $duration,
                 'created_at'             => date('Y-m-d H:i:s'),
             ], true);
 
@@ -410,6 +413,99 @@ class PlanService
         }
         if ($this->db->affectedRows() !== 1) {
             throw new \RuntimeException('Yêu cầu tham gia không còn ở trạng thái chờ', 409);
+        }
+    }
+
+    /**
+     * Danh sách thành viên đang hoạt động và yêu cầu chờ duyệt (chỉ TN thấy danh sách chờ).
+     *
+     * @return array{members:list<array<string,mixed>>,pending:list<array<string,mixed>>}
+     */
+    public function members(int $planId, ?int $userId): array
+    {
+        $plan = $this->detail($planId, $userId);
+        $isOwner = $userId !== null
+            && (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0) === $userId;
+
+        $rows = $this->db->table('plan_members pm')
+            ->select('pm.id, pm.user_id, pm.role, pm.status, pm.joined_at, u.name, u.username, u.avatar_url')
+            ->join('users u', 'u.id = pm.user_id')
+            ->where('pm.plan_id', $planId)->where('pm.status', 'active')
+            ->orderBy('pm.joined_at', 'asc')->orderBy('pm.id', 'asc')
+            ->get()->getResultArray();
+
+        $members = array_map(fn (array $row): array => [
+            'id'         => (int) $row['id'],
+            'user_id'    => (int) $row['user_id'],
+            'name'       => trim((string) ($row['name'] ?? '')) ?: $row['username'],
+            'username'   => $row['username'],
+            'avatar_url' => $row['avatar_url'],
+            'role'       => $row['role'],
+            'joined_at'  => $row['joined_at'],
+        ], $rows);
+        // Trưởng nhóm luôn đứng đầu danh sách.
+        usort($members, static fn (array $a, array $b): int => ($b['role'] === 'truong_nhom') <=> ($a['role'] === 'truong_nhom'));
+
+        $pending = [];
+        if ($isOwner) {
+            $pendingRows = $this->db->table('plan_members pm')
+                ->select('pm.id, pm.user_id, pm.requested_at, u.name, u.username, u.avatar_url')
+                ->join('users u', 'u.id = pm.user_id')
+                ->where('pm.plan_id', $planId)->where('pm.status', 'pending')
+                ->orderBy('pm.requested_at', 'asc')->orderBy('pm.id', 'asc')
+                ->get()->getResultArray();
+            $pending = array_map(static fn (array $row): array => [
+                'id'           => (int) $row['id'],
+                'user_id'      => (int) $row['user_id'],
+                'name'         => trim((string) ($row['name'] ?? '')) ?: $row['username'],
+                'username'     => $row['username'],
+                'avatar_url'   => $row['avatar_url'],
+                'requested_at' => $row['requested_at'],
+            ], $pendingRows);
+        }
+
+        return ['members' => $members, 'pending' => $pending];
+    }
+
+    /** TN xóa một thành viên khỏi plan (không xóa được trưởng nhóm). */
+    public function removeMember(int $planId, int $memberId, int $ownerId): void
+    {
+        $this->assertOwner($planId, $ownerId);
+
+        $this->db->transBegin();
+        try {
+            $member = $this->db->query(
+                'SELECT id, user_id, role FROM plan_members WHERE id = ? AND plan_id = ? AND status = ? FOR UPDATE',
+                [$memberId, $planId, 'active']
+            )->getRowArray();
+            if ($member === null) {
+                throw new \RuntimeException('Không tìm thấy thành viên đang hoạt động', 404);
+            }
+            if (($member['role'] ?? '') === 'truong_nhom') {
+                throw new \RuntimeException('Không thể xóa trưởng nhóm', 403);
+            }
+
+            $hasHistory = $this->db->table('expense_shares')
+                ->where('plan_member_id', $member['id'])
+                ->whereIn('status', ['paid', 'covers_other', 'covered', 'advanced', 'short', 'partial', 'pays_for_all'])
+                ->countAllResults() > 0;
+            if (! $hasHistory) {
+                $this->db->table('expense_shares')->where('plan_member_id', $member['id'])->delete();
+            }
+            $this->db->table('plan_members')->where('id', $member['id'])->where('status', 'active')->update([
+                'status'  => 'removed',
+                'left_at' => date('Y-m-d H:i:s'),
+            ]);
+            if ($this->db->affectedRows() !== 1) {
+                throw new \RuntimeException('Không thể xóa thành viên', 500);
+            }
+            $this->db->transComplete();
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể xóa thành viên', 500);
+            }
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
         }
     }
 
@@ -988,7 +1084,7 @@ class PlanService
         $this->assertOwner($planId, $userId);
         $allowed = [
             'title', 'destination_name', 'destination', 'description', 'type',
-            'plan_photo_url', 'visibility', 'start_date', 'end_date',
+            'plan_photo_url', 'visibility', 'start_date', 'end_date', 'duration_days',
         ];
         $patch = [];
         foreach ($allowed as $field) {
@@ -999,11 +1095,27 @@ class PlanService
         if ($patch === []) {
             return $this->detail($planId, $userId);
         }
+        // Chuẩn hóa/validate số ngày nhập tay TRƯỚC khi ghi để không lưu giá trị sai.
+        if (array_key_exists('duration_days', $patch)) {
+            $patch['duration_days'] = $this->normalizeDurationDays($patch['duration_days']);
+        }
         $this->db->table('plans')->where('id', $planId)->update($patch);
 
-        // Ngày mới dài hơn thì thêm route; ngắn hơn KHÔNG xóa route (tránh mất địa điểm).
+        // Số ngày: có đủ ngày bắt đầu + kết thúc thì luôn suy ra từ khoảng ngày,
+        // ngược lại giữ giá trị nhập tay (hoặc null = chưa xác định).
         $plan = $this->plans->find($planId);
-        $wanted = $this->dayCount($plan['start_date'] ?? null, $plan['end_date'] ?? null);
+        $computed = $this->computedDayCount($plan['start_date'] ?? null, $plan['end_date'] ?? null);
+        $manual = array_key_exists('duration_days', $patch)
+            ? $patch['duration_days']
+            : $this->normalizeDurationDays($plan['duration_days'] ?? null);
+        $duration = $computed ?? $manual;
+        if ((int) ($plan['duration_days'] ?? 0) !== (int) ($duration ?? 0)) {
+            $this->db->table('plans')->where('id', $planId)->update(['duration_days' => $duration]);
+            $plan['duration_days'] = $duration;
+        }
+
+        // Ngày mới dài hơn thì thêm route; ngắn hơn KHÔNG xóa route (tránh mất địa điểm).
+        $wanted = $duration ?? 1;
         $current = (int) $this->db->table('routes')->selectMax('day_number')->where('plan_id', $planId)->get()->getRow()->day_number;
         for ($day = $current + 1; $day <= $wanted; $day++) {
             $this->routes->insert([
@@ -1247,18 +1359,40 @@ class PlanService
 
     // ---------------------------------------------------------------- helpers
 
-    private function dayCount(?string $start, ?string $end): int
+    /** Số ngày suy ra từ khoảng ngày; null khi thiếu ngày hoặc ngày không hợp lệ. */
+    private function computedDayCount(?string $start, ?string $end): ?int
     {
-        if ($start === null || $end === null) {
-            return 1;
+        if ($start === null || $start === '' || $end === null || $end === '') {
+            return null;
         }
         $from = strtotime($start);
         $to   = strtotime($end);
-        if ($from === false || $to === false || $to < $from) {
+        if ($from === false || $to === false) {
+            return null;
+        }
+        if ($to < $from) {
             throw new \RuntimeException('Khoảng ngày không hợp lệ', 422);
         }
 
         return min(30, (int) round(($to - $from) / 86400) + 1);
+    }
+
+    /** Số ngày nhập tay (chỉ dùng khi chưa có đủ ngày bắt đầu/kết thúc). */
+    private function normalizeDurationDays(mixed $value): ?int
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        $raw = trim((string) $value);
+        if (! ctype_digit($raw)) {
+            throw new \RuntimeException('Số ngày phải là số nguyên dương', 422);
+        }
+        $days = (int) $raw;
+        if ($days < 1 || $days > 30) {
+            throw new \RuntimeException('Số ngày phải từ 1 đến 30', 422);
+        }
+
+        return $days;
     }
 
     private function generateInviteCode(): string

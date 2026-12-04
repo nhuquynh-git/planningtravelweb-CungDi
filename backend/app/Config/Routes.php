@@ -86,6 +86,8 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->delete('plans/(:num)/membership', 'Api\Plan::leave/$1');
         $routes->post('plans/(:num)/members/(:num)/approve', 'Api\Plan::approveMember/$1/$2');
         $routes->post('plans/(:num)/members/(:num)/reject', 'Api\Plan::rejectMember/$1/$2');
+        $routes->get('plans/(:num)/members', 'Api\Plan::members/$1');
+        $routes->delete('plans/(:num)/members/(:num)', 'Api\Plan::removeMember/$1/$2');
         $routes->post('plans/(:num)/likes', 'Api\Plan::like/$1');
         $routes->delete('plans/(:num)/likes', 'Api\Plan::unlike/$1');
         $routes->post('plans/(:num)/saves', 'Api\Plan::save/$1');
