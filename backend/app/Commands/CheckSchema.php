@@ -197,7 +197,7 @@ class CheckSchema extends BaseCommand
             'reports.status'              => ['pending','resolved','dismissed'],
             'affiliate_links.link_type'   => ['hotel','ticket','transport','product'],
             'mini_game_tags.tag_type'     => ['equipment','setting'],
-            'notifications.type'          => ['plan_like','plan_comment','comment_reply','join_request','join_accepted','join_rejected','member_removed','member_left','cost_updated','saved_plan_unavailable','plan_upgraded','plan_deleted','credit_refunded','plan_updated'],
+            'notifications.type'          => ['plan_like','plan_comment','comment_reply','join_request','join_accepted','join_rejected','member_removed','member_left','cost_updated','saved_plan_unavailable','plan_upgraded','plan_deleted','credit_refunded','plan_updated','plan_hidden','credit_purchased'],
             'ai_conversations.kind'       => ['draft_plan','plan_assistant'],
             'ai_messages.role'            => ['user','assistant','tool'],
             'ai_messages.status'          => ['ok','error','blocked'],

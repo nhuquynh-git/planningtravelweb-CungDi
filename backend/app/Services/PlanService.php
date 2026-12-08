@@ -154,7 +154,7 @@ class PlanService
             }
 
             $this->createBlankExpenseShares($planId, $now);
-            $this->notifyPlanUpgraded($planId, $userId, (string) ($locked['title'] ?? ''), $now);
+            (new NotificationService())->notifyPlanUpgraded($planId, $userId, (string) ($locked['title'] ?? ''));
 
             $this->db->transCommit();
         } catch (\Throwable $e) {
@@ -163,6 +163,79 @@ class PlanService
         }
 
         return ['plan' => $this->detail($planId, $userId), 'balance' => $balance];
+    }
+
+    /**
+     * Admin ẩn plan vi phạm (SPEC §6, §7.3).
+     * Premium được hoàn 1 lượt nếu chưa từng hoàn (`credit_refunded_at IS NULL`).
+     *
+     * @return array{status:string,refunded:bool}
+     */
+    public function adminHide(int $planId, int $adminId, string $reason = ''): array
+    {
+        $now = date('Y-m-d H:i:s');
+        $this->db->transBegin();
+        try {
+            $plan = $this->db->query(
+                'SELECT id, owner_user_id, owner_id, title, plan_tier, status, credit_refunded_at
+                 FROM plans WHERE id = ? FOR UPDATE',
+                [$planId]
+            )->getRowArray();
+            if ($plan === null || ($plan['status'] ?? '') === 'deleted') {
+                throw new \RuntimeException('Không tìm thấy plan', 404);
+            }
+            if (($plan['status'] ?? '') === 'hidden_by_admin') {
+                throw new \RuntimeException('Plan đã bị ẩn trước đó', 409);
+            }
+
+            $ownerId = (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0);
+            $title = (string) ($plan['title'] ?? '');
+            $this->db->table('plans')->where('id', $planId)->update([
+                'status'     => 'hidden_by_admin',
+                'updated_at' => $now,
+            ]);
+
+            $refunded = false;
+            if (($plan['plan_tier'] ?? 'standard') === 'premium' && $plan['credit_refunded_at'] === null) {
+                $this->db->query(
+                    'UPDATE plans SET credit_refunded_at = ? WHERE id = ? AND credit_refunded_at IS NULL',
+                    [$now, $planId]
+                );
+                if ($this->db->affectedRows() === 1) {
+                    (new CreditService())->refundForHiddenPlan($ownerId, $planId);
+                    $refunded = true;
+                }
+            }
+
+            $notifications = new NotificationService();
+            $notifications->notifyPlanHidden($planId, $ownerId, $title, $refunded, $reason);
+            $notifications->notifySavedPlanUnavailable($planId, $title);
+
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+
+        return ['status' => 'hidden_by_admin', 'refunded' => $refunded];
+    }
+
+    /** Admin khôi phục plan đang bị ẩn. Không hoàn thêm lượt. */
+    public function adminRestore(int $planId): array
+    {
+        $plan = $this->plans->find($planId);
+        if ($plan === null || ($plan['status'] ?? '') === 'deleted') {
+            throw new \RuntimeException('Không tìm thấy plan', 404);
+        }
+        if (($plan['status'] ?? '') !== 'hidden_by_admin') {
+            throw new \RuntimeException('Plan không ở trạng thái bị ẩn', 409);
+        }
+        $this->db->table('plans')->where('id', $planId)->update([
+            'status'     => 'active',
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        return ['status' => 'active'];
     }
 
     /** Tạo ô chi phí trống cho mọi thành viên active × mọi địa điểm của plan. */
@@ -201,29 +274,6 @@ class PlanService
                     throw new \RuntimeException('Không thể tạo ô chi phí cho plan Premium', 500);
                 }
             }
-        }
-    }
-
-    /** Gửi thông báo plan_upgraded cho thành viên active (trừ trưởng nhóm). */
-    private function notifyPlanUpgraded(int $planId, int $ownerId, string $title, string $now): void
-    {
-        $members = $this->db->table('plan_members')->select('user_id')
-            ->where('plan_id', $planId)->where('status', 'active')
-            ->where('user_id !=', $ownerId)->get()->getResultArray();
-
-        foreach ($members as $member) {
-            $this->db->table('notifications')->insert([
-                'recipient_id' => (int) $member['user_id'],
-                'actor_id'     => $ownerId,
-                'type'         => 'plan_upgraded',
-                'plan_id'      => $planId,
-                'data'         => json_encode(['plan_title' => $title], JSON_UNESCAPED_UNICODE),
-                'group_key'    => 'plan_upgraded:' . $planId . ':' . $member['user_id'],
-                'count'        => 1,
-                'is_read'      => 0,
-                'created_at'   => $now,
-                'updated_at'   => $now,
-            ]);
         }
     }
 
@@ -359,6 +409,8 @@ class PlanService
                 'SELECT id, status FROM plan_members WHERE plan_id = ? AND user_id = ? FOR UPDATE',
                 [$planId, $userId]
             )->getRowArray();
+            $memberId = $member !== null ? (int) $member['id'] : 0;
+            $shouldNotify = false;
             if (($member['status'] ?? null) === 'active') {
                 $result = ['plan_id' => $planId, 'status' => 'active'];
             } elseif (($member['status'] ?? null) === 'pending') {
@@ -379,6 +431,7 @@ class PlanService
                     if (! $inserted) {
                         throw new \RuntimeException('Không thể gửi yêu cầu tham gia', 500);
                     }
+                    $memberId = (int) $this->db->insertID();
                 } else {
                     $updated = $this->db->table('plan_members')->where('id', $member['id'])->update([
                         'role' => 'thanh_vien',
@@ -391,12 +444,19 @@ class PlanService
                         throw new \RuntimeException('Không thể gửi lại yêu cầu tham gia', 500);
                     }
                 }
+                $shouldNotify = $memberId > 0;
                 $result = ['plan_id' => $planId, 'status' => 'pending'];
             }
 
             $this->db->transComplete();
             if ($this->db->transStatus() === false) {
                 throw new \RuntimeException('Không thể gửi yêu cầu tham gia', 500);
+            }
+
+            if ($shouldNotify) {
+                (new NotificationService())->notifyJoinRequest(
+                    $planId, $ownerId, $userId, (string) ($plan['title'] ?? ''), $memberId
+                );
             }
 
             return $result;
@@ -443,6 +503,7 @@ class PlanService
                 ->where('plan_member_id', $member['id'])
                 ->whereIn('status', ['paid', 'covers_other', 'covered', 'advanced', 'short', 'partial', 'pays_for_all'])
                 ->countAllResults() > 0;
+            $outstanding = (new NotificationService())->outstandingForMember((int) $member['id']);
             if (! $hasHistory) {
                 $this->db->table('expense_shares')->where('plan_member_id', $member['id'])->delete();
             }
@@ -458,6 +519,17 @@ class PlanService
             if ($this->db->transStatus() === false) {
                 throw new \RuntimeException('Không thể rời plan', 500);
             }
+
+            $ownerId = (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0);
+            $tier = (string) ($plan['plan_tier'] ?? 'standard');
+            (new NotificationService())->notifyMemberLeft(
+                $planId,
+                $ownerId,
+                $userId,
+                (string) ($plan['title'] ?? ''),
+                $tier,
+                $tier === 'premium' ? $outstanding : 0
+            );
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -523,6 +595,10 @@ class PlanService
             if ($this->db->transStatus() === false) {
                 throw new \RuntimeException('Không thể duyệt yêu cầu tham gia', 500);
             }
+
+            (new NotificationService())->notifyJoinAccepted(
+                $planId, (int) $member['user_id'], $ownerId, (string) ($plan['title'] ?? '')
+            );
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -532,6 +608,12 @@ class PlanService
     public function rejectMemberRequest(int $planId, int $memberId, int $ownerId): void
     {
         $this->assertOwner($planId, $ownerId);
+        $member = $this->db->table('plan_members')->select('user_id')
+            ->where('id', $memberId)->where('plan_id', $planId)->where('status', 'pending')
+            ->get()->getRowArray();
+        if ($member === null) {
+            throw new \RuntimeException('Yêu cầu tham gia không còn ở trạng thái chờ', 409);
+        }
         $updated = $this->db->table('plan_members')->where('id', $memberId)
             ->where('plan_id', $planId)->where('status', 'pending')->update([
             'status' => 'rejected',
@@ -543,6 +625,11 @@ class PlanService
         if ($this->db->affectedRows() !== 1) {
             throw new \RuntimeException('Yêu cầu tham gia không còn ở trạng thái chờ', 409);
         }
+
+        $plan = $this->plans->find($planId);
+        (new NotificationService())->notifyJoinRejected(
+            $planId, (int) $member['user_id'], $ownerId, (string) ($plan['title'] ?? '')
+        );
     }
 
     /**
@@ -632,6 +719,11 @@ class PlanService
             if ($this->db->transStatus() === false) {
                 throw new \RuntimeException('Không thể xóa thành viên', 500);
             }
+
+            $plan = $this->plans->find($planId);
+            (new NotificationService())->notifyMemberRemoved(
+                $planId, (int) $member['user_id'], $ownerId, (string) ($plan['title'] ?? '')
+            );
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -916,6 +1008,10 @@ class PlanService
         if ($enabled) {
             $this->detail($planId, $userId);
             $this->assertPublicPlan($planId);
+            $planRow = $kind === 'like'
+                ? $this->db->table('plans')->select('owner_user_id, owner_id, title')
+                    ->where('id', $planId)->get()->getRowArray()
+                : null;
             $inserted = $this->db->query(
                 'INSERT INTO ' . $table . ' (user_id, plan_id, created_at) VALUES (?, ?, ?) '
                 . 'ON DUPLICATE KEY UPDATE plan_id = VALUES(plan_id)',
@@ -923,6 +1019,12 @@ class PlanService
             );
             if ($inserted === false) {
                 throw new \RuntimeException('Không thể cập nhật tương tác plan', 500);
+            }
+            if ($kind === 'like' && $planRow !== null && $this->db->affectedRows() === 1) {
+                $ownerId = (int) ($planRow['owner_user_id'] ?? $planRow['owner_id'] ?? 0);
+                (new NotificationService())->notifyPlanLiked(
+                    $planId, $ownerId, $userId, (string) ($planRow['title'] ?? '')
+                );
             }
         } else {
             if ($kind !== 'save') {
@@ -1137,12 +1239,13 @@ class PlanService
     /** @return array<string,mixed> */
     public function createComment(int $planId, int $userId, string $content, ?int $parentId = null): array
     {
-        $this->detail($planId, $userId);
+        $plan = $this->detail($planId, $userId);
         $this->assertPublicPlan($planId);
         $content = trim($content);
         if ($content === '' || mb_strlen($content) > 2000) {
             throw new \RuntimeException('Bình luận phải có từ 1 đến 2.000 ký tự', 422);
         }
+        $parentUserId = null;
         if ($parentId !== null) {
             $parent = $this->db->table('plan_comments')->where('id', $parentId)
                 ->where('plan_id', $planId)->where('parent_comment_id', null)
@@ -1150,6 +1253,7 @@ class PlanService
             if ($parent === null) {
                 throw new \RuntimeException('Không tìm thấy bình luận cần trả lời', 404);
             }
+            $parentUserId = (int) $parent['user_id'];
         }
 
         $now = date('Y-m-d H:i:s');
@@ -1165,8 +1269,23 @@ class PlanService
         if (! $inserted) {
             throw new \RuntimeException('Không thể gửi bình luận', 500);
         }
+        $commentId = (int) $this->db->insertID();
 
-        return ['id' => (int) $this->db->insertID()];
+        $ownerId = (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0);
+        $planTitle = (string) ($plan['title'] ?? '');
+        $notifications = new NotificationService();
+        if ($ownerId !== $userId) {
+            $notifications->notifyPlanComment(
+                $planId, $ownerId, $userId, $planTitle, $commentId, $content
+            );
+        }
+        if ($parentUserId !== null && $parentUserId !== $userId && $parentUserId !== $ownerId) {
+            $notifications->notifyCommentReply(
+                $planId, $parentUserId, $userId, $planTitle, $commentId, $content
+            );
+        }
+
+        return ['id' => $commentId];
     }
 
     public function deleteComment(int $commentId, int $userId): void
@@ -1223,6 +1342,8 @@ class PlanService
     public function update(int $planId, int $userId, array $data): array
     {
         $this->assertOwner($planId, $userId);
+        $previousPlan = $this->plans->find($planId);
+        $previousVisibility = (string) ($previousPlan['visibility'] ?? 'private');
         $allowed = [
             'title', 'destination_name', 'destination', 'description', 'type',
             'plan_photo_url', 'visibility', 'start_date', 'end_date', 'duration_days',
@@ -1241,6 +1362,13 @@ class PlanService
             $patch['duration_days'] = $this->normalizeDurationDays($patch['duration_days']);
         }
         $this->db->table('plans')->where('id', $planId)->update($patch);
+
+        $plan = $this->plans->find($planId);
+        if (array_key_exists('visibility', $patch)
+            && $patch['visibility'] === 'private'
+            && $previousVisibility === 'public') {
+            (new NotificationService())->notifySavedPlanUnavailable($planId, (string) ($plan['title'] ?? ''));
+        }
 
         // Số ngày: có đủ ngày bắt đầu + kết thúc thì luôn suy ra từ khoảng ngày,
         // ngược lại giữ giá trị nhập tay (hoặc null = chưa xác định).
@@ -1286,7 +1414,19 @@ class PlanService
     public function softDelete(int $planId, int $userId): void
     {
         $this->assertOwner($planId, $userId);
-        $this->db->table('plans')->where('id', $planId)->update(['status' => 'deleted']);
+        $plan = $this->plans->find($planId);
+        if ($plan === null || ($plan['status'] ?? '') === 'deleted') {
+            throw new \RuntimeException('Không tìm thấy plan', 404);
+        }
+        $this->db->table('plans')->where('id', $planId)->update([
+            'status' => 'deleted',
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $title = (string) ($plan['title'] ?? '');
+        $notifications = new NotificationService();
+        $notifications->notifyPlanDeleted($planId, $userId, $title);
+        $notifications->notifySavedPlanUnavailable($planId, $title);
     }
 
     /** @return array<string,mixed> */
@@ -1296,7 +1436,14 @@ class PlanService
         if (! in_array($visibility, ['private', 'public'], true)) {
             throw new \RuntimeException('Chế độ hiển thị không hợp lệ', 422);
         }
-        $this->db->table('plans')->where('id', $planId)->update(['visibility' => $visibility]);
+        $plan = $this->plans->find($planId);
+        $this->db->table('plans')->where('id', $planId)->update([
+            'visibility' => $visibility,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        if ($visibility === 'private' && ($plan['visibility'] ?? '') === 'public') {
+            (new NotificationService())->notifySavedPlanUnavailable($planId, (string) ($plan['title'] ?? ''));
+        }
 
         return $this->detail($planId, $userId);
     }
@@ -1392,6 +1539,17 @@ class PlanService
             'created_at'     => date('Y-m-d H:i:s'),
         ], true);
 
+        if (array_key_exists('actual_cost', $data) && $data['actual_cost'] !== null) {
+            $plan = $this->db->table('plans')
+                ->select('id, owner_user_id, owner_id, title, plan_tier')
+                ->where('id', $route['plan_id'])->get()->getRowArray();
+            if ($plan !== null && ($plan['plan_tier'] ?? 'standard') === 'premium') {
+                (new NotificationService())->notifyCostUpdated(
+                    (int) $route['plan_id'], $userId, (string) ($plan['title'] ?? '')
+                );
+            }
+        }
+
         return $this->items->find($id) ?? [];
     }
 
@@ -1419,6 +1577,17 @@ class PlanService
         }
         if ($patch !== []) {
             $this->db->table('location_items')->where('id', $itemId)->update($patch);
+        }
+
+        if (array_key_exists('actual_cost', $data)
+            && (string) ($item['actual_cost'] ?? '') !== (string) ($data['actual_cost'] ?? '')) {
+            $planId = (int) $route['plan_id'];
+            $plan = $this->db->table('plans')
+                ->select('id, owner_user_id, owner_id, title, plan_tier')
+                ->where('id', $planId)->get()->getRowArray();
+            if ($plan !== null && ($plan['plan_tier'] ?? 'standard') === 'premium') {
+                (new NotificationService())->notifyCostUpdated($planId, $userId, (string) ($plan['title'] ?? ''));
+            }
         }
 
         return $this->items->find($itemId) ?? [];

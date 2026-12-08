@@ -8,3 +8,13 @@ export const PLAN_MEMBER_STATUSES = ['pending', 'active', 'left', 'removed', 're
 export const PLAN_TIERS = ['standard', 'premium'];
 export const CREDIT_PACKAGES = ['credits_1', 'credits_10', 'credits_20'];
 export const PAYMENT_METHODS = ['momo', 'bank', 'zalopay'];
+
+// Thông báo: enum loại/nhóm/hành động theo backend NotificationService.
+export const NOTIFICATION_CATEGORIES = ['interaction', 'member', 'cost', 'system'];
+export const NOTIFICATION_TYPES = [
+  'plan_like', 'plan_comment', 'comment_reply', 'join_request', 'join_accepted',
+  'join_rejected', 'member_removed', 'member_left', 'cost_updated',
+  'saved_plan_unavailable', 'plan_upgraded', 'plan_deleted', 'credit_refunded',
+  'plan_updated', 'plan_hidden', 'credit_purchased',
+];
+export const NOTIFICATION_ACTIONS = ['join_request', 'open_plan', 'view_cost', 'unsave', 'open_premium'];

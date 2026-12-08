@@ -32,13 +32,20 @@ export default function PlanDetail() {
   const [upgrading, setUpgrading] = useState(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [drag, setDrag] = useState(null);
-  const [budgetTab, setBudgetTab] = useState('estimated');
+  const [budgetTab, setBudgetTab] = useState(location.state?.budgetTab === 'actual' ? 'actual' : 'estimated');
 
   const fetchData = useCallback(() => Promise.all([planService.detail(id), planService.cost(id)])
     .then(([p, c]) => { setPlan(p); setCost(c); })
     .catch((err) => setError(err.message))
     .finally(() => setLoading(false)), [id]);
   useEffect(() => { fetchData(); }, [fetchData]);
+
+  // Deep link từ thông báo "Xem chi phí": mở tab thực tế và cuộn tới phần chi phí.
+  useEffect(() => {
+    if (location.state?.budgetTab !== 'actual') return;
+    const node = document.getElementById('plan-cost');
+    if (node) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [location.state]);
 
   // Đăng nhập trả user không kèm stats -> lấy /auth/me để có số lượt cho hộp thoại nâng cấp.
   useEffect(() => { if (isAuthenticated && !user?.stats) fetchCurrentUser(); }, [isAuthenticated, user?.stats, fetchCurrentUser]);
@@ -361,7 +368,7 @@ export default function PlanDetail() {
         {plan.routes.length === 0 && <EmptyState title="Chưa có route" message="Thêm route để bắt đầu lịch trình." />}
       </section>
 
-      <section className="detail-section">
+      <section className="detail-section" id="plan-cost">
         <div className="plan-section-heading">
           <div><span className="section-eyebrow">NGÂN SÁCH</span><h2>Chi phí</h2></div>
           <div className="segmented-control" role="tablist" aria-label="Chế độ xem chi phí">

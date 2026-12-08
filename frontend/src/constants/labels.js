@@ -54,6 +54,74 @@ export const PLAN_TIER_LABELS = {
   premium: 'Premium',
 };
 
+// Thông báo: nhãn hiển thị + icon + tông màu badge (không hard-code trong component).
+export const NOTIFICATION_TYPE_LABELS = {
+  plan_like: 'Lượt thích',
+  plan_comment: 'Bình luận',
+  comment_reply: 'Trả lời',
+  join_request: 'Yêu cầu tham gia',
+  join_accepted: 'Đã chấp nhận',
+  join_rejected: 'Bị từ chối',
+  member_removed: 'Bị xóa khỏi plan',
+  member_left: 'Thành viên rời plan',
+  plan_upgraded: 'Nâng cấp Premium',
+  plan_deleted: 'Plan đã xóa',
+  cost_updated: 'Chi phí',
+  saved_plan_unavailable: 'Plan đã lưu',
+  credit_refunded: 'Hoàn lượt',
+  credit_purchased: 'Mua lượt',
+  plan_hidden: 'Bị ẩn khỏi plan',
+  plan_updated: 'Cập nhật',
+  premium_expiring: 'Premium',
+};
+
+export const NOTIFICATION_TYPE_ICONS = {
+  plan_like: 'heart',
+  plan_comment: 'comment',
+  comment_reply: 'comment',
+  join_request: 'users',
+  join_accepted: 'check',
+  join_rejected: 'close',
+  member_removed: 'trash',
+  member_left: 'logout',
+  plan_upgraded: 'premium',
+  plan_deleted: 'trash',
+  cost_updated: 'wallet',
+  saved_plan_unavailable: 'bookmark',
+  credit_refunded: 'premium',
+  credit_purchased: 'premium',
+  plan_hidden: 'eye',
+  plan_updated: 'edit',
+  premium_expiring: 'premium',
+};
+
+export const NOTIFICATION_TYPE_TONES = {
+  plan_like: 'rose',
+  plan_comment: 'blue',
+  comment_reply: 'blue',
+  join_request: 'amber',
+  join_accepted: 'green',
+  join_rejected: 'rose',
+  member_removed: 'rose',
+  member_left: 'violet',
+  plan_upgraded: 'gold',
+  plan_deleted: 'rose',
+  cost_updated: 'green',
+  saved_plan_unavailable: 'blue',
+  credit_refunded: 'green',
+  credit_purchased: 'green',
+  plan_hidden: 'rose',
+  plan_updated: 'teal',
+  premium_expiring: 'gold',
+};
+
+export const NOTIFICATION_CATEGORY_LABELS = {
+  interaction: 'Tương tác',
+  member: 'Thành viên',
+  cost: 'Chi phí',
+  system: 'Hệ thống',
+};
+
 export const PAYMENT_METHOD_LABELS = {
   momo: 'MoMo',
   bank: 'Chuyển khoản ngân hàng',

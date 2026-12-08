@@ -39,6 +39,7 @@ Web cho phép: tạo plan du lịch (nhiều route, mỗi route nhiều địa �
 12. **[ĐÃ THÊM]** Plan mẫu = mọi plan `public` do người dùng tạo; admin cũng đăng được (cột `plans.is_official`).
 13. **[ĐÃ THÊM]** Admin khôi phục plan bị ẩn (`hidden_by_admin` → `active`), không trừ lại lượt.
 14. **[ĐÃ THÊM]** Loại thông báo `plan_updated` (data JSON `{source:"ai"}` khi do AI áp dụng) để báo thành viên khi TN áp dụng đề xuất AI.
+15. **[ĐÃ THÊM]** Loại thông báo `plan_hidden` (admin ẩn plan Standard) và `credit_purchased` (mua lượt Premium thành công); plan Premium bị ẩn dùng `credit_refunded` kèm hoàn 1 lượt. Mọi thông báo đi qua `NotificationService`.
 15. Quảng cáo: chỉ chừa vị trí (component placeholder) ở trang mini game & khám phá plan mẫu. KHÔNG có bảng quảng cáo. KHÔNG hiển thị ở màn tạo/sửa plan, bảng chi phí, mua lượt/thanh toán, trợ lý AI.
 16. Số tiền: lưu **số nguyên VND** (`BIGINT`), không số lẻ.
 17. Múi giờ reset hạn mức AI theo ngày/tháng: `Asia/Ho_Chi_Minh`.
@@ -76,7 +77,7 @@ Web cho phép: tạo plan du lịch (nhiều route, mỗi route nhiều địa �
 | reports.status | `pending`, `resolved`, `dismissed` |
 | affiliate_links.link_type | `hotel`, `ticket`, `transport`, `product` |
 | mini_game_tags.tag_type | `equipment`, `setting` |
-| notifications.type | `plan_like`, `plan_comment`, `comment_reply`, `join_request`, `join_accepted`, `join_rejected`, `member_removed`, `member_left`, `cost_updated`, `saved_plan_unavailable`, `plan_upgraded`, `plan_deleted`, `credit_refunded`, `plan_updated` |
+| notifications.type | `plan_like`, `plan_comment`, `comment_reply`, `join_request`, `join_accepted`, `join_rejected`, `member_removed`, `member_left`, `cost_updated`, `saved_plan_unavailable`, `plan_upgraded`, `plan_deleted`, `credit_refunded`, `plan_updated`, `plan_hidden`, `credit_purchased` |
 | ai_conversations.kind | `draft_plan`, `plan_assistant` |
 | ai_messages.role | `user`, `assistant`, `tool` |
 | ai_messages.status | `ok`, `error`, `blocked` |
