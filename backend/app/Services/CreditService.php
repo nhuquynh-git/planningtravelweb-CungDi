@@ -100,6 +100,10 @@ class CreditService
                 'created_at'    => $now,
             ]);
 
+            (new NotificationService())->notifyCreditPurchased(
+                $userId, $orderId, $credits, $balance, $amount, $package
+            );
+
             $this->db->transCommit();
         } catch (\Throwable $e) {
             $this->db->transRollback();
@@ -133,6 +137,31 @@ class CreditService
     public function consumeForUpgrade(int $userId, int $planId): int
     {
         return $this->consume($userId, $planId, 'consume_upgrade');
+    }
+
+    /**
+     * Hoàn 1 lượt khi admin ẩn plan Premium (SPEC §7.3).
+     * BẮT BUỘC gọi bên trong transaction của người gọi (PlanService::adminHide).
+     */
+    public function refundForHiddenPlan(int $userId, int $planId): int
+    {
+        $this->db->query(
+            'UPDATE users SET premium_credits = premium_credits + 1 WHERE id = ?',
+            [$userId]
+        );
+
+        $balance = $this->balance($userId);
+
+        $this->db->table('credit_ledger')->insert([
+            'user_id'       => $userId,
+            'plan_id'       => $planId,
+            'type'          => 'refund',
+            'delta'         => 1,
+            'balance_after' => $balance,
+            'created_at'    => date('Y-m-d H:i:s'),
+        ]);
+
+        return $balance;
     }
 
     /**

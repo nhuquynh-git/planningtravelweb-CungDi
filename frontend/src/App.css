@@ -16,9 +16,10 @@
 .nav-tab:hover { background: rgba(255,255,255,.12); }
 .nav-tab.is-active { background: var(--cd-yellow); color: var(--cd-teal-dark); }
 .header-actions { display: flex; align-items: center; gap: 8px; }
-.icon-button { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: var(--cd-radius); background: transparent; color: inherit; transition: background 180ms ease; }
+.icon-button { display: grid; place-items: center; width: 34px; height: 34px; border: 0; border-radius: var(--cd-radius); background: transparent; color: inherit; transition: background 180ms ease; position: relative; }
 .icon-button:hover { background: rgba(14,107,115,.1); }
 .header-actions .icon-button:hover { background: rgba(255,255,255,.14); }
+.notif-bell-badge { position: absolute; top: 1px; right: 0; min-width: 16px; height: 16px; padding: 0 4px; border-radius: 999px; background: var(--cd-yellow); color: var(--cd-teal-dark); font-size: 10px; font-weight: 800; line-height: 16px; text-align: center; }
 .header-login, .header-register { display: inline-flex; min-height: 34px; align-items: center; justify-content: center; padding: 0 11px; border: 1px solid rgba(255,255,255,.32); border-radius: 999px; font-size: 12px; font-weight: 700; white-space: nowrap; }
 .header-login { color: #fff; }
 .header-login:hover { background: rgba(255,255,255,.12); }
