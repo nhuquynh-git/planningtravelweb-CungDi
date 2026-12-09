@@ -452,6 +452,39 @@ final class PlanServiceTest extends DatabaseTestCase
         $service->cancelJoinRequest((int) $plan['id'], $secondMemberId);
         $this->assertSame('cancelled', $this->db->table('plan_members')->select('status')
             ->where('id', $secondRequest['id'])->get()->getRowArray()['status']);
+
+        $service->requestToJoin($plan['invite_code'], $secondMemberId);
+        $service->approveMemberRequest((int) $plan['id'], (int) $secondRequest['id'], $ownerId);
+        $membersView = $service->members((int) $plan['id'], $ownerId);
+        $this->assertCount(2, $membersView['members']);
+
+        $secondShare = $this->db->table('expense_shares')->where('plan_member_id', $secondRequest['id'])
+            ->where('location_item_id', $item['id'])->get()->getRowArray();
+        $this->assertNotNull($secondShare);
+        $secondSummary = array_values(array_filter(
+            $membersView['members'],
+            static fn ($row) => (int) $row['id'] === (int) $secondRequest['id']
+        ))[0];
+        $this->assertTrue($secondSummary['has_unsettled_costs']);
+
+        $memberOnlyView = $service->members((int) $plan['id'], $secondMemberId);
+        $this->assertSame([], $memberOnlyView['pending']);
+
+        $removeEmpty = $service->removeMember((int) $plan['id'], (int) $secondRequest['id'], $ownerId);
+        $this->assertFalse($removeEmpty['preserved_expenses']);
+        $this->assertSame('removed', $this->db->table('plan_members')->select('status')
+            ->where('id', $secondRequest['id'])->get()->getRowArray()['status']);
+        $this->assertSame(0, $this->db->table('expense_shares')
+            ->where('plan_member_id', $secondRequest['id'])->countAllResults());
+
+        $ownerRow = $this->db->table('plan_members')->where('plan_id', $plan['id'])
+            ->where('user_id', $ownerId)->get()->getRowArray();
+        try {
+            $service->removeMember((int) $plan['id'], (int) $ownerRow['id'], $ownerId);
+            $this->fail('Không được xóa trưởng nhóm khỏi plan');
+        } catch (Throwable $e) {
+            $this->assertSame(403, $e->getCode());
+        }
     }
 
     private function firstUserId(): int

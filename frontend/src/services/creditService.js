@@ -9,6 +9,8 @@ const unwrap = async (request) => {
 
 export const creditService = {
   packages: () => unwrap(api.get('/credits/packages')),
+  balance: () => unwrap(api.get('/credits/balance')),
+  history: (page = 1, perPage = 20) => unwrap(api.get(`/credits/history?page=${page}&per_page=${perPage}`)),
   purchase: (pkg, paymentMethod) => unwrap(api.post('/credits/purchase', {
     package: pkg,
     payment_method: paymentMethod,

@@ -117,6 +117,95 @@ class CreditService
     }
 
     /**
+     * Lịch sử biến động lượt (credit_ledger) kèm số dư hiện tại của người dùng.
+     *
+     * @return array{balance:int,items:list<array<string,mixed>>,pagination:array{page:int,per_page:int,total:int,pages:int}}
+     */
+    public function history(int $userId, int $page = 1, int $perPage = 20): array
+    {
+        $page    = max(1, $page);
+        $perPage = min(50, max(1, $perPage));
+        $balance = $this->balance($userId);
+
+        $total = (int) $this->db->table('credit_ledger')
+            ->where('user_id', $userId)
+            ->countAllResults();
+        $pages  = $total === 0 ? 1 : (int) ceil($total / $perPage);
+        $offset = ($page - 1) * $perPage;
+
+        $rows = $this->db->table('credit_ledger cl')
+            ->select(
+                'cl.id, cl.type, cl.delta, cl.balance_after, cl.plan_id, cl.order_id, cl.created_at, '
+                . 'p.title AS plan_title, co.package, co.amount_paid, co.payment_method, co.transaction_ref'
+            )
+            ->join('plans p', 'p.id = cl.plan_id', 'left')
+            ->join('credit_orders co', 'co.id = cl.order_id', 'left')
+            ->where('cl.user_id', $userId)
+            ->orderBy('cl.created_at', 'desc')
+            ->orderBy('cl.id', 'desc')
+            ->limit($perPage, $offset)
+            ->get()
+            ->getResultArray();
+
+        $items = array_map(static fn (array $row): array => [
+            'id'              => (int) $row['id'],
+            'type'            => $row['type'],
+            'delta'           => (int) $row['delta'],
+            'balance_after'   => (int) $row['balance_after'],
+            'plan_id'         => $row['plan_id'] !== null ? (int) $row['plan_id'] : null,
+            'plan_title'      => $row['plan_title'],
+            'order_id'        => $row['order_id'] !== null ? (int) $row['order_id'] : null,
+            'package'         => $row['package'],
+            'amount_paid'     => $row['amount_paid'] !== null ? (int) $row['amount_paid'] : null,
+            'payment_method'  => $row['payment_method'],
+            'transaction_ref' => $row['transaction_ref'],
+            'created_at'      => $row['created_at'],
+        ], $rows);
+
+        return [
+            'balance'    => $balance,
+            'items'      => $items,
+            'pagination' => [
+                'page'     => $page,
+                'per_page' => $perPage,
+                'total'    => $total,
+                'pages'    => $pages,
+            ],
+        ];
+    }
+
+    /**
+     * Hoàn 1 lượt khi quản trị viên ẩn plan Premium (SPEC §7.3).
+     * BẮT BUỘC gọi bên trong transaction của AdminPlanService::hidePlan sau khi
+     * đã cập nhật `plans.credit_refunded_at` thành công (mỗi plan tối đa 1 lần).
+     */
+    public function refundForHiddenPlan(int $userId, int $planId): int
+    {
+        $this->db->query(
+            'UPDATE users SET premium_credits = premium_credits + 1 WHERE id = ?',
+            [$userId]
+        );
+        if ($this->db->affectedRows() < 1) {
+            throw new \RuntimeException('Không tìm thấy chủ plan để hoàn lượt', 404);
+        }
+
+        $balance = $this->balance($userId);
+
+        if (! $this->db->table('credit_ledger')->insert([
+            'user_id'       => $userId,
+            'plan_id'       => $planId,
+            'type'          => 'refund',
+            'delta'         => 1,
+            'balance_after' => $balance,
+            'created_at'    => date('Y-m-d H:i:s'),
+        ])) {
+            throw new \RuntimeException('Không thể ghi sổ hoàn lượt', 500);
+        }
+
+        return $balance;
+    }
+
+    /**
      * Trừ 1 lượt khi tạo plan Premium.
      * BẮT BUỘC gọi bên trong transaction của người gọi (PlanService::create)
      * để tạo plan + trừ lượt + ghi sổ cùng thành công hoặc cùng rollback.

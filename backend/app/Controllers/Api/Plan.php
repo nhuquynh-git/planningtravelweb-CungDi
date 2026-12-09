@@ -149,17 +149,16 @@ class Plan extends BaseApiController
     public function members($id): ResponseInterface
     {
         return $this->handle(fn () => $this->success(
-            $this->service->members((int) $id, $this->optionalUid())
+            $this->service->members((int) $id, $this->uid())
         ));
     }
 
     public function removeMember($id, $memberId): ResponseInterface
     {
-        return $this->handle(function () use ($id, $memberId) {
-            $this->service->removeMember((int) $id, (int) $memberId, $this->uid());
-
-            return $this->success(null, 'Đã xóa thành viên khỏi plan');
-        });
+        return $this->handle(fn () => $this->success(
+            $this->service->removeMember((int) $id, (int) $memberId, $this->uid()),
+            'Đã xóa thành viên khỏi plan'
+        ));
     }
 
     public function show($id): ResponseInterface
