@@ -153,7 +153,7 @@ class PlanService
                 throw new \RuntimeException('Không thể nâng cấp plan', 500);
             }
 
-            $this->createBlankExpenseShares($planId, $now);
+            (new ExpenseService())->ensureBlankSharesForPlan($planId, $now);
             (new NotificationService())->notifyPlanUpgraded($planId, $userId, (string) ($locked['title'] ?? ''));
 
             $this->db->transCommit();
@@ -236,45 +236,6 @@ class PlanService
         ]);
 
         return ['status' => 'active'];
-    }
-
-    /** Tạo ô chi phí trống cho mọi thành viên active × mọi địa điểm của plan. */
-    private function createBlankExpenseShares(int $planId, string $now): void
-    {
-        $members  = $this->db->table('plan_members')->select('id')
-            ->where('plan_id', $planId)->where('status', 'active')->get()->getResultArray();
-        $itemRows = $this->db->table('location_items li')->select('li.id')
-            ->join('routes r', 'r.id = li.route_id')->where('r.plan_id', $planId)
-            ->get()->getResultArray();
-        if ($members === [] || $itemRows === []) {
-            return;
-        }
-        $itemIds = array_map(static fn ($row) => (int) $row['id'], $itemRows);
-
-        foreach ($members as $member) {
-            $memberId = (int) $member['id'];
-            $existing = array_map(
-                'intval',
-                array_column($this->db->table('expense_shares')->select('location_item_id')
-                    ->where('plan_member_id', $memberId)->whereIn('location_item_id', $itemIds)
-                    ->get()->getResultArray(), 'location_item_id')
-            );
-            foreach (array_diff($itemIds, $existing) as $itemId) {
-                if (! $this->db->table('expense_shares')->insert([
-                    'plan_id'          => $planId,
-                    'location_item_id' => $itemId,
-                    'plan_member_id'   => $memberId,
-                    'amount_owed'      => 0,
-                    'amount_paid'      => 0,
-                    'payment_status'   => 'unpaid',
-                    'status'           => 'unpaid',
-                    'created_at'       => $now,
-                    'updated_at'       => $now,
-                ])) {
-                    throw new \RuntimeException('Không thể tạo ô chi phí cho plan Premium', 500);
-                }
-            }
-        }
     }
 
     /** @return array{created:list<array<string,mixed>>,joined:list<array<string,mixed>>,pending:list<array<string,mixed>>,saved:list<array<string,mixed>>} */
@@ -564,31 +525,7 @@ class PlanService
             }
 
             if (($plan['plan_tier'] ?? 'standard') === 'premium') {
-                $itemRows = $this->db->table('location_items li')->select('li.id')
-                    ->join('routes r', 'r.id = li.route_id')->where('r.plan_id', $planId)
-                    ->get()->getResultArray();
-                $itemIds = array_map(static fn ($row) => (int) $row['id'], $itemRows);
-                $existingIds = $itemIds === [] ? [] : array_map(
-                    'intval',
-                    array_column($this->db->table('expense_shares')->select('location_item_id')
-                        ->where('plan_member_id', $memberId)->whereIn('location_item_id', $itemIds)
-                        ->get()->getResultArray(), 'location_item_id')
-                );
-                foreach (array_diff($itemIds, $existingIds) as $itemId) {
-                    if (! $this->db->table('expense_shares')->insert([
-                        'plan_id' => $planId,
-                        'location_item_id' => $itemId,
-                        'plan_member_id' => $memberId,
-                        'amount_owed' => 0,
-                        'amount_paid' => 0,
-                        'payment_status' => 'unpaid',
-                        'status' => 'unpaid',
-                        'created_at' => date('Y-m-d H:i:s'),
-                        'updated_at' => date('Y-m-d H:i:s'),
-                    ])) {
-                        throw new \RuntimeException('Không thể tạo ô chi phí cho thành viên mới', 500);
-                    }
-                }
+                (new ExpenseService())->ensureBlankSharesForMember($planId, $memberId, date('Y-m-d H:i:s'));
             }
 
             $this->db->transComplete();
@@ -1494,8 +1431,14 @@ class PlanService
         if ($route === null) {
             throw new \RuntimeException('Không tìm thấy route', 404);
         }
-        $this->assertOwner((int) $route['plan_id'], $userId);
+        $planId = (int) $route['plan_id'];
+        $this->assertOwner($planId, $userId);
         $this->routes->delete($routeId);
+
+        $plan = $this->db->table('plans')->select('plan_tier')->where('id', $planId)->get()->getRowArray();
+        if (($plan['plan_tier'] ?? 'standard') === 'premium') {
+            (new ExpenseService())->recalculatePlanActualTotal($planId);
+        }
     }
 
     /** @return array<string,mixed> */
@@ -1505,7 +1448,8 @@ class PlanService
         if ($route === null) {
             throw new \RuntimeException('Không tìm thấy route', 404);
         }
-        $this->assertOwner((int) $route['plan_id'], $userId);
+        $planId = (int) $route['plan_id'];
+        $this->assertOwner($planId, $userId);
 
         $locationId = (int) ($data['location_id'] ?? 0);
         if ($locationId < 1) {
@@ -1522,32 +1466,56 @@ class PlanService
                 ->countAllResults() === 0) {
             throw new \RuntimeException('Địa điểm đang chờ duyệt nên chưa thể thêm vào plan', 404);
         }
-        if (! empty($data['is_anchor'])) {
-            $this->db->table('location_items')->where('route_id', $routeId)->update(['is_anchor' => 0]);
-        }
-        $id = $this->items->insert([
-            'route_id'       => $routeId,
-            'location_id'    => $locationId,
-            'category'       => $data['category'] ?? 'an_uong',
-            'order_index'    => (int) ($data['order_index'] ?? $this->nextOrder($routeId)),
-            'is_anchor'      => ! empty($data['is_anchor']) ? 1 : 0,
-            'estimated_cost' => (int) ($data['estimated_cost'] ?? 0),
-            'actual_cost'    => $data['actual_cost'] ?? null,
-            'scheduled_time' => $data['scheduled_time'] ?? null,
-            'note'           => $data['note'] ?? null,
-            'travel_mode'    => $data['travel_mode'] ?? 'motorbike',
-            'created_at'     => date('Y-m-d H:i:s'),
-        ], true);
 
-        if (array_key_exists('actual_cost', $data) && $data['actual_cost'] !== null) {
-            $plan = $this->db->table('plans')
-                ->select('id, owner_user_id, owner_id, title, plan_tier')
-                ->where('id', $route['plan_id'])->get()->getRowArray();
-            if ($plan !== null && ($plan['plan_tier'] ?? 'standard') === 'premium') {
-                (new NotificationService())->notifyCostUpdated(
-                    (int) $route['plan_id'], $userId, (string) ($plan['title'] ?? '')
-                );
+        $actualCost = array_key_exists('actual_cost', $data)
+            ? ExpenseCalculator::parseNonNegativeInt($data['actual_cost'], 'Chi phí thực tế', true)
+            : null;
+        $plan = $this->db->table('plans')
+            ->select('id, owner_user_id, owner_id, title, plan_tier')
+            ->where('id', $planId)->get()->getRowArray();
+        $isPremium = $plan !== null && ($plan['plan_tier'] ?? 'standard') === 'premium';
+        $now = date('Y-m-d H:i:s');
+
+        $this->db->transBegin();
+        try {
+            if (! empty($data['is_anchor'])) {
+                $this->db->table('location_items')->where('route_id', $routeId)->update(['is_anchor' => 0]);
             }
+            $id = $this->items->insert([
+                'route_id'       => $routeId,
+                'location_id'    => $locationId,
+                'category'       => $data['category'] ?? 'an_uong',
+                'order_index'    => (int) ($data['order_index'] ?? $this->nextOrder($routeId)),
+                'is_anchor'      => ! empty($data['is_anchor']) ? 1 : 0,
+                'estimated_cost' => (int) ($data['estimated_cost'] ?? 0),
+                'actual_cost'    => $actualCost,
+                'scheduled_time' => $data['scheduled_time'] ?? null,
+                'note'           => $data['note'] ?? null,
+                'travel_mode'    => $data['travel_mode'] ?? 'motorbike',
+                'created_at'     => $now,
+            ], true);
+            if (! $id) {
+                throw new \RuntimeException('Không thể thêm địa điểm vào route', 500);
+            }
+
+            if ($isPremium) {
+                $expenseService = new ExpenseService();
+                $expenseService->ensureBlankSharesForItem($planId, (int) $id, $now);
+                if ($actualCost !== null) {
+                    $expenseService->recalculatePlanActualTotal($planId);
+                }
+            }
+
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+
+        if ($actualCost !== null && $isPremium) {
+            (new NotificationService())->notifyCostUpdated(
+                $planId, $userId, (string) ($plan['title'] ?? '')
+            );
         }
 
         return $this->items->find($id) ?? [];
@@ -1560,8 +1528,13 @@ class PlanService
         if ($item === null) {
             throw new \RuntimeException('Không tìm thấy địa điểm trong route', 404);
         }
-        $route = $this->routes->find($item['route_id']);
-        $this->assertOwner((int) $route['plan_id'], $userId);
+        $route  = $this->routes->find($item['route_id']);
+        $planId = (int) $route['plan_id'];
+        $this->assertOwner($planId, $userId);
+
+        if (array_key_exists('actual_cost', $data)) {
+            $data['actual_cost'] = ExpenseCalculator::parseNonNegativeInt($data['actual_cost'], 'Chi phí thực tế', true);
+        }
 
         if (! empty($data['is_anchor'])) {
             $this->db->table('location_items')->where('route_id', $item['route_id'])->update(['is_anchor' => 0]);
@@ -1581,11 +1554,11 @@ class PlanService
 
         if (array_key_exists('actual_cost', $data)
             && (string) ($item['actual_cost'] ?? '') !== (string) ($data['actual_cost'] ?? '')) {
-            $planId = (int) $route['plan_id'];
             $plan = $this->db->table('plans')
                 ->select('id, owner_user_id, owner_id, title, plan_tier')
                 ->where('id', $planId)->get()->getRowArray();
             if ($plan !== null && ($plan['plan_tier'] ?? 'standard') === 'premium') {
+                (new ExpenseService())->recalculatePlanActualTotal($planId);
                 (new NotificationService())->notifyCostUpdated($planId, $userId, (string) ($plan['title'] ?? ''));
             }
         }
@@ -1593,15 +1566,16 @@ class PlanService
         return $this->items->find($itemId) ?? [];
     }
 
-    /** @return array{hidden_anchor:bool} */
+    /** @return array{reassigned_anchor:bool} */
     public function deleteItem(int $itemId, int $userId): array
     {
         $item = $this->items->find($itemId);
         if ($item === null) {
             throw new \RuntimeException('Không tìm thấy địa điểm trong route', 404);
         }
-        $route = $this->routes->find($item['route_id']);
-        $this->assertOwner((int) $route['plan_id'], $userId);
+        $route  = $this->routes->find($item['route_id']);
+        $planId = (int) $route['plan_id'];
+        $this->assertOwner($planId, $userId);
         $wasAnchor = ! empty($item['is_anchor']);
         $routeId   = (int) $item['route_id'];
         $this->items->delete($itemId);
@@ -1613,6 +1587,11 @@ class PlanService
             if ($next !== null) {
                 $this->db->table('location_items')->where('id', $next['id'])->update(['is_anchor' => 1]);
             }
+        }
+
+        $plan = $this->db->table('plans')->select('plan_tier')->where('id', $planId)->get()->getRowArray();
+        if (($plan['plan_tier'] ?? 'standard') === 'premium') {
+            (new ExpenseService())->recalculatePlanActualTotal($planId);
         }
 
         return ['reassigned_anchor' => $wasAnchor];

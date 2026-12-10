@@ -1,0 +1,589 @@
+/* Bảng chi phí thực tế cho plan Premium — bám sát docs/ui-ux/PremiumPlanCostEdit.png & design-system/cung-di/MASTER.md */
+
+.actual-expense-panel {
+  display: grid;
+  gap: 14px;
+}
+
+.actual-expense-error-box {
+  display: grid;
+  justify-items: start;
+  gap: 8px;
+}
+
+.actual-expense-toolbar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 10px 14px;
+}
+
+.actual-expense-legend {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.actual-expense-mode-hint {
+  color: var(--cd-muted);
+  font-size: 12px;
+  font-weight: 500;
+}
+
+.actual-expense-readonly-badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  padding: 5px 10px;
+  border-radius: 999px;
+  background: #edf5f6;
+  color: var(--cd-teal-dark);
+  font-size: 11px;
+  font-weight: 700;
+}
+
+/* Badge 7 trạng thái theo SPEC §3 (tỷ lệ tương phản >= 4.5:1) */
+.expense-pill {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  padding: 3px 9px;
+  border-radius: 999px;
+  border: 1px solid transparent;
+  font-size: 11px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
+}
+
+.expense-pill.status-covers_other,
+.share-status-option.status-covers_other {
+  background: #fef3c7;
+  color: #92400e;
+  border-color: #fde68a;
+}
+
+.expense-pill.status-advanced,
+.share-status-option.status-advanced {
+  background: #dbeafe;
+  color: #1e40af;
+  border-color: #bfdbfe;
+}
+
+.expense-pill.status-paid,
+.share-status-option.status-paid {
+  background: #dcfce7;
+  color: #166534;
+  border-color: #bbf7d0;
+}
+
+.expense-pill.status-short,
+.share-status-option.status-short {
+  background: #fee2e2;
+  color: #991b1b;
+  border-color: #fecaca;
+}
+
+.expense-pill.status-waived,
+.share-status-option.status-waived {
+  background: #f1f5f9;
+  color: #475569;
+  border-color: #e2e8f0;
+}
+
+.expense-pill.status-covered,
+.share-status-option.status-covered {
+  background: #fce7f3;
+  color: #9d174d;
+  border-color: #fbcfe8;
+}
+
+.expense-pill.status-unpaid,
+.share-status-option.status-unpaid {
+  background: #ffedd5;
+  color: #9a3412;
+  border-color: #fed7aa;
+}
+
+/* Bảng ma trận Thành viên × Địa điểm */
+.actual-expense-table-wrap {
+  overflow-x: auto;
+  background: var(--cd-card);
+  border: 1px solid var(--cd-border);
+  border-radius: var(--cd-radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.actual-expense-table {
+  width: 100%;
+  border-collapse: separate;
+  border-spacing: 0;
+  font-size: 12px;
+  min-width: 640px;
+}
+
+.actual-expense-table thead th {
+  background: var(--cd-teal);
+  color: #ffffff;
+  font-weight: 700;
+  padding: 12px 12px;
+  text-align: center;
+  vertical-align: middle;
+  border-bottom: 1px solid var(--cd-teal-dark);
+}
+
+.actual-expense-table thead th.col-member-head {
+  position: sticky;
+  left: 0;
+  z-index: 3;
+  text-align: left;
+  min-width: 175px;
+  padding-left: 16px;
+}
+
+.col-item-head {
+  min-width: 132px;
+}
+
+.col-item-head-inner {
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+}
+
+.col-item-title {
+  display: -webkit-box;
+  -webkit-line-clamp: 2;
+  -webkit-box-orient: vertical;
+  overflow: hidden;
+  line-height: 1.3;
+}
+
+.col-item-action {
+  padding: 2px 8px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 255, 255, 0.42);
+  background: rgba(255, 255, 255, 0.14);
+  color: #ffffff;
+  font-size: 10px;
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 180ms ease, border-color 180ms ease;
+}
+
+.col-item-action:hover {
+  background: rgba(255, 255, 255, 0.28);
+  border-color: #ffffff;
+}
+
+.col-total-head,
+.col-balance-head {
+  min-width: 112px;
+  white-space: nowrap;
+}
+
+.actual-expense-table tbody tr {
+  background: var(--cd-card);
+  transition: background 160ms ease;
+}
+
+.actual-expense-table tbody tr:hover {
+  background: #fafdfd;
+}
+
+.actual-expense-table tbody tr.is-former-member {
+  background: #fafafa;
+}
+
+.actual-expense-table tbody th,
+.actual-expense-table tbody td {
+  border-bottom: 1px solid var(--cd-border);
+  padding: 10px 10px;
+  vertical-align: middle;
+}
+
+.actual-expense-table tbody th.col-member-cell,
+.actual-expense-table tfoot th.col-member-cell {
+  position: sticky;
+  left: 0;
+  z-index: 2;
+  background: inherit;
+  text-align: left;
+  padding-left: 16px;
+  border-right: 1px solid #eef2f5;
+}
+
+.member-identity {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+}
+
+.member-avatar {
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  flex: 0 0 30px;
+  border-radius: 50%;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.member-avatar.tone-amber { background: #fde68a; color: #78350f; }
+.member-avatar.tone-sky { background: #bae6fd; color: #0c4a6e; }
+.member-avatar.tone-violet { background: #ddd6fe; color: #4c1d95; }
+.member-avatar.tone-emerald { background: #bbf7d0; color: #14532d; }
+.member-avatar.tone-orange { background: #fed7aa; color: #7c2d12; }
+.member-avatar.tone-teal { background: #ccfbf1; color: #115e59; }
+
+.member-identity-text {
+  display: grid;
+  gap: 1px;
+  min-width: 0;
+}
+
+.member-identity-text strong {
+  color: var(--cd-ink);
+  font-size: 13px;
+  font-weight: 700;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  max-width: 150px;
+}
+
+.member-identity-text small {
+  color: var(--cd-muted);
+  font-size: 11px;
+  font-weight: 500;
+}
+
+.member-left-tag {
+  color: #9a3412;
+  font-weight: 600;
+}
+
+.col-share-cell {
+  text-align: center;
+  padding: 6px !important;
+}
+
+.col-share-cell.is-empty {
+  color: var(--cd-muted);
+}
+
+.expense-cell-btn,
+.expense-cell-static {
+  width: 100%;
+  display: grid;
+  justify-items: center;
+  gap: 5px;
+  padding: 7px 6px;
+  border-radius: 10px;
+  border: 1px solid transparent;
+  background: transparent;
+  text-align: center;
+}
+
+.expense-cell-btn {
+  cursor: pointer;
+  transition: background 180ms ease, border-color 180ms ease;
+}
+
+.expense-cell-btn:hover {
+  background: rgba(14, 107, 115, 0.06);
+  border-color: rgba(14, 107, 115, 0.28);
+}
+
+.expense-cell-amount {
+  color: var(--cd-ink);
+  font-size: 13px;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.expense-cell-amount.is-unentered {
+  color: var(--cd-muted);
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.col-total-cell,
+.col-balance-cell {
+  text-align: right;
+  padding-right: 14px !important;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
+.col-total-cell strong {
+  color: var(--cd-ink);
+  font-size: 13px;
+}
+
+.balance-stack {
+  display: grid;
+  justify-items: end;
+  gap: 2px;
+}
+
+.balance-stack small {
+  color: var(--cd-muted);
+  font-size: 10px;
+  font-weight: 500;
+}
+
+.is-owing {
+  color: #c2410c;
+}
+
+.is-credit {
+  color: #15803d;
+}
+
+.is-settled {
+  color: var(--cd-muted);
+}
+
+/* Hàng tổng thực tế */
+.actual-expense-table tfoot tr {
+  background: #f1f7f8;
+}
+
+.actual-expense-table tfoot th,
+.actual-expense-table tfoot td {
+  padding: 12px 10px;
+  font-weight: 700;
+  color: var(--cd-ink);
+  font-variant-numeric: tabular-nums;
+}
+
+.col-foot-item {
+  text-align: center;
+}
+
+.foot-item-btn {
+  padding: 4px 10px;
+  border: 1px solid transparent;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--cd-ink);
+  font-weight: 700;
+  cursor: pointer;
+  transition: background 180ms ease, border-color 180ms ease;
+}
+
+.foot-item-btn:hover {
+  background: rgba(14, 107, 115, 0.1);
+  border-color: rgba(14, 107, 115, 0.3);
+  color: var(--cd-teal-dark);
+}
+
+/* 3 thẻ tổng hợp phía dưới bảng */
+.actual-expense-summary-cards {
+  display: grid;
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+  gap: 12px;
+}
+
+.expense-summary-card {
+  display: grid;
+  gap: 6px;
+  align-content: start;
+  padding: 15px 16px;
+  background: var(--cd-card);
+  border: 1px solid var(--cd-border);
+  border-radius: var(--cd-radius);
+  box-shadow: var(--shadow-sm);
+}
+
+.expense-summary-card > span {
+  color: var(--cd-muted);
+  font-size: 12px;
+  font-weight: 600;
+}
+
+.expense-summary-card > strong {
+  color: var(--cd-ink);
+  font-size: 20px;
+  font-weight: 800;
+  font-variant-numeric: tabular-nums;
+}
+
+.expense-summary-card.is-collected > strong {
+  color: var(--cd-teal);
+}
+
+.expense-summary-card.is-outstanding > strong.is-owing {
+  color: var(--cd-danger);
+}
+
+.expense-summary-card > small {
+  color: var(--cd-muted);
+  font-size: 11px;
+  line-height: 1.4;
+}
+
+.expense-summary-card > small.is-credit {
+  color: #15803d;
+  font-weight: 600;
+}
+
+.expense-progress {
+  width: 100%;
+  height: 6px;
+  border-radius: 999px;
+  background: #e2eef0;
+  overflow: hidden;
+  margin: 2px 0;
+}
+
+.expense-progress-bar {
+  height: 100%;
+  border-radius: 999px;
+  background: var(--cd-teal);
+  transition: width 220ms ease;
+}
+
+/* Modal chỉnh sửa ô chi phí & tổng địa điểm */
+.share-modal-context {
+  display: grid;
+  gap: 3px;
+  padding: 10px 12px;
+  margin-bottom: 14px;
+  border-radius: 10px;
+  background: var(--cd-bg);
+  border: 1px solid var(--cd-border);
+}
+
+.share-modal-context strong {
+  font-size: 14px;
+  color: var(--cd-ink);
+}
+
+.share-modal-context span {
+  font-size: 12px;
+  color: var(--cd-muted);
+}
+
+.share-status-picker {
+  border: 0;
+  padding: 0;
+  margin: 0 0 14px;
+}
+
+.share-status-picker legend {
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cd-muted);
+  margin-bottom: 8px;
+}
+
+.share-status-grid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 7px;
+}
+
+.share-status-option {
+  padding: 7px 12px;
+  border-radius: 999px;
+  border: 1.5px solid transparent;
+  font-size: 12px;
+  font-weight: 700;
+  cursor: pointer;
+  opacity: 0.72;
+  transition: opacity 160ms ease, box-shadow 160ms ease, border-color 160ms ease;
+}
+
+.share-status-option:hover {
+  opacity: 1;
+}
+
+.share-status-option.is-selected {
+  opacity: 1;
+  border-color: var(--cd-ink);
+  box-shadow: 0 0 0 2px rgba(15, 23, 42, 0.14);
+}
+
+.share-modal-note {
+  margin: 0 0 14px;
+  color: var(--cd-muted);
+  font-size: 12px;
+  line-height: 1.55;
+}
+
+.share-calc-hint {
+  display: block;
+  margin-top: 4px;
+  font-size: 12px;
+  font-weight: 600;
+  color: var(--cd-teal-dark);
+}
+
+.share-relation-box {
+  display: grid;
+  gap: 8px;
+  margin-bottom: 14px;
+  padding: 12px;
+  border-radius: 10px;
+  border: 1px solid var(--cd-border);
+  background: var(--cd-bg);
+}
+
+.share-relation-label {
+  font-size: 12px;
+  font-weight: 700;
+  color: var(--cd-ink);
+}
+
+.share-cover-list {
+  display: grid;
+  gap: 6px;
+}
+
+.share-cover-option {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  padding: 8px 10px;
+  border-radius: 8px;
+  background: #ffffff;
+  border: 1px solid var(--cd-border);
+  font-size: 12px;
+  cursor: pointer;
+}
+
+.share-cover-option.is-disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.share-cover-option > span {
+  flex: 1;
+  font-weight: 600;
+  color: var(--cd-ink);
+}
+
+.share-cover-option > small {
+  color: var(--cd-muted);
+  font-variant-numeric: tabular-nums;
+}
+
+.share-modal-meta {
+  color: var(--cd-muted);
+  font-size: 11px;
+  margin-top: 4px;
+}
+
+.item-cost-suggest-btn {
+  margin-bottom: 12px;
+}
+
+@media (max-width: 820px) {
+  .actual-expense-summary-cards {
+    grid-template-columns: 1fr;
+  }
+}
