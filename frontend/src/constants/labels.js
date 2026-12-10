@@ -54,6 +54,27 @@ export const PLAN_TIER_LABELS = {
   premium: 'Premium',
 };
 
+// Trạng thái ô chi phí thực tế (SPEC §3) — tách nhãn & thứ tự chú giải khỏi component.
+export const EXPENSE_SHARE_STATUS_LABELS = {
+  unpaid: 'Chưa đóng',
+  paid: 'Đã đóng',
+  covers_other: 'Bao',
+  covered: 'Được bao',
+  advanced: 'Ứng trước',
+  short: 'Thiếu',
+  waived: 'Miễn phí',
+};
+
+export const EXPENSE_SHARE_LEGEND_ORDER = [
+  'covers_other',
+  'advanced',
+  'paid',
+  'short',
+  'waived',
+  'covered',
+  'unpaid',
+];
+
 // Thông báo: nhãn hiển thị + icon + tông màu badge (không hard-code trong component).
 export const NOTIFICATION_TYPE_LABELS = {
   plan_like: 'Lượt thích',

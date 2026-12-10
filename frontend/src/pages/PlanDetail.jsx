@@ -2,6 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icons';
 import { Modal, LoadingStatus, EmptyState } from '../components';
+import ActualExpenseSection from '../components/ActualExpenseSection';
 import { planService } from '../services/planService';
 import { locationService } from '../services/locationService';
 import { useAuth } from '../contexts/AuthContext';
@@ -33,9 +34,14 @@ export default function PlanDetail() {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [drag, setDrag] = useState(null);
   const [budgetTab, setBudgetTab] = useState(location.state?.budgetTab === 'actual' ? 'actual' : 'estimated');
+  const [expenseVersion, setExpenseVersion] = useState(0);
 
   const fetchData = useCallback(() => Promise.all([planService.detail(id), planService.cost(id)])
-    .then(([p, c]) => { setPlan(p); setCost(c); })
+    .then(([p, c]) => {
+      setPlan(p);
+      setCost(c);
+      setExpenseVersion((version) => version + 1);
+    })
     .catch((err) => setError(err.message))
     .finally(() => setLoading(false)), [id]);
   useEffect(() => { fetchData(); }, [fetchData]);
@@ -176,25 +182,8 @@ export default function PlanDetail() {
     totals[item.category] = (totals[item.category] || 0) + Number(item.estimated_cost || 0);
     return totals;
   }, {});
-  // Bảng thực tế: giá trị chưa nhập thì lấy theo dự tính (coi như đã sao chép).
-  const actualItems = (cost?.items ?? []).map((item) => ({
-    ...item,
-    actual_display: item.actual_cost ?? item.estimated_cost ?? 0,
-  }));
-  const actualTotal = actualItems.reduce((total, item) => total + Number(item.actual_display || 0), 0);
-  const actualCategoryTotals = actualItems.reduce((totals, item) => {
-    totals[item.category] = (totals[item.category] || 0) + Number(item.actual_display || 0);
-    return totals;
-  }, {});
-  const saveActualCost = async (item, actualCost) => {
-    try {
-      await planService.updateItem(item.id, { actual_cost: actualCost });
-      setError('');
-      await fetchData();
-    } catch (err) {
-      setError(err.message);
-      throw err;
-    }
+  const syncPlanAfterExpenseChange = () => {
+    planService.detail(id).then(setPlan).catch(() => {});
   };
 
   return (
@@ -420,42 +409,11 @@ export default function PlanDetail() {
             </div>
           </>
         ) : plan.can_view_actual_cost ? (
-          <>
-            <p className="page-hint budget-hint">
-              Số liệu thực tế được sao chép từ bảng dự tính, bấm vào ô để sửa trực tiếp.
-            </p>
-            <div className="cost-table-wrap">
-              <table className="cost-table">
-                <thead><tr><th>STT</th><th>Địa điểm</th><th>Mục</th><th>Thực tế</th></tr></thead>
-                <tbody>
-                  {actualItems.length === 0 && <tr><td colSpan={4} className="cost-empty">Chưa có địa điểm nào.</td></tr>}
-                  {actualItems.map((item, index) => (
-                    <tr key={item.id}>
-                      <td>{index + 1}</td>
-                      <td>{item.location_name}</td>
-                      <td>{CATEGORY_LABELS[item.category] || item.category}</td>
-                      <td>
-                        <ActualCostInput
-                          key={`${item.id}-${item.actual_cost ?? 'null'}-${item.estimated_cost ?? 0}`}
-                          item={item}
-                          canEdit={plan.can_edit}
-                          onSave={saveActualCost}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr><td colSpan={3}>Tổng thực tế</td><td><strong>{formatVnd(actualTotal)}</strong></td></tr>
-                </tfoot>
-              </table>
-            </div>
-            <div className="cost-category-summary">
-              {CATEGORIES.filter((category) => actualCategoryTotals[category] > 0).map((category) => (
-                <article key={category}><span>{CATEGORY_LABELS[category]}</span><strong>{formatVnd(actualCategoryTotals[category])}</strong></article>
-              ))}
-            </div>
-          </>
+          <ActualExpenseSection
+            planId={id}
+            reloadKey={expenseVersion}
+            onChanged={syncPlanAfterExpenseChange}
+          />
         ) : (
           <p className="plan-cost-note">Chi phí thực tế chỉ hiển thị cho trưởng nhóm và thành viên của plan Premium.</p>
         )}
@@ -1193,45 +1151,6 @@ function PlanInfoRows({ plan, onReload, setError }) {
       <div><dt>Số ngày</dt><dd><PlanDurationField key={`${plan.id}-${plan.duration_days ?? ''}`} plan={plan} onReload={onReload} setError={setError} /></dd></div>
       <div><dt>Loại plan</dt><dd>{PLAN_TIER_LABELS[plan.plan_tier] || plan.plan_tier}</dd></div>
     </dl>
-  );
-}
-
-/** Ô chi phí thực tế sửa trực tiếp; chưa nhập thì hiển thị giá trị dự tính. */
-function ActualCostInput({ item, canEdit, onSave }) {
-  const [value, setValue] = useState(item.actual_display ?? '');
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  if (!canEdit) {
-    return <strong>{formatVnd(item.actual_display ?? 0)}</strong>;
-  }
-
-  const commit = async () => {
-    if (!dirty) return;
-    const next = value === '' ? null : Number(value);
-    if (next !== null && (!Number.isFinite(next) || next < 0)) return;
-    setSaving(true);
-    try {
-      await onSave(item, next);
-      setDirty(false);
-    } catch {
-      // Lỗi đã được hiển thị ở trang; giữ nguyên giá trị vừa nhập để sửa lại.
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <input
-      className="cost-input"
-      type="number" min="0" inputMode="numeric"
-      value={value}
-      disabled={saving}
-      aria-label={`Chi phí thực tế của ${item.location_name}`}
-      onChange={(event) => { setValue(event.target.value); setDirty(true); }}
-      onBlur={commit}
-      onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-    />
   );
 }
 

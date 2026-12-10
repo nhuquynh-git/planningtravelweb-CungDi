@@ -1,0 +1,776 @@
+import { useCallback, useEffect, useMemo, useState } from 'react';
+import Icon from './Icons';
+import { EmptyState, LoadingStatus, Modal } from './index';
+import { planService } from '../services/planService';
+import { EXPENSE_SHARE_STATUSES } from '../constants/enums';
+import {
+  EXPENSE_SHARE_LEGEND_ORDER,
+  EXPENSE_SHARE_STATUS_LABELS,
+  MEMBER_ROLE_LABELS,
+  formatVnd,
+} from '../constants/labels';
+import './ActualExpenseSection.css';
+
+const AVATAR_TONES = ['amber', 'sky', 'violet', 'emerald', 'orange', 'teal'];
+
+/** Validate số nguyên không âm VND phía client (bổ trợ; backend vẫn kiểm tra chặt). */
+function parseNonNegativeInput(raw, { allowEmpty = false, label = 'Số tiền' } = {}) {
+  const trimmed = String(raw ?? '').trim();
+  if (trimmed === '') {
+    if (allowEmpty) return { ok: true, value: null };
+    return { ok: false, error: `${label} là bắt buộc.` };
+  }
+  if (trimmed.startsWith('-')) {
+    return { ok: false, error: `${label} không được là số âm.` };
+  }
+  if (!/^\d+$/.test(trimmed)) {
+    return { ok: false, error: `${label} phải là số nguyên không âm (VND).` };
+  }
+  const num = Number(trimmed);
+  if (!Number.isSafeInteger(num) || num < 0) {
+    return { ok: false, error: `${label} vượt quá giới hạn cho phép.` };
+  }
+  return { ok: true, value: num };
+}
+
+function formatCellAmount(share) {
+  if (!share) return '—';
+  switch (share.status) {
+    case 'waived':
+    case 'covered':
+      return formatVnd(0);
+    case 'covers_other':
+    case 'advanced':
+    case 'short':
+      return formatVnd(share.amount_paid ?? 0);
+    case 'paid':
+      return formatVnd(share.amount_owed ?? 0);
+    case 'unpaid':
+    default:
+      return share.amount_owed === null || share.amount_owed === undefined
+        ? 'Chưa nhập'
+        : formatVnd(share.amount_owed);
+  }
+}
+
+function formatStatusPill(share) {
+  if (!share) return '';
+  if (share.status === 'short' && Number(share.outstanding || 0) > 0) {
+    return `${EXPENSE_SHARE_STATUS_LABELS.short} ${formatVnd(share.outstanding)}`;
+  }
+  return EXPENSE_SHARE_STATUS_LABELS[share.status] || share.status;
+}
+
+export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged }) {
+  const [data, setData] = useState(null);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState('');
+  const [editingCell, setEditingCell] = useState(null);
+  const [editingItem, setEditingItem] = useState(null);
+
+  const load = useCallback(async ({ silent = false } = {}) => {
+    if (!silent) setLoading(true);
+    try {
+      const result = await planService.actualExpenses(planId);
+      setData(result);
+      setError('');
+    } catch (err) {
+      setError(err.message || 'Không thể tải bảng chi phí thực tế.');
+    } finally {
+      if (!silent) setLoading(false);
+    }
+  }, [planId]);
+
+  useEffect(() => {
+    load({ silent: data !== null });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [planId, reloadKey]);
+
+  const members = useMemo(() => data?.members ?? [], [data]);
+  const items = useMemo(() => data?.items ?? [], [data]);
+  const shares = useMemo(() => data?.shares ?? [], [data]);
+  const summary = data?.summary;
+  const isLeader = Boolean(data?.can_edit);
+
+  const memberById = useMemo(() => {
+    const map = new Map();
+    members.forEach((m) => map.set(m.id, m));
+    return map;
+  }, [members]);
+
+  const shareByKey = useMemo(() => {
+    const map = new Map();
+    shares.forEach((s) => map.set(`${s.plan_member_id}:${s.location_item_id}`, s));
+    return map;
+  }, [shares]);
+
+  const shareById = useMemo(() => {
+    const map = new Map();
+    shares.forEach((s) => map.set(s.id, s));
+    return map;
+  }, [shares]);
+
+  const memberSummaryById = useMemo(() => {
+    const map = new Map();
+    (data?.member_summaries ?? []).forEach((ms) => map.set(ms.plan_member_id, ms));
+    return map;
+  }, [data]);
+
+  const handleUpdated = (nextData) => {
+    setData(nextData);
+    setError('');
+    onChanged?.();
+  };
+
+  if (loading && !data) {
+    return <LoadingStatus label="Đang tải bảng chi phí thực tế..." />;
+  }
+
+  if (error && !data) {
+    return (
+      <div className="actual-expense-error-box">
+        <div className="inline-error">{error}</div>
+        <button type="button" className="btn btn-ghost btn-sm" onClick={() => load()}>
+          Thử lại
+        </button>
+      </div>
+    );
+  }
+
+  if (!data) return null;
+
+  if (items.length === 0) {
+    return (
+      <EmptyState
+        title="Chưa có địa điểm trong lịch trình"
+        message="Hãy thêm địa điểm vào các route để bảng chi phí thực tế tự động khởi tạo cho các thành viên."
+      />
+    );
+  }
+
+  const collectedPercent = summary && summary.total_owed > 0
+    ? Math.min(100, Math.round((summary.collected / summary.total_owed) * 100))
+    : 0;
+
+  return (
+    <div className="actual-expense-panel">
+      {error && <div className="inline-error" role="alert">{error}</div>}
+
+      <div className="actual-expense-toolbar">
+        <div className="actual-expense-legend" aria-label="Chú giải trạng thái đóng tiền">
+          {EXPENSE_SHARE_LEGEND_ORDER.map((status) => (
+            <span key={status} className={`expense-pill status-${status}`}>
+              {EXPENSE_SHARE_STATUS_LABELS[status]}
+            </span>
+          ))}
+        </div>
+        <div className="actual-expense-mode-hint">
+          {isLeader ? (
+            <span>Bấm vào ô để sửa tiền &amp; đổi trạng thái</span>
+          ) : (
+            <span className="actual-expense-readonly-badge">
+              <Icon name="eye" size={14} /> Chế độ chỉ xem
+            </span>
+          )}
+        </div>
+      </div>
+
+      <div className="actual-expense-table-wrap">
+        <table className="actual-expense-table">
+          <thead>
+            <tr>
+              <th scope="col" className="col-member-head">Thành viên</th>
+              {items.map((item) => (
+                <th scope="col" key={item.id} className="col-item-head">
+                  <div className="col-item-head-inner">
+                    <span className="col-item-title" title={item.location_name}>{item.location_name}</span>
+                    {isLeader && (
+                      <button
+                        type="button"
+                        className="col-item-action"
+                        onClick={() => setEditingItem(item)}
+                        title={`Sửa tổng thực tế hoặc chia đều cho ${item.location_name}`}
+                      >
+                        Chia đều
+                      </button>
+                    )}
+                  </div>
+                </th>
+              ))}
+              <th scope="col" className="col-total-head">Đã chi</th>
+              <th scope="col" className="col-balance-head">Còn thiếu/dư</th>
+            </tr>
+          </thead>
+
+          <tbody>
+            {members.map((member, index) => {
+              const ms = memberSummaryById.get(member.id) || {
+                paid: 0, owed: 0, outstanding: 0, refund_due: 0, net_balance: 0,
+              };
+              const tone = AVATAR_TONES[index % AVATAR_TONES.length];
+              const initial = (member.name || member.username || '?').trim().slice(0, 1).toUpperCase();
+
+              return (
+                <tr key={member.id} className={member.status !== 'active' ? 'is-former-member' : ''}>
+                  <th scope="row" className="col-member-cell">
+                    <div className="member-identity">
+                      <span className={`member-avatar tone-${tone}`} aria-hidden="true">{initial}</span>
+                      <div className="member-identity-text">
+                        <strong>{member.name}</strong>
+                        <small>
+                          {MEMBER_ROLE_LABELS[member.role] || member.role}
+                          {member.status !== 'active' && <span className="member-left-tag"> · Đã rời nhóm</span>}
+                        </small>
+                      </div>
+                    </div>
+                  </th>
+
+                  {items.map((item) => {
+                    const share = shareByKey.get(`${member.id}:${item.id}`);
+                    if (!share) {
+                      return <td key={item.id} className="col-share-cell is-empty">—</td>;
+                    }
+
+                    const amountText = formatCellAmount(share);
+                    const pillText = formatStatusPill(share);
+                    const isUnentered = share.status === 'unpaid' && share.amount_owed === null;
+
+                    let tooltip = '';
+                    if (share.status === 'covered' && share.covered_by_share_id) {
+                      const parentShare = shareById.get(share.covered_by_share_id);
+                      const payer = parentShare ? memberById.get(parentShare.plan_member_id) : null;
+                      tooltip = `Được bao bởi ${payer?.name || 'thành viên khác'} (phần ${formatVnd(share.amount_owed ?? 0)})`;
+                    } else if (share.status === 'covers_other' && share.covered_share_ids?.length > 0) {
+                      const names = share.covered_share_ids
+                        .map((cid) => memberById.get(shareById.get(cid)?.plan_member_id)?.name)
+                        .filter(Boolean);
+                      tooltip = `Phần mình ${formatVnd(share.amount_owed ?? 0)} · Bao: ${names.join(', ')}`;
+                    } else if (share.status === 'advanced' && share.refund_due > 0) {
+                      tooltip = `Phần mình ${formatVnd(share.amount_owed ?? 0)} · Được hoàn ${formatVnd(share.refund_due)}`;
+                    }
+
+                    const cellInner = (
+                      <>
+                        <span className={`expense-cell-amount ${isUnentered ? 'is-unentered' : ''}`}>
+                          {amountText}
+                        </span>
+                        <span className={`expense-pill status-${share.status}`}>
+                          {pillText}
+                        </span>
+                      </>
+                    );
+
+                    return (
+                      <td key={item.id} className="col-share-cell">
+                        {isLeader ? (
+                          <button
+                            type="button"
+                            className="expense-cell-btn"
+                            title={tooltip || `Sửa chi phí của ${member.name} tại ${item.location_name}`}
+                            aria-label={`Sửa chi phí của ${member.name} tại ${item.location_name}: ${amountText}, ${pillText}`}
+                            onClick={() => setEditingCell({ share, member, item })}
+                          >
+                            {cellInner}
+                          </button>
+                        ) : (
+                          <div className="expense-cell-static" title={tooltip || undefined}>
+                            {cellInner}
+                          </div>
+                        )}
+                      </td>
+                    );
+                  })}
+
+                  <td className="col-total-cell">
+                    <strong>{formatVnd(ms.paid)}</strong>
+                  </td>
+
+                  <td className="col-balance-cell">
+                    {ms.outstanding > 0 && ms.refund_due > 0 ? (
+                      <div className="balance-stack">
+                        <strong className={ms.net_balance >= 0 ? 'is-credit' : 'is-owing'}>
+                          {ms.net_balance >= 0
+                            ? `+${formatVnd(ms.net_balance)}`
+                            : `-${formatVnd(Math.abs(ms.net_balance))}`}
+                        </strong>
+                        <small>Thiếu {formatVnd(ms.outstanding)} · Hoàn {formatVnd(ms.refund_due)}</small>
+                      </div>
+                    ) : ms.outstanding > 0 ? (
+                      <div className="balance-stack">
+                        <strong className="is-owing">{formatVnd(ms.outstanding)}</strong>
+                        <small>Còn thiếu</small>
+                      </div>
+                    ) : ms.refund_due > 0 ? (
+                      <div className="balance-stack">
+                        <strong className="is-credit">+{formatVnd(ms.refund_due)}</strong>
+                        <small>Được hoàn</small>
+                      </div>
+                    ) : (
+                      <strong className="is-settled">{formatVnd(0)}</strong>
+                    )}
+                  </td>
+                </tr>
+              );
+            })}
+          </tbody>
+
+          <tfoot>
+            <tr>
+              <th scope="row" className="col-member-cell">Tổng thực tế</th>
+              {items.map((item) => (
+                <td key={item.id} className="col-foot-item">
+                  {isLeader ? (
+                    <button
+                      type="button"
+                      className="foot-item-btn"
+                      onClick={() => setEditingItem(item)}
+                      title={`Cập nhật tổng thực tế cho ${item.location_name}`}
+                    >
+                      {item.actual_cost !== null ? formatVnd(item.actual_cost) : '—'}
+                    </button>
+                  ) : (
+                    <span>{item.actual_cost !== null ? formatVnd(item.actual_cost) : '—'}</span>
+                  )}
+                </td>
+              ))}
+              <td className="col-total-cell">
+                <strong>{formatVnd(summary?.total_paid_raw ?? 0)}</strong>
+              </td>
+              <td className="col-balance-cell">
+                <strong className={(summary?.outstanding ?? 0) > 0 ? 'is-owing' : 'is-settled'}>
+                  {formatVnd(summary?.outstanding ?? 0)}
+                </strong>
+              </td>
+            </tr>
+          </tfoot>
+        </table>
+      </div>
+
+      {summary && (
+        <div className="actual-expense-summary-cards" aria-label="Tổng hợp chi phí thực tế">
+          <article className="expense-summary-card">
+            <span>Tổng thực tế</span>
+            <strong>{formatVnd(summary.actual_total_cost)}</strong>
+            {summary.estimated_group_total_cost > 0 && (
+              <small>Dự tính cả nhóm ({summary.active_member_count} người): {formatVnd(summary.estimated_group_total_cost)}</small>
+            )}
+          </article>
+
+          <article className="expense-summary-card is-collected">
+            <span>Đã thu</span>
+            <strong>{formatVnd(summary.collected)}</strong>
+            <div className="expense-progress" role="progressbar" aria-valuenow={collectedPercent} aria-valuemin={0} aria-valuemax={100} aria-label="Tỷ lệ đã thu">
+              <div className="expense-progress-bar" style={{ width: `${collectedPercent}%` }} />
+            </div>
+            <small>
+              {summary.total_owed > 0
+                ? `${collectedPercent}% trên tổng phân bổ ${formatVnd(summary.total_owed)}`
+                : 'Chưa nhập phần đóng của thành viên'}
+            </small>
+          </article>
+
+          <article className="expense-summary-card is-outstanding">
+            <span>Còn thiếu</span>
+            <strong className={summary.outstanding > 0 ? 'is-owing' : 'is-settled'}>
+              {formatVnd(summary.outstanding)}
+            </strong>
+            {summary.refund_due_total > 0 ? (
+              <small className="is-credit">Cần hoàn ứng trước: {formatVnd(summary.refund_due_total)}</small>
+            ) : (
+              <small>
+                {summary.outstanding > 0
+                  ? 'Tính từ các ô Chưa đóng và Thiếu'
+                  : 'Các khoản phân bổ đã được đóng đủ'}
+              </small>
+            )}
+          </article>
+        </div>
+      )}
+
+      {isLeader && editingCell && (
+        <ShareEditorModal
+          planId={planId}
+          share={editingCell.share}
+          member={editingCell.member}
+          item={editingCell.item}
+          siblingShares={shares.filter((s) => s.location_item_id === editingCell.item.id)}
+          memberById={memberById}
+          onClose={() => setEditingCell(null)}
+          onSaved={(nextData) => {
+            setEditingCell(null);
+            handleUpdated(nextData);
+          }}
+        />
+      )}
+
+      {isLeader && editingItem && (
+        <ItemActualCostModal
+          planId={planId}
+          item={editingItem}
+          activeMemberCount={summary?.active_member_count ?? 1}
+          onClose={() => setEditingItem(null)}
+          onSaved={(nextData) => {
+            setEditingItem(null);
+            handleUpdated(nextData);
+          }}
+        />
+      )}
+    </div>
+  );
+}
+
+function ShareEditorModal({ planId, share, member, item, siblingShares, memberById, onClose, onSaved }) {
+  const [status, setStatus] = useState(share.status);
+  const [amountOwed, setAmountOwed] = useState(
+    share.amount_owed === null || share.amount_owed === undefined ? '' : String(share.amount_owed),
+  );
+  const [amountPaid, setAmountPaid] = useState(String(share.amount_paid ?? 0));
+  const [coveredShareIds, setCoveredShareIds] = useState(share.covered_share_ids ?? []);
+  const [coveredByShareId, setCoveredByShareId] = useState(
+    share.covered_by_share_id ? String(share.covered_by_share_id) : '',
+  );
+  const [saving, setSaving] = useState(false);
+  const [formError, setFormError] = useState('');
+
+  const otherShares = useMemo(
+    () => siblingShares.filter((s) => s.id !== share.id),
+    [siblingShares, share.id],
+  );
+
+  // Các thành viên có thể được bao (không phải waived hoặc covers_other).
+  const coverableShares = useMemo(
+    () => otherShares.filter((s) => s.status !== 'waived' && s.status !== 'covers_other'),
+    [otherShares],
+  );
+
+  // Các thành viên có thể làm người bao (không phải waived hoặc covered).
+  const payerCandidates = useMemo(
+    () => otherShares.filter((s) => s.status !== 'waived' && s.status !== 'covered'),
+    [otherShares],
+  );
+
+  const toggleCoveredId = (targetId) => {
+    setCoveredShareIds((prev) => (
+      prev.includes(targetId) ? prev.filter((id) => id !== targetId) : [...prev, targetId]
+    ));
+  };
+
+  const handleStatusChange = (nextStatus) => {
+    setStatus(nextStatus);
+    setFormError('');
+    if (nextStatus === 'waived') {
+      setAmountOwed('0');
+      setAmountPaid('0');
+    } else if (nextStatus === 'unpaid' || nextStatus === 'covered') {
+      setAmountPaid('0');
+    } else if (nextStatus === 'paid') {
+      setAmountPaid(amountOwed || '0');
+    }
+  };
+
+  const owedNum = /^\d+$/.test(amountOwed.trim()) ? Number(amountOwed.trim()) : null;
+  const paidNum = /^\d+$/.test(amountPaid.trim()) ? Number(amountPaid.trim()) : null;
+
+  const coversPreviewTotal = useMemo(() => {
+    if (status !== 'covers_other') return 0;
+    const coveredSum = coveredShareIds.reduce((acc, cid) => {
+      const target = siblingShares.find((s) => s.id === cid);
+      return acc + Number(target?.amount_owed || 0);
+    }, 0);
+    return (owedNum ?? 0) + coveredSum;
+  }, [status, coveredShareIds, siblingShares, owedNum]);
+
+  const submit = async (event) => {
+    event.preventDefault();
+    setFormError('');
+
+    const payload = { status };
+
+    if (status === 'waived') {
+      payload.amount_owed = 0;
+      payload.amount_paid = 0;
+    } else {
+      const parsedOwed = parseNonNegativeInput(amountOwed, {
+        allowEmpty: status === 'unpaid',
+        label: 'Số tiền phải đóng',
+      });
+      if (!parsedOwed.ok) {
+        setFormError(parsedOwed.error);
+        return;
+      }
+      payload.amount_owed = parsedOwed.value;
+
+      if (status === 'short') {
+        if (parsedOwed.value === null || parsedOwed.value <= 0) {
+          setFormError('Số tiền phải đóng phải lớn hơn 0 khi chọn trạng thái Thiếu.');
+          return;
+        }
+        const parsedPaid = parseNonNegativeInput(amountPaid, { label: 'Số tiền đã đóng' });
+        if (!parsedPaid.ok) {
+          setFormError(parsedPaid.error);
+          return;
+        }
+        if (parsedPaid.value <= 0 || parsedPaid.value >= parsedOwed.value) {
+          setFormError('Số tiền đã đóng phải lớn hơn 0 và nhỏ hơn số tiền phải đóng.');
+          return;
+        }
+        payload.amount_paid = parsedPaid.value;
+      } else if (status === 'advanced') {
+        const parsedPaid = parseNonNegativeInput(amountPaid, { label: 'Số tiền ứng trước' });
+        if (!parsedPaid.ok) {
+          setFormError(parsedPaid.error);
+          return;
+        }
+        if (parsedPaid.value < parsedOwed.value) {
+          setFormError('Số tiền ứng trước phải lớn hơn hoặc bằng số tiền phải đóng.');
+          return;
+        }
+        payload.amount_paid = parsedPaid.value;
+      } else if (status === 'covers_other') {
+        if (coveredShareIds.length === 0) {
+          setFormError('Vui lòng chọn ít nhất 1 thành viên được bao.');
+          return;
+        }
+        payload.covered_share_ids = coveredShareIds;
+      } else if (status === 'covered') {
+        if (!coveredByShareId) {
+          setFormError('Vui lòng chọn thành viên bao cho ô này.');
+          return;
+        }
+        payload.covered_by_share_id = Number(coveredByShareId);
+      }
+    }
+
+    setSaving(true);
+    try {
+      const updated = await planService.updateExpenseShare(planId, share.id, payload);
+      onSaved(updated);
+    } catch (err) {
+      setFormError(err.message || 'Không thể cập nhật ô chi phí.');
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  return (
+    <Modal title="Cập nhật ô chi phí" onClose={onClose}>
+      <div className="share-modal-context">
+        <strong>{member.name}</strong>
+        <span>{item.location_name}</span>
+      </div>
+
+      {formError && <div className="inline-error" role="alert">{formError}</div>}
+
+      <form onSubmit={submit} className="share-modal-form">
+        <fieldset className="share-status-picker">
+          <legend>Trạng thái đóng tiền</legend>
+          <div className="share-status-grid">
+            {EXPENSE_SHARE_STATUSES.map((code) => (
+              <button
+                key={code}
+                type="button"
+                aria-pressed={status === code}
+                className={`share-status-option status-${code} ${status === code ? 'is-selected' : ''}`}
+                onClick={() => handleStatusChange(code)}
+              >
+                {EXPENSE_SHARE_STATUS_LABELS[code]}
+              </button>
+            ))}
+          </div>
+        </fieldset>
+
+        {status !== 'waived' ? (
+          <label className="field">
+            <span>Phần phải đóng (VND)</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={amountOwed}
+              onChange={(event) => setAmountOwed(event.target.value)}
+              placeholder={status === 'unpaid' ? 'Để trống nếu chưa nhập' : 'Nhập số nguyên VND'}
+            />
+          </label>
+        ) : (
+          <p className="share-modal-note">
+            Ô ở trạng thái <strong>Miễn phí</strong> sẽ đặt phần phải đóng = 0đ và loại khỏi tổng nhóm.
+          </p>
+        )}
+
+        {(status === 'short' || status === 'advanced') && (
+          <label className="field">
+            <span>{status === 'short' ? 'Số tiền đã đóng thực tế (VND)' : 'Tổng tiền đã ứng trước (VND)'}</span>
+            <input
+              type="text"
+              inputMode="numeric"
+              value={amountPaid}
+              onChange={(event) => setAmountPaid(event.target.value)}
+              placeholder="Nhập số nguyên VND"
+            />
+            {status === 'short' && owedNum !== null && paidNum !== null && paidNum > 0 && paidNum < owedNum && (
+              <small className="share-calc-hint is-owing">Còn thiếu: {formatVnd(owedNum - paidNum)}</small>
+            )}
+            {status === 'advanced' && owedNum !== null && paidNum !== null && paidNum >= owedNum && (
+              <small className="share-calc-hint is-credit">Được nhóm hoàn lại: {formatVnd(paidNum - owedNum)}</small>
+            )}
+          </label>
+        )}
+
+        {status === 'covers_other' && (
+          <div className="share-relation-box">
+            <span className="share-relation-label">Chọn thành viên được bao (cùng địa điểm)</span>
+            {coverableShares.length === 0 ? (
+              <p className="share-modal-note">Chưa có thành viên khác hợp lệ để chọn bao ở địa điểm này.</p>
+            ) : (
+              <div className="share-cover-list">
+                {coverableShares.map((target) => {
+                  const targetMember = memberById.get(target.plan_member_id);
+                  const checked = coveredShareIds.includes(target.id);
+                  const missingOwed = target.amount_owed === null || target.amount_owed === undefined;
+                  return (
+                    <label key={target.id} className={`share-cover-option ${missingOwed ? 'is-disabled' : ''}`}>
+                      <input
+                        type="checkbox"
+                        checked={checked}
+                        disabled={missingOwed}
+                        onChange={() => toggleCoveredId(target.id)}
+                      />
+                      <span>{targetMember?.name || `Thành viên #${target.plan_member_id}`}</span>
+                      <small>{missingOwed ? 'Chưa nhập tiền' : formatVnd(target.amount_owed)}</small>
+                    </label>
+                  );
+                })}
+              </div>
+            )}
+            <p className="share-calc-hint">
+              Tổng tiền {member.name} phải trả (tự tính): <strong>{formatVnd(coversPreviewTotal)}</strong>
+            </p>
+          </div>
+        )}
+
+        {status === 'covered' && (
+          <label className="field">
+            <span>Được bao bởi thành viên</span>
+            <select value={coveredByShareId} onChange={(event) => setCoveredByShareId(event.target.value)}>
+              <option value="">-- Chọn người bao --</option>
+              {payerCandidates.map((candidate) => {
+                const candidateMember = memberById.get(candidate.plan_member_id);
+                return (
+                  <option key={candidate.id} value={candidate.id}>
+                    {candidateMember?.name || `Thành viên #${candidate.plan_member_id}`}
+                    {candidate.amount_owed === null ? ' (chưa nhập tiền)' : ` (${formatVnd(candidate.amount_owed)})`}
+                  </option>
+                );
+              })}
+            </select>
+          </label>
+        )}
+
+        {share.paid_at && (
+          <p className="share-modal-meta">Cập nhật đóng tiền gần nhất: {String(share.paid_at).slice(0, 16).replace('T', ' ')}</p>
+        )}
+
+        <div className="modal-actions">
+          <button type="button" className="btn btn-ghost" onClick={onClose} disabled={saving}>Hủy</button>
+          <button type="submit" className="btn btn-primary" disabled={saving}>
+            {saving ? 'Đang lưu...' : 'Lưu thay đổi'}
+          </button>
+        </div>
+      </form>
+    </Modal>
+  );
+}
+
+function ItemActualCostModal({ planId, item, activeMemberCount, onClose, onSaved }) {
+  const [actualCost, setActualCost] = useState(
+    item.actual_cost === null || item.actual_cost === undefined ? '' : String(item.actual_cost),
+  );
+  const [busy, setBusy] = useState('');
+  const [formError, setFormError] = useState('');
+
+  const suggestedGroupCost = Number(item.estimated_cost || 0) * Math.max(1, activeMemberCount);
+
+  const saveTotalOnly = async () => {
+    setFormError('');
+    const parsed = parseNonNegativeInput(actualCost, { allowEmpty: true, label: 'Tổng chi phí thực tế' });
+    if (!parsed.ok) {
+      setFormError(parsed.error);
+      return;
+    }
+    setBusy('save');
+    try {
+      const updated = await planService.updateItemActualCost(planId, item.id, { actual_cost: parsed.value });
+      onSaved(updated);
+    } catch (err) {
+      setFormError(err.message || 'Không thể cập nhật tổng chi phí địa điểm.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const saveAndSplit = async () => {
+    setFormError('');
+    const parsed = parseNonNegativeInput(actualCost, { allowEmpty: false, label: 'Tổng chi phí thực tế' });
+    if (!parsed.ok) {
+      setFormError(parsed.error);
+      return;
+    }
+    setBusy('split');
+    try {
+      const updated = await planService.splitItemEvenly(planId, item.id, { actual_cost: parsed.value });
+      onSaved(updated);
+    } catch (err) {
+      setFormError(err.message || 'Không thể chia đều chi phí địa điểm.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <Modal title="Chi phí thực tế địa điểm" onClose={onClose}>
+      <div className="share-modal-context">
+        <strong>{item.location_name}</strong>
+        <span>
+          Dự tính {formatVnd(item.estimated_cost ?? 0)}/người
+          {suggestedGroupCost > 0 ? ` · Cả nhóm (${activeMemberCount} người): ${formatVnd(suggestedGroupCost)}` : ''}
+        </span>
+      </div>
+
+      {formError && <div className="inline-error" role="alert">{formError}</div>}
+
+      <label className="field">
+        <span>Tổng chi thực tế cả nhóm (VND)</span>
+        <input
+          type="text"
+          inputMode="numeric"
+          value={actualCost}
+          onChange={(event) => setActualCost(event.target.value)}
+          placeholder="Nhập tổng tiền VND của cả nhóm"
+        />
+      </label>
+
+      {suggestedGroupCost > 0 && (
+        <button
+          type="button"
+          className="btn btn-ghost btn-sm item-cost-suggest-btn"
+          onClick={() => setActualCost(String(suggestedGroupCost))}
+        >
+          Điền theo dự tính cả nhóm ({formatVnd(suggestedGroupCost)})
+        </button>
+      )}
+
+      <p className="share-modal-note">
+        Nút <strong>Chia đều cho nhóm</strong> sẽ chia tổng này cho các thành viên đang hoạt động (trừ ô Miễn phí), phần dư lẻ cộng +1đ cho các thành viên đầu danh sách.
+      </p>
+
+      <div className="modal-actions">
+        <button type="button" className="btn btn-ghost" onClick={onClose} disabled={Boolean(busy)}>Hủy</button>
+        <button type="button" className="btn btn-ghost" onClick={saveTotalOnly} disabled={Boolean(busy)}>
+          {busy === 'save' ? 'Đang lưu...' : 'Chỉ lưu tổng'}
+        </button>
+        <button type="button" className="btn btn-primary" onClick={saveAndSplit} disabled={Boolean(busy)}>
+          {busy === 'split' ? 'Đang chia đều...' : 'Chia đều cho nhóm'}
+        </button>
+      </div>
+    </Modal>
+  );
+}

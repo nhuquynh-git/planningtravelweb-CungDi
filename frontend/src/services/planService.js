@@ -36,6 +36,10 @@ export const planService = {
     return unwrap(api.upload(`/plans/${id}/photo`, form));
   },
   cost: (id) => unwrap(api.get(`/plans/${id}/cost`)),
+  actualExpenses: (id) => unwrap(api.get(`/plans/${id}/expenses`)),
+  updateExpenseShare: (planId, shareId, payload) => unwrap(api.put(`/plans/${planId}/expenses/shares/${shareId}`, payload)),
+  updateItemActualCost: (planId, itemId, payload) => unwrap(api.put(`/plans/${planId}/expenses/items/${itemId}`, payload)),
+  splitItemEvenly: (planId, itemId, payload = {}) => unwrap(api.post(`/plans/${planId}/expenses/items/${itemId}/split-equal`, payload)),
   like: (id) => unwrap(api.post(`/plans/${id}/likes`, {})),
   unlike: (id) => unwrap(api.delete(`/plans/${id}/likes`)),
   save: (id) => unwrap(api.post(`/plans/${id}/saves`, {})),
