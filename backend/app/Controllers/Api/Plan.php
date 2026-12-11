@@ -395,6 +395,10 @@ class Plan extends BaseApiController
             $errors = null;
             if ($status === 409 && $e->getMessage() === CreditService::NO_CREDITS_MESSAGE) {
                 $errors = ['code' => CreditService::ERROR_NO_CREDITS];
+            } elseif ($status === 409 && $e->getMessage() === PlanService::ALREADY_PREMIUM_MESSAGE) {
+                $errors = ['code' => PlanService::ERROR_ALREADY_PREMIUM];
+            } elseif ($status === 403 && $e->getMessage() === PlanService::NOT_LEADER_UPGRADE_MESSAGE) {
+                $errors = ['code' => PlanService::ERROR_FORBIDDEN_NOT_LEADER];
             }
 
             return $this->error($e->getMessage(), $status, $errors);

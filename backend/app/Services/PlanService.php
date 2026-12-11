@@ -17,6 +17,11 @@ use CodeIgniter\HTTP\Files\UploadedFile;
  */
 class PlanService
 {
+    public const ERROR_ALREADY_PREMIUM      = 'ALREADY_PREMIUM';
+    public const ALREADY_PREMIUM_MESSAGE    = 'Plan đã là Premium';
+    public const ERROR_FORBIDDEN_NOT_LEADER = 'FORBIDDEN_NOT_LEADER';
+    public const NOT_LEADER_UPGRADE_MESSAGE = 'Chỉ trưởng nhóm được nâng cấp plan';
+
     private const VALID_PLAN_TYPES = [
         'resort', 'eco', 'adventure', 'entertainment', 'food_shopping', 'mice',
         'culture', 'sport', 'nghi_duong', 'sinh_thai', 'kham_pha', 'mao_hiem', 'giai_tri',
@@ -27,14 +32,17 @@ class PlanService
     private RouteModel $routes;
     private LocationItemModel $items;
     private CreditService $credits;
+    /** @var callable|null */
+    private $distanceCalculator;
 
-    public function __construct(?CreditService $credits = null)
+    public function __construct(?CreditService $credits = null, ?callable $distanceCalculator = null)
     {
-        $this->db      = \Config\Database::connect();
-        $this->plans   = new PlanModel();
-        $this->routes  = new RouteModel();
-        $this->items   = new LocationItemModel();
-        $this->credits = $credits ?? new CreditService();
+        $this->db                 = \Config\Database::connect();
+        $this->plans              = new PlanModel();
+        $this->routes             = new RouteModel();
+        $this->items              = new LocationItemModel();
+        $this->credits            = $credits ?? new CreditService();
+        $this->distanceCalculator = $distanceCalculator;
     }
 
     /**
@@ -229,11 +237,17 @@ class PlanService
     }
 
     /**
-     * Nâng cấp plan Standard lên Premium (US-23, SPEC §7).
+     * Nâng cấp plan Standard lên Premium (US-23, SPEC §7.2).
      * Một transaction: trừ 1 lượt + ghi sổ + đổi tier + tạo ô chi phí trống + thông báo.
-     * Không hạ cấp, không hoàn lượt khi trưởng nhóm tự xóa plan.
+     * Sau transaction mới tính quãng đường để lỗi tính quãng đường không hoàn tác nâng cấp (AC-UP-09).
+     * Không hạ cấp, không hoàn lượt khi trưởng nhóm tự xóa plan, giữ nguyên ai_messages_used.
      *
-     * @return array{plan:array<string,mixed>,balance:int}
+     * @return array{
+     *   plan:array<string,mixed>,
+     *   balance:int,
+     *   created_expense_shares:int,
+     *   distance_summary:array<string,mixed>
+     * }
      */
     public function upgradeToPremium(int $planId, int $userId): array
     {
@@ -243,14 +257,15 @@ class PlanService
         }
         $ownerId = (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0);
         if ($ownerId !== $userId) {
-            throw new \RuntimeException('Chỉ trưởng nhóm được nâng cấp plan', 403);
+            throw new \RuntimeException(self::NOT_LEADER_UPGRADE_MESSAGE, 403);
         }
 
-        $now = date('Y-m-d H:i:s');
+        $now           = date('Y-m-d H:i:s');
+        $createdShares = 0;
 
         $this->db->transBegin();
         try {
-            // Khóa plan để hai tab bấm cùng lúc không nâng cấp/trừ lượt hai lần.
+            // Khóa plan để hai tab bấm cùng lúc không nâng cấp/trừ lượt hai lần (AC-UP-07).
             $locked = $this->db->query(
                 'SELECT id, plan_tier, status, title FROM plans WHERE id = ? FOR UPDATE',
                 [$planId]
@@ -262,11 +277,11 @@ class PlanService
                 throw new \RuntimeException('Plan này không thể nâng cấp lúc này', 409);
             }
             if (($locked['plan_tier'] ?? 'standard') === 'premium') {
-                throw new \RuntimeException('Plan đã là Premium', 409);
+                throw new \RuntimeException(self::ALREADY_PREMIUM_MESSAGE, 409);
             }
 
             // Trừ lượt trước: hết lượt thì rollback, plan vẫn Standard.
-            $balance = (new CreditService())->consumeForUpgrade($userId, $planId);
+            $balance = $this->credits->consumeForUpgrade($userId, $planId);
 
             if (! $this->db->table('plans')->where('id', $planId)->update([
                 'plan_tier'   => 'premium',
@@ -276,16 +291,27 @@ class PlanService
                 throw new \RuntimeException('Không thể nâng cấp plan', 500);
             }
 
-            (new ExpenseService())->ensureBlankSharesForPlan($planId, $now);
+            $createdShares = (new ExpenseService())->ensureBlankSharesForPlan($planId, $now);
             (new NotificationService())->notifyPlanUpgraded($planId, $userId, (string) ($locked['title'] ?? ''));
 
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể hoàn tất giao dịch nâng cấp plan', 500);
+            }
             $this->db->transCommit();
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
         }
 
-        return ['plan' => $this->detail($planId, $userId), 'balance' => $balance];
+        // Tính quãng đường SAU transaction: lỗi tính toán tuyệt đối không hoàn tác nâng cấp (AC-UP-04, AC-UP-09).
+        $distanceSummary = $this->recalculatePlanDistancesAfterUpgrade($planId);
+
+        return [
+            'plan'                   => $this->detail($planId, $userId),
+            'balance'                => $balance,
+            'created_expense_shares' => $createdShares,
+            'distance_summary'       => $distanceSummary,
+        ];
     }
 
     /**
@@ -1795,6 +1821,204 @@ class PlanService
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /**
+     * Tính lại quãng đường & thời gian từ điểm mốc cho các route sau khi nâng cấp Premium (SPEC §7.2, AC-UP-04/09).
+     * Chạy ngoài transaction: lỗi tính toán chỉ được ghi nhận trong kết quả trả về, không làm hỏng nâng cấp.
+     *
+     * @return array{
+     *   status:string,
+     *   calculated_routes:int,
+     *   routes_without_anchor:list<array{id:int,name:string,day_number:int}>,
+     *   failed_routes:list<array{id:int,name:string,day_number:int,reason:string}>,
+     *   needs_anchor_prompt:bool,
+     *   has_error:bool
+     * }
+     */
+    private function recalculatePlanDistancesAfterUpgrade(int $planId): array
+    {
+        $routes = $this->routes->where('plan_id', $planId)
+            ->orderBy('day_number', 'asc')->orderBy('order_index', 'asc')->findAll();
+
+        $calculatedRoutes    = 0;
+        $routesWithItems     = 0;
+        $routesWithoutAnchor = [];
+        $failedRoutes        = [];
+        $now                 = date('Y-m-d H:i:s');
+
+        foreach ($routes as $route) {
+            $routeId   = (int) $route['id'];
+            $routeMeta = [
+                'id'         => $routeId,
+                'name'       => (string) ($route['name'] ?? ('Ngày ' . ($route['day_number'] ?? $route['order_index'] ?? 1))),
+                'day_number' => (int) ($route['day_number'] ?? $route['order_index'] ?? 1),
+            ];
+
+            $items = $this->db->table('location_items li')
+                ->select('li.id, li.is_anchor, li.travel_mode, li.order_index, l.lat, l.lng')
+                ->join('locations l', 'l.id = li.location_id')
+                ->where('li.route_id', $routeId)
+                ->orderBy('li.order_index', 'asc')
+                ->get()->getResultArray();
+
+            if ($items === []) {
+                continue;
+            }
+            $routesWithItems++;
+
+            $anchor = $this->resolveRouteAnchor($route, $items);
+            if ($anchor === null) {
+                $routesWithoutAnchor[] = $routeMeta;
+                continue;
+            }
+
+            try {
+                // Đồng bộ routes.anchor_item_id nếu trước đó chỉ mới đánh dấu location_items.is_anchor.
+                if ((int) ($route['anchor_item_id'] ?? 0) !== (int) $anchor['id']) {
+                    $this->db->table('routes')->where('id', $routeId)->update([
+                        'anchor_item_id' => (int) $anchor['id'],
+                        'updated_at'     => $now,
+                    ]);
+                }
+
+                $totalMeters  = 0;
+                $totalMinutes = 0;
+
+                foreach ($items as $item) {
+                    $itemId = (int) $item['id'];
+                    if ($itemId === (int) $anchor['id']) {
+                        $distM  = 0;
+                        $durMin = 0;
+                    } else {
+                        $segment = $this->calculateSegmentDistance($anchor, $item, $route);
+                        $distM   = max(0, (int) ($segment['distance_m'] ?? 0));
+                        $durMin  = max(0, (int) ($segment['duration_min'] ?? 0));
+                    }
+
+                    $this->db->table('location_items')->where('id', $itemId)->update([
+                        'distance_from_anchor_m'   => $distM,
+                        'duration_from_anchor_min' => $durMin,
+                        'updated_at'               => $now,
+                    ]);
+
+                    $totalMeters  += $distM;
+                    $totalMinutes += $durMin;
+                }
+
+                $this->db->table('routes')->where('id', $routeId)->update([
+                    'total_distance'         => round($totalMeters / 1000, 2),
+                    'total_duration_minutes' => $totalMinutes,
+                    'updated_at'             => $now,
+                ]);
+                $calculatedRoutes++;
+            } catch (\Throwable $e) {
+                log_message('warning', sprintf(
+                    'Không tính được quãng đường sau nâng cấp cho plan=%d route=%d: %s',
+                    $planId,
+                    $routeId,
+                    $e->getMessage()
+                ));
+                $failedRoutes[] = $routeMeta + ['reason' => $e->getMessage()];
+            }
+        }
+
+        if ($routesWithItems === 0) {
+            $status = 'no_routes';
+        } elseif ($failedRoutes !== []) {
+            $status = $calculatedRoutes > 0 ? 'partial_failed' : 'failed';
+        } elseif ($routesWithoutAnchor !== []) {
+            $status = $calculatedRoutes > 0 ? 'partial_needs_anchor' : 'needs_anchor';
+        } else {
+            $status = 'calculated';
+        }
+
+        return [
+            'status'                => $status,
+            'calculated_routes'     => $calculatedRoutes,
+            'routes_without_anchor' => $routesWithoutAnchor,
+            'failed_routes'         => $failedRoutes,
+            'needs_anchor_prompt'   => $routesWithoutAnchor !== [],
+            'has_error'             => $failedRoutes !== [],
+        ];
+    }
+
+    /**
+     * @param array<string,mixed> $route
+     * @param list<array<string,mixed>> $items
+     * @return array<string,mixed>|null
+     */
+    private function resolveRouteAnchor(array $route, array $items): ?array
+    {
+        $anchorId = (int) ($route['anchor_item_id'] ?? 0);
+        if ($anchorId > 0) {
+            foreach ($items as $item) {
+                if ((int) $item['id'] === $anchorId) {
+                    return $item;
+                }
+            }
+        }
+
+        foreach ($items as $item) {
+            if (! empty($item['is_anchor'])) {
+                return $item;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Tính khoảng cách/thời gian từ điểm mốc tới 1 địa điểm từ tọa độ đã lưu (không gọi Google Maps API).
+     *
+     * @param array<string,mixed> $anchor
+     * @param array<string,mixed> $item
+     * @param array<string,mixed> $route
+     * @return array{distance_m:int,duration_min:int}
+     */
+    private function calculateSegmentDistance(array $anchor, array $item, array $route): array
+    {
+        if ($this->distanceCalculator !== null) {
+            $custom = ($this->distanceCalculator)($anchor, $item, $route);
+            if (! is_array($custom) || ! isset($custom['distance_m'], $custom['duration_min'])) {
+                throw new \RuntimeException('Dữ liệu quãng đường trả về không hợp lệ');
+            }
+
+            return [
+                'distance_m'   => max(0, (int) $custom['distance_m']),
+                'duration_min' => max(0, (int) $custom['duration_min']),
+            ];
+        }
+
+        if ($anchor['lat'] === null || $anchor['lng'] === null || $item['lat'] === null || $item['lng'] === null) {
+            throw new \RuntimeException('Thiếu tọa độ địa điểm để tính quãng đường');
+        }
+
+        $lat1 = deg2rad((float) $anchor['lat']);
+        $lng1 = deg2rad((float) $anchor['lng']);
+        $lat2 = deg2rad((float) $item['lat']);
+        $lng2 = deg2rad((float) $item['lng']);
+
+        $dLat = $lat2 - $lat1;
+        $dLng = $lng2 - $lng1;
+        $a    = sin($dLat / 2) ** 2 + cos($lat1) * cos($lat2) * (sin($dLng / 2) ** 2);
+        $c    = 2 * atan2(sqrt($a), sqrt(max(0.0, 1.0 - $a)));
+
+        // Nhân hệ số đường đi 1.25 để ước lượng thực tế hơn đường chim bay.
+        $distanceM = (int) round(6371000.0 * $c * 1.25);
+
+        $mode = (string) ($item['travel_mode'] ?? 'motorbike');
+        $metersPerMinute = match ($mode) {
+            'car'     => 600.0, // ~36 km/h nội đô/liên tỉnh trung bình
+            'walking' => 80.0,  // ~4.8 km/h
+            default   => 500.0, // motorbike ~30 km/h
+        };
+        $durationMin = $distanceM === 0 ? 0 : max(1, (int) round($distanceM / $metersPerMinute));
+
+        return [
+            'distance_m'   => $distanceM,
+            'duration_min' => $durationMin,
+        ];
+    }
 
     /** Chuẩn hóa/validate idempotency_key phía client gửi khi tạo plan (8–64 ký tự). */
     private function normalizeIdempotencyKey(mixed $value): ?string
