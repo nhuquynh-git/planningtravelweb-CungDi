@@ -1,0 +1,684 @@
+This file is a merged representation of a subset of the codebase, containing files not matching ignore patterns, combined into a single document by Repomix.
+
+================================================================
+File Summary
+================================================================
+
+Purpose:
+--------
+This file contains a packed representation of a subset of the repository's contents that is considered the most important context.
+It is designed to be easily consumable by AI systems for analysis, code review,
+or other automated processes.
+
+File Format:
+------------
+The content is organized as follows:
+1. This summary section
+2. Repository information
+3. Directory structure
+4. Repository files (if enabled)
+5. Multiple file entries, each consisting of:
+  a. A separator line (================)
+  b. The file path (File: path/to/file)
+  c. Another separator line
+  d. The full contents of the file
+  e. A blank line
+
+Usage Guidelines:
+-----------------
+- This file should be treated as read-only. Any changes should be made to the
+  original repository files, not this packed version.
+- When processing this file, use the file path to distinguish
+  between different files in the repository.
+- Be aware that this file may contain sensitive information. Handle it with
+  the same level of security as you would the original repository.
+
+Notes:
+------
+- Some files may have been excluded based on .gitignore rules and Repomix's configuration
+- Binary files are not included in this packed representation. Please refer to the Repository Structure section for a complete list of file paths, including binary files
+- Files matching these patterns are excluded: .git, node_modules, vendor, target, dist, build, .agents, .claude, .github, .specify
+- Files matching patterns in .gitignore are excluded
+- Files matching default ignore patterns are excluded
+- Files are sorted by Git change count (files with more changes are at the bottom)
+
+
+================================================================
+Directory Structure
+================================================================
+.opencode/
+  skills/
+    banner-design/
+      references/
+        banner-sizes-and-styles.md
+      SKILL.md
+    brand/
+      references/
+        approval-checklist.md
+        asset-organization.md
+        brand-guideline-template.md
+        color-palette-management.md
+        consistency-checklist.md
+        logo-usage-rules.md
+        messaging-framework.md
+        typography-specifications.md
+        update.md
+        visual-identity.md
+        voice-framework.md
+      scripts/
+        tests/
+          test_sync_brand_to_tokens.py
+        extract-colors.cjs
+        inject-brand-context.cjs
+        sync-brand-to-tokens.cjs
+        validate-asset.cjs
+      templates/
+        brand-guidelines-starter.md
+      SKILL.md
+    design/
+      data/
+        cip/
+          deliverables.csv
+          industries.csv
+          mockup-contexts.csv
+          styles.csv
+        icon/
+          styles.csv
+        logo/
+          colors.csv
+          industries.csv
+          styles.csv
+      references/
+        banner-sizes-and-styles.md
+        cip-deliverable-guide.md
+        cip-design.md
+        cip-prompt-engineering.md
+        cip-style-guide.md
+        design-routing.md
+        icon-design.md
+        logo-color-psychology.md
+        logo-design.md
+        logo-prompt-engineering.md
+        logo-style-guide.md
+        slides-copywriting-formulas.md
+        slides-create.md
+        slides-html-template.md
+        slides-layout-patterns.md
+        slides-strategies.md
+        slides.md
+        social-photos-design.md
+      scripts/
+        cip/
+          core.py
+          generate.py
+          render-html.py
+          search.py
+        icon/
+          generate.py
+        logo/
+          core.py
+          generate.py
+          search.py
+      SKILL.md
+    design-system/
+      data/
+        slide-backgrounds.csv
+        slide-charts.csv
+        slide-color-logic.csv
+        slide-copy.csv
+        slide-layout-logic.csv
+        slide-layouts.csv
+        slide-strategies.csv
+        slide-typography.csv
+      references/
+        component-specs.md
+        component-tokens.md
+        primitive-tokens.md
+        semantic-tokens.md
+        states-and-variants.md
+        tailwind-integration.md
+        token-architecture.md
+      scripts/
+        tests/
+          test_validate_tokens.py
+        embed-tokens.cjs
+        fetch-background.py
+        generate-slide.py
+        generate-tokens.cjs
+        html-token-validator.py
+        search-slides.py
+        slide_search_core.py
+        slide-token-validator.py
+        validate-tokens.cjs
+      templates/
+        design-tokens-starter.json
+      SKILL.md
+    slides/
+      references/
+        copywriting-formulas.md
+        create.md
+        html-template.md
+        layout-patterns.md
+        slide-strategies.md
+      SKILL.md
+    ui-styling/
+      references/
+        canvas-design-system.md
+        shadcn-accessibility.md
+        shadcn-components.md
+        shadcn-theming.md
+        tailwind-customization.md
+        tailwind-responsive.md
+        tailwind-utilities.md
+      scripts/
+        tests/
+          coverage-ui.json
+          requirements.txt
+          test_shadcn_add.py
+          test_tailwind_config_gen.py
+        requirements.txt
+        shadcn_add.py
+        tailwind_config_gen.py
+      LICENSE.txt
+      SKILL.md
+    ui-ux-pro-max/
+      data/
+        stacks/
+          angular.csv
+          astro.csv
+          avalonia.csv
+          flutter.csv
+          html-tailwind.csv
+          javafx.csv
+          jetpack-compose.csv
+          laravel.csv
+          nextjs.csv
+          nuxt-ui.csv
+          nuxtjs.csv
+          react-native.csv
+          react.csv
+          shadcn.csv
+          svelte.csv
+          swiftui.csv
+          threejs.csv
+          uno.csv
+          uwp.csv
+          vue.csv
+          winui.csv
+          wpf.csv
+        app-interface.csv
+        catalog-summary.json
+        charts.csv
+        colors.csv
+        data-provenance.json
+        google-font-licenses.json
+        google-fonts.csv
+        icons.csv
+        landing.csv
+        motion.csv
+        phosphor-icons-upstream.json
+        products.csv
+        react-performance.csv
+        styles.csv
+        typography.csv
+        ui-reasoning.csv
+        ux-guidelines.csv
+      scripts/
+        tests/
+          fixtures/
+            catalogs/
+              google-api.json
+              google-catalog.json
+              google-existing.csv
+              google-metadata.json
+              google-overrides.json
+              icons-curated.csv
+              phosphor-core.json
+              phosphor-package.json
+              phosphor-react-exports.json
+              phosphor-react-package.json
+            relevance-baseline.json
+            relevance-cases.json
+            relevance-thresholds.json
+          test_catalog_refresh.py
+          test_core_data_quality.py
+          test_core.py
+          test_data_contracts.py
+          test_design_system_mode.py
+          test_native_desktop_stack_freshness.py
+          test_relevance_evaluator.py
+          test_style_taxonomy.py
+          test_text_layout_resilience.py
+          test_web_stack_freshness.py
+        core.py
+        design_system.py
+        reasoning_contract.py
+        search.py
+        validate_data.py
+      SKILL.md
+backend/
+  app/
+    Commands/
+      CheckSchema.php
+    Config/
+      Boot/
+        development.php
+        production.php
+        testing.php
+      App.php
+      Auth.php
+      AuthGroups.php
+      AuthToken.php
+      Autoload.php
+      Cache.php
+      Constants.php
+      ContentSecurityPolicy.php
+      Cookie.php
+      Cors.php
+      CreditPackages.php
+      CURLRequest.php
+      Database.php
+      DocTypes.php
+      Email.php
+      Encryption.php
+      Events.php
+      Exceptions.php
+      Feature.php
+      Filters.php
+      ForeignCharacters.php
+      Format.php
+      Generators.php
+      Honeypot.php
+      Hostnames.php
+      Images.php
+      Kint.php
+      Logger.php
+      Migrations.php
+      Mimes.php
+      Modules.php
+      Optimize.php
+      Pager.php
+      Paths.php
+      Publisher.php
+      Routes.php
+      Routing.php
+      Security.php
+      Services.php
+      Session.php
+      Toolbar.php
+      UserAgents.php
+      Validation.php
+      View.php
+      WorkerMode.php
+    Controllers/
+      Api/
+        AdminLocation.php
+        AdminPlan.php
+        Auth.php
+        BaseApiController.php
+        Credit.php
+        Expense.php
+        Health.php
+        Location.php
+        MiniGame.php
+        Notification.php
+        Plan.php
+      BaseController.php
+      Home.php
+    Database/
+      Migrations/
+        .gitkeep
+        2026-11-02-142500_CreatePlanFoundation.php
+        2026-11-02-143000_CreateRemainingBusinessTables.php
+        2026-11-02-144000_RestrictBusinessUserDeletion.php
+        2026-11-02-145000_CreateAdminAuditEvents.php
+        2026-11-02-150000_CreateUserProfilesTable.php
+        2026-11-02-151000_CreateEmailOtpsAndPasswordFlag.php
+        2026-11-03-100000_SeedDefaultAdmin.php
+        2026-11-05-000001_AlignPlansWithDesign.php
+        2026-11-05-000002_AlignPlanMembersWithDesign.php
+        2026-11-05-000003_CreateAuthIdentitiesAndSubscriptions.php
+        2026-11-05-000004_CreatePlanSocialTables.php
+        2026-11-05-000005_CreateLocationsAndReviews.php
+        2026-11-05-000006_CreateRoutesLocationItemsExpenseShares.php
+        2026-11-05-000007_CreateMiniGameCatalog.php
+        2026-11-05-000008_CreateAffiliateLinks.php
+        2026-11-05-000009_CreateReportsAndNotifications.php
+        2026-11-30-100000_CreateGroup1AuthSchema.php
+        2026-11-30-100100_CreateGroup1CreditSchema.php
+        2026-11-30-100200_CreateGroup1PlanSchema.php
+        2026-11-30-100300_CreateGroup1PlanSocialSchema.php
+        2026-11-30-100400_CreateGroup1ReportsSchema.php
+        2026-11-30-100500_CreateGroup2LocationSchema.php
+        2026-11-30-100600_CreateGroup2ExpenseSchema.php
+        2026-11-30-100700_CreateGroup2CommunitySchema.php
+        2026-11-30-100800_AddGroup2MissingForeignKeys.php
+        2026-11-30-100900_CreateGroup3AiSchema.php
+        2026-11-30-101000_AddOsmProviderToLocations.php
+        2026-12-01-220000_AddLocationDirectoryWorkflow.php
+        2026-12-01-223000_AddLocationSubmissionDetails.php
+        2026-12-02-143000_AddManualLocationProvider.php
+        2026-12-06-100000_AddNotificationActionTypes.php
+        2026-12-11-100000_AddCreateIdempotencyKeyToPlans.php
+      Seeds/
+        .gitkeep
+        AdminFromEnvSeeder.php
+        AdminSeeder.php
+        LocationSampleSeeder.php
+        MiniGameSampleSeeder.php
+    Filters/
+      .gitkeep
+      TokenAuthFilter.php
+    Helpers/
+      .gitkeep
+    Language/
+      en/
+        Validation.php
+      .gitkeep
+    Libraries/
+      .gitkeep
+      LocalStorage.php
+      LocationSubmissionPhotoStorage.php
+      StorageInterface.php
+    Models/
+      .gitkeep
+      AffiliateLinkModel.php
+      AiBudgetDailyModel.php
+      AiConversationModel.php
+      AiDraftModel.php
+      AiMessageModel.php
+      AiProposalModel.php
+      AiUsageDailyModel.php
+      AuthIdentityModel.php
+      CreditLedgerModel.php
+      CreditOrderModel.php
+      ExpenseShareModel.php
+      LocationItemModel.php
+      LocationModel.php
+      LocationReviewModel.php
+      MiniGameModel.php
+      MiniGameTagModel.php
+      NotificationModel.php
+      PlanCommentModel.php
+      PlanLikeModel.php
+      PlanMemberModel.php
+      PlanModel.php
+      PlanSaveModel.php
+      PlanShareModel.php
+      ReportModel.php
+      RouteModel.php
+      UserModel.php
+      UserProfileModel.php
+      VerificationCodeModel.php
+    Services/
+      .gitkeep
+      AuthService.php
+      CreditService.php
+      email-preview.html
+      ExpenseCalculator.php
+      ExpenseService.php
+      LocationDirectoryService.php
+      LocationService.php
+      MiniGameService.php
+      NotificationService.php
+      OAuthService.php
+      OtpService.php
+      PlanService.php
+    ThirdParty/
+      .gitkeep
+    Views/
+      errors/
+        cli/
+          error_404.php
+          error_exception.php
+          production.php
+        html/
+          debug.css
+          debug.js
+          error_400.php
+          error_404.php
+          error_exception.php
+          production.php
+      welcome_message.php
+    .htaccess
+    Common.php
+    index.html
+  public/
+    uploads/
+      avatars/
+        .gitkeep
+      location-submissions/
+        400c1ad431e15e37fde7362b1db6a137.jpg
+        8c8be88bc28efe9ff8e59a0d6916fbcb.jpg
+        92412b92b07d1ce7163df3fcbd691775.jpg
+        acd0255af56fa18a53abdccbb759419c.jpg
+      plans/
+        .gitkeep
+    .htaccess
+    favicon.ico
+    index.php
+    robots.txt
+  tests/
+    _support/
+      Database/
+        Migrations/
+          2020-02-22-222222_example_migration.php
+        Seeds/
+          ExampleSeeder.php
+      Libraries/
+        ConfigReader.php
+      Models/
+        ExampleModel.php
+      DatabaseIsolation.php
+      DatabaseTestCase.php
+    database/
+      ExampleDatabaseTest.php
+    feature/
+      Api/
+        ResponseEnvelopeTest.php
+      Database/
+        DatabaseIsolationTest.php
+      CreditAndPremiumPlanCreateTest.php
+      ExpenseServiceTest.php
+      MiniGameServiceTest.php
+      PlanServiceTest.php
+      ProfileStatsTest.php
+      SchemaConstraintsTest.php
+    session/
+      ExampleSessionTest.php
+    unit/
+      ExpenseCalculatorTest.php
+      HealthTest.php
+      LocationDirectoryServiceTest.php
+      LocationServiceTest.php
+      LocationSubmissionPhotoStorageTest.php
+    .htaccess
+    index.html
+    README.md
+  writable/
+    cache/
+      index.html
+    debugbar/
+      index.html
+    logs/
+      index.html
+    session/
+      index.html
+    uploads/
+      index.html
+    .htaccess
+    index.html
+  .env.example
+  .gitignore
+  builds
+  composer.json
+  LICENSE
+  phpunit.dist.xml
+  preload.php
+  README.md
+  spark
+database/
+  create-test-db.sql
+  init.sql
+design-system/
+  cung-di/
+    MASTER.md
+docker/
+  php/
+    Dockerfile
+    entrypoint.sh
+    php.ini
+docs/
+  database/
+    database-note.md
+    ERD.png
+  development/
+    team-workflow.md
+  research/
+    competitor-survey.md
+    location-input.md
+  ui-ux/
+    Đăng ki đăng nhập/
+      Đăng kí.png
+      Đăng nhập.png
+      login.png
+      otp_expired.png
+      otp_input.png
+      otp_invalid.png
+      register.png
+      Xác nhận email - mã hết hạn.png
+      Xác nhận email - mã sai.png
+      Xác nhận email - nhập mã.png
+      Xác nhận email - thành công.png
+    Filter/
+      PriceOfPlanFilter.png
+      TimeOfPlanFilter.png
+      TypeOfPlanFilter.png
+    AccountPlanCreated.png
+    AccountPlanJoined.png
+    AccountPlanSaved.png
+    Home-Logined.png
+    Home-NotLogined.png
+    LeavePermissonNotification.png
+    LocationView.png
+    Minigame.png
+    MiniGameDescription.png
+    Notification.png
+    PlanCreate.png
+    PlanHome.png
+    PlanInformation.png
+    PlanJoin.png
+    PopUpLocationAddToRoute.png
+    Premium.png
+    PremiumPlanCostEdit.png
+    PremiumPlanEdit.png
+    ProfileAccount.png
+    StandardPlanEdit.png
+  AUDIT.md
+  SPEC.md
+  travel_planner.md
+frontend/
+  public/
+    favicon.svg
+    icons.svg
+  src/
+    assets/
+      beach-banner.jpg
+      hero.png
+      react.svg
+      vite.svg
+    components/
+      ActualExpenseSection.css
+      ActualExpenseSection.jsx
+      AffiliateSection.jsx
+      AppHeader.jsx
+      ConfirmDialog.jsx
+      EmptyState.jsx
+      feedback.css
+      Icons.jsx
+      index.js
+      LoadingStatus.jsx
+      Modal.jsx
+      PermissionDenied.jsx
+      PlanCard.jsx
+      SubmissionPhoto.jsx
+      ValidationErrorSummary.jsx
+    constants/
+      enums.js
+      labels.js
+    contexts/
+      AuthContext.jsx
+    pages/
+      AdminLocations.jsx
+      Auth.css
+      coordinateUtils.js
+      coordinateUtils.test.js
+      ForgotPassword.jsx
+      Home.css
+      Home.jsx
+      homeUtils.js
+      homeUtils.test.js
+      LocationDetail.jsx
+      Locations.css
+      Locations.jsx
+      LocationSuggestion.jsx
+      locationUtils.js
+      Login.jsx
+      MiniGameDetail.jsx
+      MiniGames.jsx
+      MyPlans.css
+      MyPlans.jsx
+      Notifications.css
+      Notifications.jsx
+      Placeholders.jsx
+      PlanCreate.jsx
+      PlanDetail.jsx
+      Premium.css
+      Premium.jsx
+      Profile.jsx
+      Register.jsx
+      SetPassword.jsx
+    services/
+      adminLocationService.js
+      api.js
+      creditService.js
+      healthService.js
+      locationService.js
+      miniGameService.js
+      notificationService.js
+      planService.js
+    utils/
+      photo.js
+    App.css
+    App.jsx
+    index.css
+    main.jsx
+  .env.example
+  .gitignore
+  .oxlintrc.json
+  index.html
+  package.json
+  README.md
+  vite.config.js
+MOCKUP/
+  Chỉnh sửa plan.png
+  Premium.png
+  Tạo plan mới.png
+  Thông báo.png
+.dockerignore
+.env.example
+.gitignore
+.mcp.json
+AGENTS.md
+compose.yaml
+README.md
+skills-lock.json
+Ý TƯỞNG WEB LÊN PLAN DU LỊCH.md
+
+
+
+
+
+================================================================
+End of Codebase
+================================================================

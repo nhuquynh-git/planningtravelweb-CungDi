@@ -3,7 +3,12 @@ import { api } from './api';
 /** Lấy data từ envelope status/message/data của backend hiện tại. */
 const unwrap = async (request) => {
   const response = await request;
-  if (response.status !== 'success') throw new Error(response.message || `Yêu cầu thất bại (status=${response.status})`);
+  if (response.status !== 'success') {
+    const err = new Error(response.message || `Yêu cầu thất bại (status=${response.status})`);
+    err.errors = response.errors ?? null;
+    err.code = response.errors?.code ?? null;
+    throw err;
+  }
   return response.data;
 };
 
@@ -16,7 +21,12 @@ export const planService = {
     const query = queryString ? `?${queryString}` : '';
     return (await unwrap(api.get(`/plans${query}`))).plans ?? [];
   },
-  create: (payload) => unwrap(api.post('/plans', payload)),
+  create: (payload) => {
+    const headers = payload?.idempotency_key
+      ? { 'Idempotency-Key': String(payload.idempotency_key) }
+      : undefined;
+    return unwrap(api.post('/plans', payload, headers ? { headers } : {}));
+  },
   mine: () => unwrap(api.get('/plans/mine')),
   previewInvite: (inviteCode) => unwrap(api.post('/plans/invite-preview', { invite_code: inviteCode })),
   requestToJoin: (inviteCode) => unwrap(api.post('/plans/join', { invite_code: inviteCode })),

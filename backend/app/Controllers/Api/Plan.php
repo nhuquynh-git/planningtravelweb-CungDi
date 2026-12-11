@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers\Api;
 
 use App\Services\AuthService;
+use App\Services\CreditService;
 use App\Services\PlanService;
 use CodeIgniter\HTTP\ResponseInterface;
 
@@ -23,7 +24,19 @@ class Plan extends BaseApiController
     public function create(): ResponseInterface
     {
         return $this->handle(function () {
-            return $this->success($this->service->create($this->uid(), $this->body()), 'Tạo plan thành công', 201);
+            $userId    = $this->uid();
+            $body      = $this->body();
+            $headerKey = trim((string) $this->request->getHeaderLine('Idempotency-Key'));
+            if ($headerKey !== '') {
+                $body['idempotency_key'] = $headerKey;
+            }
+
+            $fieldErrors = $this->service->validateCreateInput($body);
+            if ($fieldErrors !== []) {
+                return $this->error((string) reset($fieldErrors), 422, $fieldErrors);
+            }
+
+            return $this->success($this->service->create($userId, $body), 'Tạo plan thành công', 201);
         });
     }
 
@@ -377,10 +390,14 @@ class Plan extends BaseApiController
         try {
             return $fn();
         } catch (\RuntimeException $e) {
-            $code = $e->getCode();
+            $code   = $e->getCode();
             $status = in_array($code, [401, 403, 404, 409, 422, 500], true) ? $code : 400;
+            $errors = null;
+            if ($status === 409 && $e->getMessage() === CreditService::NO_CREDITS_MESSAGE) {
+                $errors = ['code' => CreditService::ERROR_NO_CREDITS];
+            }
 
-            return $this->error($e->getMessage(), $status);
+            return $this->error($e->getMessage(), $status, $errors);
         } catch (\Throwable $e) {
             log_message('error', 'Plan API error: ' . $e->getMessage());
 
