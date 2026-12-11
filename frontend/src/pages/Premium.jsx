@@ -82,6 +82,7 @@ export default function Premium() {
   const navigate = useNavigate();
   const [searchParams] = useSearchParams();
   const returnTo = sanitizeReturnTo(searchParams.get('returnTo'));
+  const isUpgradeReturn = returnTo.includes('upgrade=1');
   const { user, isAuthenticated, fetchCurrentUser } = useAuth();
   const [packages, setPackages] = useState([]);
   const [loading, setLoading] = useState(true);
@@ -125,6 +126,7 @@ export default function Premium() {
           replace: true,
           state: {
             fromPremium: true,
+            openUpgrade: isUpgradeReturn,
             creditPurchased: { credits: result.credits, balance: result.balance },
           },
         });
@@ -161,14 +163,16 @@ export default function Premium() {
       {returnTo && (
         <div className="premium-return-banner" role="region" aria-label="Quay lại màn trước">
           <span>
-            Bạn đang mua lượt để tiếp tục tạo plan. Thông tin bạn đã nhập đang được giữ nguyên và sẽ khôi phục ngay sau khi mua xong.
+            {isUpgradeReturn
+              ? 'Bạn đang mua lượt để tiếp tục nâng cấp plan lên Premium. Sau khi mua xong, bạn sẽ quay lại đúng màn xác nhận nâng cấp.'
+              : 'Bạn đang mua lượt để tiếp tục tạo plan. Thông tin bạn đã nhập đang được giữ nguyên và sẽ khôi phục ngay sau khi mua xong.'}
           </span>
           <button
             type="button"
             className="btn btn-ghost btn-sm"
-            onClick={() => navigate(returnTo, { replace: true, state: { fromPremium: true } })}
+            onClick={() => navigate(returnTo, { replace: true, state: { fromPremium: true, openUpgrade: isUpgradeReturn } })}
           >
-            <Icon name="back" size={15} /> Quay lại tạo plan
+            <Icon name="back" size={15} /> {isUpgradeReturn ? 'Quay lại plan' : 'Quay lại tạo plan'}
           </button>
         </div>
       )}

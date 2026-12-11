@@ -34,6 +34,7 @@ final class CreditAndPremiumPlanCreateTest extends DatabaseTestCase
 
     protected function tearDown(): void
     {
+        auth('tokens')->logout();
         // Dọn notifications để rollback migration cũ (chk_notifications_type) giữa các test không bị vướng credit_purchased.
         if (isset($this->db) && $this->db->tableExists('notifications')) {
             $this->db->table('notifications')->emptyTable();
