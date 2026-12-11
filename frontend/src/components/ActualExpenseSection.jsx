@@ -189,9 +189,9 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged 
                         type="button"
                         className="col-item-action"
                         onClick={() => setEditingItem(item)}
-                        title={`Sửa tổng thực tế hoặc chia đều cho ${item.location_name}`}
+                        title={`Sửa tổng thực tế hoặc chia tiền cho ${item.location_name}`}
                       >
-                        Chia đều
+                        Chia tiền
                       </button>
                     )}
                   </div>
@@ -734,7 +734,7 @@ function ItemActualCostModal({ planId, item, activeMemberCount, onClose, onSaved
       const updated = await planService.splitItemEvenly(planId, item.id, { actual_cost: parsed.value });
       onSaved(updated);
     } catch (err) {
-      setFormError(err.message || 'Không thể chia đều chi phí địa điểm.');
+      setFormError(err.message || 'Không thể chia tiền cho địa điểm.');
     } finally {
       setBusy('');
     }
@@ -774,7 +774,7 @@ function ItemActualCostModal({ planId, item, activeMemberCount, onClose, onSaved
       )}
 
       <p className="share-modal-note">
-        Nút <strong>Chia đều cho nhóm</strong> chỉ chia tổng này cho các thành viên đang hoạt động (trừ ô Miễn phí), giữ nguyên số liệu cũ của thành viên đã rời nhóm; phần dư lẻ cộng +1đ cho các thành viên đầu danh sách.
+        Nút <strong>Chia tiền</strong> sẽ chia đều tổng này cho các thành viên đang hoạt động (trừ ô Miễn phí), giữ nguyên số liệu cũ của thành viên đã rời nhóm; phần dư lẻ cộng +1đ cho các thành viên đầu danh sách.
       </p>
 
       <div className="modal-actions">
@@ -783,7 +783,7 @@ function ItemActualCostModal({ planId, item, activeMemberCount, onClose, onSaved
           {busy === 'save' ? 'Đang lưu...' : 'Chỉ lưu tổng'}
         </button>
         <button type="button" className="btn btn-primary" onClick={saveAndSplit} disabled={Boolean(busy)}>
-          {busy === 'split' ? 'Đang chia đều...' : 'Chia đều cho nhóm'}
+          {busy === 'split' ? 'Đang chia tiền...' : 'Chia tiền'}
         </button>
       </div>
     </Modal>
