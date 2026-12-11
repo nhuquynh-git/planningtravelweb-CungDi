@@ -479,11 +479,18 @@ export default function PlanDetail() {
         </Modal>
       )}
       {confirmLeave && (
-        <Modal title="Rời plan" onClose={() => setConfirmLeave(false)}>
-          <p>Bạn sẽ không còn xem được nội dung riêng tư của plan <strong>{plan.title}</strong> sau khi rời.</p>
+        <Modal
+          title={plan.my_membership?.has_unsettled_costs ? 'Phát hiện bạn chưa tất toán' : 'Rời plan'}
+          onClose={() => setConfirmLeave(false)}
+        >
+          <p>
+            {plan.my_membership?.has_unsettled_costs
+              ? <>Bạn chưa tất toán các khoản chi phí trong plan <strong>{plan.title}</strong>, có chắc muốn rời plan?</>
+              : <>Bạn sẽ không còn xem được nội dung riêng tư của plan <strong>{plan.title}</strong> sau khi rời.</>}
+          </p>
           {plan.my_membership?.has_unsettled_costs && (
             <p className="plan-cost-warning">
-              Plan Premium còn khoản chi phí chưa tất toán. Dữ liệu chi phí sẽ được giữ lại để đối chiếu.
+              Plan Premium còn khoản chi phí chưa tất toán. Nếu đã phát sinh giao dịch, dữ liệu chi phí sẽ được giữ lại để đối chiếu.
             </p>
           )}
           <div className="modal-actions">
@@ -996,7 +1003,7 @@ function PlanQuickPanels({ plan, onReload, setError }) {
       return;
     }
     setOpen(key);
-    if ((key === 'members' || key === 'pending') && !data) loadMembers();
+    if (key === 'members' || key === 'pending') loadMembers();
   };
 
   const act = async (key, fn) => {
@@ -1115,11 +1122,18 @@ function PlanQuickPanels({ plan, onReload, setError }) {
         </div>
       )}
       {memberToRemove && (
-        <Modal title="Xóa thành viên" onClose={() => setMemberToRemove(null)}>
-          <p>Bạn có chắc muốn xóa <strong>{memberToRemove.name}</strong> khỏi plan <strong>{plan.title}</strong>?</p>
+        <Modal
+          title={memberToRemove.has_unsettled_costs ? 'Phát hiện thành viên chưa tất toán' : 'Xóa thành viên'}
+          onClose={() => setMemberToRemove(null)}
+        >
+          <p>
+            {memberToRemove.has_unsettled_costs
+              ? <><strong>{memberToRemove.name}</strong> chưa tất toán các khoản chi phí trong plan <strong>{plan.title}</strong>, có chắc muốn xóa?</>
+              : <>Bạn có chắc muốn xóa <strong>{memberToRemove.name}</strong> khỏi plan <strong>{plan.title}</strong>?</>}
+          </p>
           {memberToRemove.has_unsettled_costs && (
             <p className="plan-cost-warning">
-              Thành viên này còn khoản chi phí Premium chưa tất toán. Lịch sử chi phí sẽ được giữ lại để đối chiếu.
+              Thành viên này còn khoản chi phí Premium chưa tất toán. Nếu đã phát sinh giao dịch, lịch sử chi phí sẽ được giữ lại để đối chiếu.
             </p>
           )}
           <div className="modal-actions">

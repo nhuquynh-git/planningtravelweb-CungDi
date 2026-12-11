@@ -310,6 +310,299 @@ final class ExpenseServiceTest extends DatabaseTestCase
         $this->assertSame(80000, $updated['summary']['collected']);
     }
 
+    public function testMyMembershipAndUnsettledCostWarningsInDetailMembersAndMine(): void
+    {
+        $planService    = new PlanService();
+        $expenseService = new ExpenseService();
+
+        $ownerId    = $this->createUser('br20_owner_' . bin2hex(random_bytes(3)));
+        $memberId   = $this->createUser('br20_mem_' . bin2hex(random_bytes(3)));
+        $outsiderId = $this->createUser('br20_out_' . bin2hex(random_bytes(3)));
+        $this->db->table('users')->where('id', $ownerId)->update(['premium_credits' => 1]);
+
+        $plan = $planService->create($ownerId, [
+            'title'       => 'Plan Premium cảnh báo tất toán',
+            'destination' => 'Quy Nhơn',
+            'type'        => 'resort',
+            'visibility'  => 'public',
+            'plan_tier'   => 'premium',
+        ]);
+        $planId = (int) $plan['id'];
+        $locId  = $this->createLocation('Điểm dừng 1');
+        $planService->addItem((int) $plan['routes'][0]['id'], $ownerId, ['location_id' => $locId, 'estimated_cost' => 100000]);
+
+        $planService->requestToJoin($plan['invite_code'], $memberId);
+        $memberRow = $this->db->table('plan_members')->where('plan_id', $planId)->where('user_id', $memberId)->get()->getRowArray();
+        $memberRowId = (int) $memberRow['id'];
+        $planService->approveMemberRequest($planId, $memberRowId, $ownerId);
+
+        // Khách và người ngoài không có my_membership.
+        $this->assertNull($planService->detail($planId, null)['my_membership']);
+        $this->assertNull($planService->detail($planId, $outsiderId)['my_membership']);
+
+        // Thành viên active mới được duyệt có ô trống (amount_owed NULL, unpaid) -> has_unsettled_costs = true.
+        $memberDetail = $planService->detail($planId, $memberId);
+        $this->assertSame([
+            'id'                  => $memberRowId,
+            'role'                => 'thanh_vien',
+            'status'              => 'active',
+            'has_unsettled_costs' => true,
+        ], $memberDetail['my_membership']);
+
+        $membersPayload = $planService->members($planId, $ownerId);
+        $memberInList   = array_values(array_filter(
+            $membersPayload['members'],
+            static fn (array $m): bool => $m['id'] === $memberRowId
+        ))[0];
+        $this->assertTrue($memberInList['has_unsettled_costs']);
+
+        $joinedList = $planService->mine($memberId)['joined'];
+        $this->assertTrue($joinedList[0]['has_unsettled_costs']);
+
+        // Sau khi đóng đủ (paid) -> has_unsettled_costs = false ở cả detail(), members() và mine().
+        $memberShare = $this->db->table('expense_shares')->where('plan_member_id', $memberRowId)->get()->getRowArray();
+        $expenseService->updateShare($planId, (int) $memberShare['id'], $ownerId, [
+            'amount_owed' => 100000,
+            'status'      => 'paid',
+        ]);
+        $this->assertFalse($planService->detail($planId, $memberId)['my_membership']['has_unsettled_costs']);
+        $membersAfterPaid = $planService->members($planId, $ownerId)['members'];
+        $memberAfterPaid  = array_values(array_filter(
+            $membersAfterPaid,
+            static fn (array $m): bool => $m['id'] === $memberRowId
+        ))[0];
+        $this->assertFalse($memberAfterPaid['has_unsettled_costs']);
+        $this->assertFalse($planService->mine($memberId)['joined'][0]['has_unsettled_costs']);
+
+        // Đổi sang short -> has_unsettled_costs trở lại true.
+        $expenseService->updateShare($planId, (int) $memberShare['id'], $ownerId, [
+            'amount_owed' => 100000,
+            'amount_paid' => 40000,
+            'status'      => 'short',
+        ]);
+        $this->assertTrue($planService->detail($planId, $memberId)['my_membership']['has_unsettled_costs']);
+
+        // Plan Standard: has_unsettled_costs luôn false dù là thành viên active.
+        $stdPlan = $planService->create($ownerId, [
+            'title'       => 'Plan Standard không cảnh báo',
+            'destination' => 'Cần Thơ',
+            'type'        => 'resort',
+            'visibility'  => 'private',
+            'plan_tier'   => 'standard',
+        ]);
+        $planService->requestToJoin($stdPlan['invite_code'], $memberId);
+        $stdMember = $this->db->table('plan_members')->where('plan_id', $stdPlan['id'])->where('user_id', $memberId)->get()->getRowArray();
+        $planService->approveMemberRequest((int) $stdPlan['id'], (int) $stdMember['id'], $ownerId);
+        $stdDetail = $planService->detail((int) $stdPlan['id'], $memberId);
+        $this->assertSame('active', $stdDetail['my_membership']['status']);
+        $this->assertFalse($stdDetail['my_membership']['has_unsettled_costs']);
+    }
+
+    public function testMemberDepartureWithoutTransactionsDeletesSharesAndRecalculatesCoversOther(): void
+    {
+        $planService    = new PlanService();
+        $expenseService = new ExpenseService();
+
+        $ownerId   = $this->createUser('accp06_owner_' . bin2hex(random_bytes(3)));
+        $memberAId = $this->createUser('accp06_mA_' . bin2hex(random_bytes(3)));
+        $memberBId = $this->createUser('accp06_mB_' . bin2hex(random_bytes(3)));
+        $this->db->table('users')->where('id', $ownerId)->update(['premium_credits' => 1]);
+
+        $plan = $planService->create($ownerId, [
+            'title'       => 'Plan AC-CP-06 chưa có giao dịch',
+            'destination' => 'Đà Nẵng',
+            'type'        => 'resort',
+            'visibility'  => 'private',
+            'plan_tier'   => 'premium',
+        ]);
+        $planId  = (int) $plan['id'];
+        $routeId = (int) $plan['routes'][0]['id'];
+
+        $memberRows = [];
+        foreach ([$memberAId, $memberBId] as $uid) {
+            $planService->requestToJoin($plan['invite_code'], $uid);
+            $row = $this->db->table('plan_members')->where('plan_id', $planId)->where('user_id', $uid)->get()->getRowArray();
+            $planService->approveMemberRequest($planId, (int) $row['id'], $ownerId);
+            $memberRows[$uid] = (int) $row['id'];
+        }
+        $ownerMemberRow = $this->db->table('plan_members')->where('plan_id', $planId)->where('user_id', $ownerId)->get()->getRowArray();
+        $ownerMemberId  = (int) $ownerMemberRow['id'];
+
+        $item1 = $planService->addItem($routeId, $ownerId, ['location_id' => $this->createLocation('Điểm A'), 'estimated_cost' => 100000]);
+        $item2 = $planService->addItem($routeId, $ownerId, ['location_id' => $this->createLocation('Điểm B'), 'estimated_cost' => 50000]);
+
+        // Item 1 (300k): chia đều 100k/người; Trưởng nhóm bao cả Member A và Member B (amount_paid = 300k).
+        $expenseService->splitItemEvenly($planId, (int) $item1['id'], $ownerId, ['actual_cost' => 300000]);
+        $item1Shares = $this->sharesByMember($planId, (int) $item1['id']);
+        $expenseService->updateShare($planId, (int) $item1Shares[$ownerMemberId]['id'], $ownerId, [
+            'status'            => 'covers_other',
+            'covered_share_ids' => [(int) $item1Shares[$memberRows[$memberAId]]['id'], (int) $item1Shares[$memberRows[$memberBId]]['id']],
+        ]);
+
+        // Item 2 (150k): chia đều 50k/người; Member A unpaid, Member B waived.
+        $expenseService->splitItemEvenly($planId, (int) $item2['id'], $ownerId, ['actual_cost' => 150000]);
+        $item2Shares = $this->sharesByMember($planId, (int) $item2['id']);
+        $expenseService->updateShare($planId, (int) $item2Shares[$memberRows[$memberBId]]['id'], $ownerId, ['status' => 'waived']);
+
+        // 1) Member A rời plan (chỉ có covered + unpaid -> chưa phát sinh giao dịch): xóa toàn bộ ô của A.
+        $leaveResult = $planService->leavePlan($planId, $memberAId);
+        $this->assertFalse($leaveResult['preserved_expenses']);
+        $this->assertSame(0, $this->db->table('expense_shares')->where('plan_member_id', $memberRows[$memberAId])->countAllResults());
+
+        // Ô covers_other của Trưởng nhóm tại Item 1 giảm từ 300k xuống 200k (còn bao Member B).
+        $ownerItem1AfterA = $this->db->table('expense_shares')->where('id', $item1Shares[$ownerMemberId]['id'])->get()->getRowArray();
+        $this->assertSame('covers_other', $ownerItem1AfterA['status']);
+        $this->assertSame(200000, (int) $ownerItem1AfterA['amount_paid']);
+
+        // Member A không còn xuất hiện trên bảng chi phí thực tế; kế toán khớp hoàn toàn.
+        $viewAfterA = $expenseService->getActualExpenses($planId, $ownerId);
+        $this->assertCount(2, $viewAfterA['members']);
+        $this->assertSame($viewAfterA['summary']['total_owed'], $viewAfterA['summary']['collected'] + $viewAfterA['summary']['outstanding']);
+
+        // 2) Trưởng nhóm xóa Member B (chỉ có covered + waived -> chưa có giao dịch): xóa toàn bộ ô của B.
+        $planService->removeMember($planId, $memberRows[$memberBId], $ownerId);
+        $this->assertSame(0, $this->db->table('expense_shares')->where('plan_member_id', $memberRows[$memberBId])->countAllResults());
+
+        // Trưởng nhóm không còn bao ai tại Item 1 -> tự chuyển covers_other -> paid với amount_paid = 100k.
+        $ownerItem1AfterB = $this->db->table('expense_shares')->where('id', $item1Shares[$ownerMemberId]['id'])->get()->getRowArray();
+        $this->assertSame('paid', $ownerItem1AfterB['status']);
+        $this->assertSame(100000, (int) $ownerItem1AfterB['amount_paid']);
+
+        // plans.actual_total_cost được tính lại theo các ô còn lại (Item 1: 100k + Item 2: 50k = 150k).
+        $planRow = $this->db->table('plans')->select('actual_total_cost')->where('id', $planId)->get()->getRowArray();
+        $this->assertSame(150000, (int) $planRow['actual_total_cost']);
+
+        $viewAfterB = $expenseService->getActualExpenses($planId, $ownerId);
+        $this->assertCount(1, $viewAfterB['members']);
+        $this->assertSame(150000, $viewAfterB['summary']['actual_total_cost']);
+        $this->assertSame(100000, $viewAfterB['summary']['collected']);
+        $this->assertSame(50000, $viewAfterB['summary']['outstanding']);
+    }
+
+    public function testMemberDepartureWithTransactionsPreservesSharesLocksEditingAndExcludesFromSplit(): void
+    {
+        $planService    = new PlanService();
+        $expenseService = new ExpenseService();
+
+        $ownerId   = $this->createUser('accp07_owner_' . bin2hex(random_bytes(3)));
+        $memberAId = $this->createUser('accp07_mA_' . bin2hex(random_bytes(3)));
+        $memberBId = $this->createUser('accp07_mB_' . bin2hex(random_bytes(3)));
+        $this->db->table('users')->where('id', $ownerId)->update(['premium_credits' => 1]);
+
+        $plan = $planService->create($ownerId, [
+            'title'       => 'Plan AC-CP-07 đã có giao dịch',
+            'destination' => 'Ninh Bình',
+            'type'        => 'resort',
+            'visibility'  => 'private',
+            'plan_tier'   => 'premium',
+        ]);
+        $planId  = (int) $plan['id'];
+        $routeId = (int) $plan['routes'][0]['id'];
+
+        $memberRows = [];
+        foreach ([$memberAId, $memberBId] as $uid) {
+            $planService->requestToJoin($plan['invite_code'], $uid);
+            $row = $this->db->table('plan_members')->where('plan_id', $planId)->where('user_id', $uid)->get()->getRowArray();
+            $planService->approveMemberRequest($planId, (int) $row['id'], $ownerId);
+            $memberRows[$uid] = (int) $row['id'];
+        }
+        $ownerMemberRow = $this->db->table('plan_members')->where('plan_id', $planId)->where('user_id', $ownerId)->get()->getRowArray();
+        $ownerMemberId  = (int) $ownerMemberRow['id'];
+
+        $item1 = $planService->addItem($routeId, $ownerId, ['location_id' => $this->createLocation('Điểm lịch sử 1'), 'estimated_cost' => 100000]);
+        $item2 = $planService->addItem($routeId, $ownerId, ['location_id' => $this->createLocation('Điểm lịch sử 2'), 'estimated_cost' => 50000]);
+
+        $expenseService->splitItemEvenly($planId, (int) $item1['id'], $ownerId, ['actual_cost' => 300000]);
+        $item1Shares = $this->sharesByMember($planId, (int) $item1['id']);
+        // Member A có giao dịch paid; Member B có giao dịch short.
+        $expenseService->updateShare($planId, (int) $item1Shares[$memberRows[$memberAId]]['id'], $ownerId, ['status' => 'paid']);
+        $expenseService->updateShare($planId, (int) $item1Shares[$memberRows[$memberBId]]['id'], $ownerId, ['status' => 'short', 'amount_paid' => 40000]);
+
+        $expenseService->splitItemEvenly($planId, (int) $item2['id'], $ownerId, ['actual_cost' => 150000]);
+        $item2Shares = $this->sharesByMember($planId, (int) $item2['id']);
+
+        $beforeDeparture = $expenseService->getActualExpenses($planId, $ownerId);
+
+        // Member A tự rời plan -> giữ nguyên toàn bộ ô chi phí; Member B bị xóa -> giữ nguyên toàn bộ ô chi phí.
+        $leaveResult = $planService->leavePlan($planId, $memberAId);
+        $this->assertTrue($leaveResult['preserved_expenses']);
+        $planService->removeMember($planId, $memberRows[$memberBId], $ownerId);
+
+        $afterDeparture = $expenseService->getActualExpenses($planId, $ownerId);
+        $this->assertCount(3, $afterDeparture['members']);
+        $this->assertSame($beforeDeparture['summary']['total_owed'], $afterDeparture['summary']['total_owed']);
+        $this->assertSame($beforeDeparture['summary']['collected'], $afterDeparture['summary']['collected']);
+        $this->assertSame($beforeDeparture['summary']['outstanding'], $afterDeparture['summary']['outstanding']);
+
+        // Kiểm tra cờ status & can_edit trên bảng chi phí thực tế.
+        $memberStatusMap = [];
+        foreach ($afterDeparture['members'] as $m) {
+            $memberStatusMap[$m['id']] = $m['status'];
+        }
+        $this->assertSame('active', $memberStatusMap[$ownerMemberId]);
+        $this->assertSame('left', $memberStatusMap[$memberRows[$memberAId]]);
+        $this->assertSame('removed', $memberStatusMap[$memberRows[$memberBId]]);
+
+        foreach ($afterDeparture['shares'] as $s) {
+            $expectedEditable = $s['plan_member_id'] === $ownerMemberId;
+            $this->assertSame($expectedEditable, $s['can_edit']);
+        }
+
+        // Chặn sửa trực tiếp ô của thành viên left/removed (409 Conflict).
+        $this->assertDenied(
+            fn () => $expenseService->updateShare($planId, (int) $item1Shares[$memberRows[$memberAId]]['id'], $ownerId, ['amount_owed' => 999999]),
+            409
+        );
+        $this->assertDenied(
+            fn () => $expenseService->updateShare($planId, (int) $item2Shares[$memberRows[$memberBId]]['id'], $ownerId, ['status' => 'paid']),
+            409
+        );
+
+        // Chặn liên kết Bao / Được bao với thành viên đã rời nhóm (409 Conflict).
+        $this->assertDenied(
+            fn () => $expenseService->updateShare($planId, (int) $item2Shares[$ownerMemberId]['id'], $ownerId, [
+                'status'            => 'covers_other',
+                'covered_share_ids' => [(int) $item2Shares[$memberRows[$memberAId]]['id']],
+            ]),
+            409
+        );
+        $this->assertDenied(
+            fn () => $expenseService->updateShare($planId, (int) $item2Shares[$ownerMemberId]['id'], $ownerId, [
+                'status'              => 'covered',
+                'covered_by_share_id' => (int) $item2Shares[$memberRows[$memberBId]]['id'],
+            ]),
+            409
+        );
+
+        // Chia đều lại Item 2 (200k): chỉ chia cho thành viên active (Trưởng nhóm nhận 200k);
+        // giữ nguyên amount_owed = 50k và status = unpaid của Member A và Member B.
+        $afterResplit = $expenseService->splitItemEvenly($planId, (int) $item2['id'], $ownerId, ['actual_cost' => 200000]);
+        $item2After   = $this->sharesByMember($planId, (int) $item2['id']);
+        $this->assertSame(200000, (int) $item2After[$ownerMemberId]['amount_owed']);
+        $this->assertSame(50000, (int) $item2After[$memberRows[$memberAId]]['amount_owed']);
+        $this->assertSame('unpaid', $item2After[$memberRows[$memberAId]]['status']);
+        $this->assertSame(50000, (int) $item2After[$memberRows[$memberBId]]['amount_owed']);
+        $this->assertSame('unpaid', $item2After[$memberRows[$memberBId]]['status']);
+        $this->assertSame($afterResplit['summary']['total_owed'], $afterResplit['summary']['collected'] + $afterResplit['summary']['outstanding']);
+
+        // Đảm bảo chi phí dự tính (estimated_cost) hoàn toàn không bị thay đổi.
+        $this->assertSame(150000, $planService->costSummary($planId, $ownerId)['estimated_total_cost']);
+    }
+
+    /** @return array<int,array<string,mixed>> Map [plan_member_id => shareRow] */
+    private function sharesByMember(int $planId, int $itemId): array
+    {
+        $rows = $this->db->table('expense_shares')
+            ->where('plan_id', $planId)->where('location_item_id', $itemId)
+            ->get()->getResultArray();
+        $map = [];
+        foreach ($rows as $row) {
+            $map[(int) $row['plan_member_id']] = $row;
+        }
+
+        return $map;
+    }
+
     private function assertDenied(callable $fn, int $expectedCode): void
     {
         $code = null;

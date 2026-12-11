@@ -240,8 +240,15 @@
 
 .member-identity-text {
   display: grid;
-  gap: 1px;
+  gap: 2px;
   min-width: 0;
+}
+
+.member-name-row {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 5px;
 }
 
 .member-identity-text strong {
@@ -260,9 +267,18 @@
   font-weight: 500;
 }
 
-.member-left-tag {
-  color: #9a3412;
-  font-weight: 600;
+.member-left-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: #fef3c7;
+  border: 1px solid #fde68a;
+  color: #92400e;
+  font-size: 10px;
+  font-weight: 700;
+  line-height: 1.25;
+  white-space: nowrap;
 }
 
 .col-share-cell {
@@ -295,6 +311,12 @@
 .expense-cell-btn:hover {
   background: rgba(14, 107, 115, 0.06);
   border-color: rgba(14, 107, 115, 0.28);
+}
+
+.expense-cell-static.is-locked {
+  background: rgba(148, 163, 184, 0.07);
+  border-color: rgba(226, 232, 240, 0.9);
+  cursor: default;
 }
 
 .expense-cell-amount {

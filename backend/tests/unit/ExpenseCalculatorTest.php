@@ -112,4 +112,36 @@ final class ExpenseCalculatorTest extends CIUnitTestCase
         $this->assertSame(300000, $result['member_summaries'][4]['refund_due']);
         $this->assertSame(200000, $result['member_summaries'][4]['net_balance']);
     }
+
+    public function testSummarizeKeepsFormerMembersHistoricalTotalsAndCountsOnlyActiveMembers(): void
+    {
+        $members = [
+            ['id' => 1, 'status' => 'active'],
+            ['id' => 2, 'status' => 'left'],
+            ['id' => 3, 'status' => 'removed'],
+        ];
+        $items = [
+            ['id' => 20, 'route_id' => 1, 'location_id' => 200, 'category' => 'an_uong', 'location_name' => 'Điểm dừng A', 'estimated_cost' => 100000, 'actual_cost' => 300000],
+        ];
+        $shares = [
+            ['id' => 1, 'plan_id' => 9, 'plan_member_id' => 1, 'location_item_id' => 20, 'amount_owed' => 100000, 'amount_paid' => 100000, 'status' => 'paid', 'covered_by_share_id' => null, 'paid_at' => '2026-12-01 09:00:00'],
+            ['id' => 2, 'plan_id' => 9, 'plan_member_id' => 2, 'location_item_id' => 20, 'amount_owed' => 100000, 'amount_paid' => 40000, 'status' => 'short', 'covered_by_share_id' => null, 'paid_at' => '2026-12-01 09:00:00'],
+            ['id' => 3, 'plan_id' => 9, 'plan_member_id' => 3, 'location_item_id' => 20, 'amount_owed' => 100000, 'amount_paid' => 150000, 'status' => 'advanced', 'covered_by_share_id' => null, 'paid_at' => '2026-12-01 09:00:00'],
+        ];
+
+        $result  = ExpenseCalculator::summarize($items, $members, $shares);
+        $summary = $result['summary'];
+
+        // Chỉ đếm thành viên active cho active_member_count và estimated_group_total_cost.
+        $this->assertSame(1, $summary['active_member_count']);
+        $this->assertSame(100000, $summary['estimated_group_total_cost']);
+
+        // Giữ nguyên số liệu lịch sử của thành viên left/removed trong toàn bộ tổng thực tế.
+        $this->assertSame(300000, $summary['actual_total_cost']);
+        $this->assertSame(300000, $summary['total_owed']);
+        $this->assertSame(240000, $summary['collected']);   // 100k + 40k + 100k
+        $this->assertSame(60000, $summary['outstanding']);  // 60k từ thành viên left (short)
+        $this->assertSame(50000, $summary['refund_due_total']); // 50k ứng trước từ thành viên removed
+        $this->assertSame($summary['total_owed'], $summary['collected'] + $summary['outstanding']);
+    }
 }
