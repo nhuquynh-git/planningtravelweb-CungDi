@@ -25,6 +25,6 @@ class CreditLedgerModel extends Model
         'user_id'       => 'required|is_natural_no_zero',
         'type'          => 'required|in_list[purchase,consume_create,consume_upgrade,refund,adjust]',
         'delta'         => 'required|integer',
-        'balance_after' => 'required|integer',
+        'balance_after' => 'required|is_natural',
     ];
 }

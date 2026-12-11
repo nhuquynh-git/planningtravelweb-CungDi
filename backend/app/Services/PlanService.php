@@ -17,92 +17,215 @@ use CodeIgniter\HTTP\Files\UploadedFile;
  */
 class PlanService
 {
+    private const VALID_PLAN_TYPES = [
+        'resort', 'eco', 'adventure', 'entertainment', 'food_shopping', 'mice',
+        'culture', 'sport', 'nghi_duong', 'sinh_thai', 'kham_pha', 'mao_hiem', 'giai_tri',
+    ];
+
     private $db;
     private PlanModel $plans;
     private RouteModel $routes;
     private LocationItemModel $items;
+    private CreditService $credits;
 
-    public function __construct()
+    public function __construct(?CreditService $credits = null)
     {
-        $this->db    = \Config\Database::connect();
-        $this->plans = new PlanModel();
-        $this->routes = new RouteModel();
-        $this->items  = new LocationItemModel();
+        $this->db      = \Config\Database::connect();
+        $this->plans   = new PlanModel();
+        $this->routes  = new RouteModel();
+        $this->items   = new LocationItemModel();
+        $this->credits = $credits ?? new CreditService();
+    }
+
+    /**
+     * Validate dữ liệu tạo plan và trả danh sách lỗi theo từng trường (AC-QP-06, QP-01 E2).
+     *
+     * @return array<string,string>
+     */
+    public function validateCreateInput(array $data): array
+    {
+        $errors = [];
+
+        $title = trim((string) ($data['title'] ?? ''));
+        if ($title === '') {
+            $errors['title'] = 'Vui lòng nhập tên plan.';
+        } elseif (mb_strlen($title) > 255) {
+            $errors['title'] = 'Tên plan tối đa 255 ký tự.';
+        }
+
+        $destination = trim((string) ($data['destination'] ?? ''));
+        if ($destination === '') {
+            $errors['destination'] = 'Vui lòng nhập điểm đến.';
+        } elseif (mb_strlen($destination) > 255) {
+            $errors['destination'] = 'Điểm đến tối đa 255 ký tự.';
+        }
+
+        $rawType = $data['type'] ?? 'resort';
+        if ($rawType !== '' && $rawType !== null && ! in_array((string) $rawType, self::VALID_PLAN_TYPES, true)) {
+            $errors['type'] = 'Loại hình du lịch không hợp lệ.';
+        }
+
+        $rawTier = (string) ($data['plan_tier'] ?? 'standard');
+        if (! in_array($rawTier, ['standard', 'premium'], true)) {
+            $errors['plan_tier'] = 'Loại plan không hợp lệ.';
+        }
+
+        $rawVisibility = (string) ($data['visibility'] ?? 'private');
+        if (! in_array($rawVisibility, ['private', 'public'], true)) {
+            $errors['visibility'] = 'Chế độ hiển thị không hợp lệ.';
+        }
+
+        $start = isset($data['start_date']) ? trim((string) $data['start_date']) : '';
+        $end   = isset($data['end_date']) ? trim((string) $data['end_date']) : '';
+        $startValid = true;
+        $endValid   = true;
+        if ($start !== '' && ! $this->isValidIsoDate($start)) {
+            $errors['start_date'] = 'Ngày bắt đầu không hợp lệ (định dạng YYYY-MM-DD).';
+            $startValid = false;
+        }
+        if ($end !== '' && ! $this->isValidIsoDate($end)) {
+            $errors['end_date'] = 'Ngày kết thúc không hợp lệ (định dạng YYYY-MM-DD).';
+            $endValid = false;
+        }
+        if ($start !== '' && $end !== '' && $startValid && $endValid && $end < $start) {
+            $errors['end_date'] = 'Ngày kết thúc phải từ ngày bắt đầu trở đi.';
+        }
+
+        $rawDuration = $data['duration_days'] ?? null;
+        if ($rawDuration !== null && $rawDuration !== '') {
+            $durationStr = trim((string) $rawDuration);
+            if (! ctype_digit($durationStr) || (int) $durationStr < 1 || (int) $durationStr > 30) {
+                $errors['duration_days'] = 'Số ngày phải là số nguyên từ 1 đến 30.';
+            }
+        }
+
+        $rawKey = $data['idempotency_key'] ?? null;
+        if ($rawKey !== null && trim((string) $rawKey) !== '') {
+            if (! preg_match('/^[A-Za-z0-9_-]{8,64}$/', trim((string) $rawKey))) {
+                $errors['idempotency_key'] = 'Khóa chống trùng lặp (idempotency_key) không hợp lệ.';
+            }
+        }
+
+        return $errors;
     }
 
     /** @return array<string,mixed> */
     public function create(int $userId, array $data): array
     {
-        $title = trim((string) ($data['title'] ?? ''));
-        if ($title === '') {
-            throw new \RuntimeException('Tên plan là bắt buộc', 422);
+        $fieldErrors = $this->validateCreateInput($data);
+        if ($fieldErrors !== []) {
+            throw new \RuntimeException((string) reset($fieldErrors), 422);
         }
 
-        $start = $data['start_date'] ?? null;
-        $end   = $data['end_date'] ?? null;
+        $title       = trim((string) $data['title']);
+        $destination = trim((string) $data['destination']);
+
+        $startRaw = isset($data['start_date']) ? trim((string) $data['start_date']) : '';
+        $endRaw   = isset($data['end_date']) ? trim((string) $data['end_date']) : '';
+        $start    = $startRaw !== '' ? $startRaw : null;
+        $end      = $endRaw !== '' ? $endRaw : null;
         // Số ngày: ưu tiên suy ra từ khoảng ngày; chỉ nhận tay khi thiếu ngày.
         $duration = $this->computedDayCount($start, $end) ?? $this->normalizeDurationDays($data['duration_days'] ?? null);
-        $days  = $duration ?? 1;
+        $days     = $duration ?? 1;
 
-        // Plan Premium tốn 1 lượt; lượt được trừ trong cùng transaction với việc tạo plan.
-        $tier = ($data['plan_tier'] ?? 'standard') === 'premium' ? 'premium' : 'standard';
+        $tier          = (string) ($data['plan_tier'] ?? 'standard');
+        $rawVisibility = (string) ($data['visibility'] ?? 'private');
+        $type          = ($data['type'] ?? '') !== '' ? (string) $data['type'] : 'resort';
 
-        $this->db->transStart();
+        // Chống bấm tạo trùng / 2 tab gửi lặp cùng khóa (SPEC §7.1, US-22).
+        $idempotencyKey = $this->normalizeIdempotencyKey($data['idempotency_key'] ?? null);
+        if ($idempotencyKey !== null) {
+            $existing = $this->findPlanByIdempotencyKey($userId, $idempotencyKey);
+            if ($existing !== null) {
+                return $this->detail((int) $existing['id'], $userId);
+            }
+        }
+
+        $now = date('Y-m-d H:i:s');
+
+        // Giao dịch nguyên tử: tạo plan + trưởng nhóm + routes + trừ 1 lượt & ghi sổ (nếu Premium).
+        // Bất kỳ bước nào lỗi đều rollback toàn bộ, không tạo plan rác và không trừ lượt nhầm.
+        $this->db->transBegin();
         try {
             $planId = $this->plans->insert([
-                'owner_user_id'          => $userId,
-                'owner_id'               => $userId,
-                'invite_code'            => $this->generateInviteCode(),
-                'title'                  => $title,
-                'destination_source_kind'=> 'manual',
-                'destination_name'       => trim((string) ($data['destination'] ?? '')),
-                'destination'            => trim((string) ($data['destination'] ?? '')),
-                'description'            => $data['description'] ?? null,
-                'plan_tier'              => $tier,
-                'type'                   => $data['type'] ?? 'resort',
-                'plan_photo_url'         => $data['plan_photo_url'] ?? null,
-                'status'                 => 'active',
-                'visibility'             => $data['visibility'] === 'public' ? 'public' : 'private',
-                'estimated_total_cost'   => 0,
-                'start_date'             => $start,
-                'end_date'               => $end,
-                'duration_days'          => $duration,
-                'created_at'             => date('Y-m-d H:i:s'),
+                'owner_user_id'           => $userId,
+                'owner_id'                => $userId,
+                'invite_code'             => $this->generateInviteCode(),
+                'title'                   => $title,
+                'destination_source_kind' => 'manual',
+                'destination_name'        => $destination,
+                'destination'             => $destination,
+                'description'             => $data['description'] ?? null,
+                'plan_tier'               => $tier,
+                'type'                    => $type,
+                'plan_photo_url'          => $data['plan_photo_url'] ?? null,
+                'status'                  => 'active',
+                'visibility'              => $rawVisibility,
+                'estimated_total_cost'    => 0,
+                'start_date'              => $start,
+                'end_date'                => $end,
+                'duration_days'           => $duration,
+                'create_idempotency_key'  => $idempotencyKey,
+                'created_at'              => $now,
             ], true);
+            if (! $planId || (int) $planId < 1) {
+                $errors = $this->plans->errors();
+                $first  = $errors !== [] ? (string) reset($errors) : 'Không thể tạo plan';
+                throw new \RuntimeException($first, $errors !== [] ? 422 : 500);
+            }
+            $planId = (int) $planId;
 
-            $this->db->table('plan_members')->insert([
+            $memberInserted = $this->db->table('plan_members')->insert([
                 'plan_id'          => $planId,
                 'user_id'          => $userId,
                 'added_by_user_id' => $userId,
                 'role'             => 'truong_nhom',
                 'status'           => 'active',
-                'joined_at'        => date('Y-m-d H:i:s'),
-                'created_at'       => date('Y-m-d H:i:s'),
+                'joined_at'        => $now,
+                'created_at'       => $now,
             ]);
+            if (! $memberInserted) {
+                throw new \RuntimeException('Không thể khởi tạo trưởng nhóm cho plan', 500);
+            }
 
             for ($day = 1; $day <= $days; $day++) {
-                $this->routes->insert([
-                    'plan_id'               => $planId,
-                    'name'                  => 'Ngày ' . $day,
-                    'order_index'           => $day,
-                    'day_number'            => $day,
-                    'total_distance'        => 0,
-                    'total_duration_minutes'=> 0,
-                    'created_at'            => date('Y-m-d H:i:s'),
-                ]);
+                $routeId = $this->routes->insert([
+                    'plan_id'                => $planId,
+                    'name'                   => 'Ngày ' . $day,
+                    'order_index'            => $day,
+                    'day_number'             => $day,
+                    'total_distance'         => 0,
+                    'total_duration_minutes' => 0,
+                    'created_at'             => $now,
+                ], true);
+                if (! $routeId || (int) $routeId < 1) {
+                    throw new \RuntimeException('Không thể khởi tạo route cho plan', 500);
+                }
             }
 
             if ($tier === 'premium') {
-                (new CreditService())->consumeForCreate($userId, (int) $planId);
+                $this->credits->consumeForCreate($userId, $planId);
             }
 
-            $this->db->transComplete();
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể hoàn tất giao dịch tạo plan', 500);
+            }
+            $this->db->transCommit();
         } catch (\Throwable $e) {
             $this->db->transRollback();
+
+            // Hai request song song cùng idempotency_key đụng UNIQUE -> trả về plan đã tạo, không trừ thêm lượt.
+            if ($idempotencyKey !== null && $this->isDuplicateIdempotencyError($e)) {
+                $existing = $this->findPlanByIdempotencyKey($userId, $idempotencyKey);
+                if ($existing !== null) {
+                    return $this->detail((int) $existing['id'], $userId);
+                }
+            }
+
             throw $e;
         }
 
-        return $this->detail((int) $planId, $userId);
+        return $this->detail($planId, $userId);
     }
 
     /**
@@ -1672,6 +1795,52 @@ class PlanService
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /** Chuẩn hóa/validate idempotency_key phía client gửi khi tạo plan (8–64 ký tự). */
+    private function normalizeIdempotencyKey(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        $key = trim((string) $value);
+        if ($key === '') {
+            return null;
+        }
+        if (! preg_match('/^[A-Za-z0-9_-]{8,64}$/', $key)) {
+            throw new \RuntimeException('Khóa chống trùng lặp (idempotency_key) không hợp lệ', 422);
+        }
+
+        return $key;
+    }
+
+    /** @return array<string,mixed>|null */
+    private function findPlanByIdempotencyKey(int $userId, string $idempotencyKey): ?array
+    {
+        return $this->db->table('plans')
+            ->select('id')
+            ->where('owner_id', $userId)
+            ->where('create_idempotency_key', $idempotencyKey)
+            ->get()->getRowArray();
+    }
+
+    private function isDuplicateIdempotencyError(\Throwable $e): bool
+    {
+        $message = $e->getMessage();
+
+        return (int) $e->getCode() === 1062
+            || str_contains($message, 'uq_plans_owner_idempotency')
+            || str_contains($message, 'Duplicate entry');
+    }
+
+    private function isValidIsoDate(string $value): bool
+    {
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+            return false;
+        }
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+
+        return $date !== false && $date->format('Y-m-d') === $value;
+    }
 
     /** Số ngày suy ra từ khoảng ngày; null khi thiếu ngày hoặc ngày không hợp lệ. */
     private function computedDayCount(?string $start, ?string $end): ?int
