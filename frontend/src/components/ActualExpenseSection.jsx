@@ -207,20 +207,21 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged 
               const ms = memberSummaryById.get(member.id) || {
                 paid: 0, owed: 0, outstanding: 0, refund_due: 0, net_balance: 0,
               };
+              const isFormer = member.status !== 'active';
               const tone = AVATAR_TONES[index % AVATAR_TONES.length];
               const initial = (member.name || member.username || '?').trim().slice(0, 1).toUpperCase();
 
               return (
-                <tr key={member.id} className={member.status !== 'active' ? 'is-former-member' : ''}>
+                <tr key={member.id} className={isFormer ? 'is-former-member' : ''}>
                   <th scope="row" className="col-member-cell">
                     <div className="member-identity">
                       <span className={`member-avatar tone-${tone}`} aria-hidden="true">{initial}</span>
                       <div className="member-identity-text">
-                        <strong>{member.name}</strong>
-                        <small>
-                          {MEMBER_ROLE_LABELS[member.role] || member.role}
-                          {member.status !== 'active' && <span className="member-left-tag"> · Đã rời nhóm</span>}
-                        </small>
+                        <div className="member-name-row">
+                          <strong>{member.name}</strong>
+                          {isFormer && <span className="member-left-badge">Đã rời nhóm</span>}
+                        </div>
+                        <small>{MEMBER_ROLE_LABELS[member.role] || member.role}</small>
                       </div>
                     </div>
                   </th>
@@ -234,6 +235,7 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged 
                     const amountText = formatCellAmount(share);
                     const pillText = formatStatusPill(share);
                     const isUnentered = share.status === 'unpaid' && share.amount_owed === null;
+                    const canEditCell = isLeader && !isFormer && share.can_edit !== false;
 
                     let tooltip = '';
                     if (share.status === 'covered' && share.covered_by_share_id) {
@@ -247,6 +249,11 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged 
                       tooltip = `Phần mình ${formatVnd(share.amount_owed ?? 0)} · Bao: ${names.join(', ')}`;
                     } else if (share.status === 'advanced' && share.refund_due > 0) {
                       tooltip = `Phần mình ${formatVnd(share.amount_owed ?? 0)} · Được hoàn ${formatVnd(share.refund_due)}`;
+                    }
+                    if (isFormer) {
+                      tooltip = tooltip
+                        ? `${tooltip} · Thành viên đã rời nhóm (giữ nguyên số liệu lịch sử)`
+                        : 'Thành viên đã rời nhóm — giữ nguyên số liệu lịch sử';
                     }
 
                     const cellInner = (
@@ -262,7 +269,7 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged 
 
                     return (
                       <td key={item.id} className="col-share-cell">
-                        {isLeader ? (
+                        {canEditCell ? (
                           <button
                             type="button"
                             className="expense-cell-btn"
@@ -273,7 +280,7 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged 
                             {cellInner}
                           </button>
                         ) : (
-                          <div className="expense-cell-static" title={tooltip || undefined}>
+                          <div className={`expense-cell-static ${isFormer ? 'is-locked' : ''}`} title={tooltip || undefined}>
                             {cellInner}
                           </div>
                         )}
@@ -437,16 +444,24 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
     [siblingShares, share.id],
   );
 
-  // Các thành viên có thể được bao (không phải waived hoặc covers_other).
+  // Các thành viên đang hoạt động có thể được bao (không chọn người đã rời, waived hoặc covers_other).
   const coverableShares = useMemo(
-    () => otherShares.filter((s) => s.status !== 'waived' && s.status !== 'covers_other'),
-    [otherShares],
+    () => otherShares.filter((s) => (
+      memberById.get(s.plan_member_id)?.status === 'active'
+      && s.status !== 'waived'
+      && s.status !== 'covers_other'
+    )),
+    [otherShares, memberById],
   );
 
-  // Các thành viên có thể làm người bao (không phải waived hoặc covered).
+  // Các thành viên đang hoạt động có thể làm người bao (không chọn người đã rời, waived hoặc covered).
   const payerCandidates = useMemo(
-    () => otherShares.filter((s) => s.status !== 'waived' && s.status !== 'covered'),
-    [otherShares],
+    () => otherShares.filter((s) => (
+      memberById.get(s.plan_member_id)?.status === 'active'
+      && s.status !== 'waived'
+      && s.status !== 'covered'
+    )),
+    [otherShares, memberById],
   );
 
   const toggleCoveredId = (targetId) => {
@@ -759,7 +774,7 @@ function ItemActualCostModal({ planId, item, activeMemberCount, onClose, onSaved
       )}
 
       <p className="share-modal-note">
-        Nút <strong>Chia đều cho nhóm</strong> sẽ chia tổng này cho các thành viên đang hoạt động (trừ ô Miễn phí), phần dư lẻ cộng +1đ cho các thành viên đầu danh sách.
+        Nút <strong>Chia đều cho nhóm</strong> chỉ chia tổng này cho các thành viên đang hoạt động (trừ ô Miễn phí), giữ nguyên số liệu cũ của thành viên đã rời nhóm; phần dư lẻ cộng +1đ cho các thành viên đầu danh sách.
       </p>
 
       <div className="modal-actions">

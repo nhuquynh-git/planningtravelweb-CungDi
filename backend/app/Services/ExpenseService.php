@@ -14,11 +14,180 @@ namespace App\Services;
  */
 class ExpenseService
 {
+    /** Các trạng thái được coi là đã phát sinh giao dịch (AC-CP-06 / AC-CP-07, kể cả legacy). */
+    public const TRANSACTION_HISTORY_STATUSES = [
+        'paid', 'covers_other', 'advanced', 'short', 'partial', 'pays_for_all',
+    ];
+
+    /** Các trạng thái chưa tất toán theo BR-20 (kể cả legacy partial). */
+    public const UNSETTLED_STATUSES = ['unpaid', 'short', 'partial'];
+
     private $db;
 
     public function __construct()
     {
         $this->db = \Config\Database::connect();
+    }
+
+    // ------------------------------------------------------------------ unsettled & departure rules
+
+    /**
+     * Trả về tập plan_member_id đang có ít nhất 1 ô chi phí chưa tất toán trong 1 plan (BR-20).
+     * Chưa tất toán khi: ô không phải miễn phí (waived/free) và (amount_owed IS NULL hoặc status thuộc unpaid/short/partial).
+     *
+     * @param list<int> $memberIds
+     * @return array<int,bool> Map [plan_member_id => true]
+     */
+    public function unsettledMemberIds(int $planId, array $memberIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $memberIds), static fn (int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return [];
+        }
+
+        $rows = $this->db->table('expense_shares')
+            ->select('plan_member_id')
+            ->where('plan_id', $planId)
+            ->whereIn('plan_member_id', $ids)
+            ->whereNotIn('status', ['waived', 'free'])
+            ->groupStart()
+                ->where('amount_owed', null)
+                ->orWhereIn('status', self::UNSETTLED_STATUSES)
+            ->groupEnd()
+            ->groupBy('plan_member_id')
+            ->get()->getResultArray();
+
+        $result = [];
+        foreach ($rows as $row) {
+            $result[(int) $row['plan_member_id']] = true;
+        }
+
+        return $result;
+    }
+
+    /**
+     * Phiên bản kiểm tra chưa tất toán cho nhiều plan_member_id cùng lúc (dùng cho danh sách Plan của tôi).
+     *
+     * @param list<int> $memberIds
+     * @return array<int,bool> Map [plan_member_id => true]
+     */
+    public function unsettledMemberIdsAcrossPlans(array $memberIds): array
+    {
+        $ids = array_values(array_unique(array_filter(array_map('intval', $memberIds), static fn (int $id): bool => $id > 0)));
+        if ($ids === []) {
+            return [];
+        }
+
+        $rows = $this->db->table('expense_shares')
+            ->select('plan_member_id')
+            ->whereIn('plan_member_id', $ids)
+            ->whereNotIn('status', ['waived', 'free'])
+            ->groupStart()
+                ->where('amount_owed', null)
+                ->orWhereIn('status', self::UNSETTLED_STATUSES)
+            ->groupEnd()
+            ->groupBy('plan_member_id')
+            ->get()->getResultArray();
+
+        $result = [];
+        foreach ($rows as $row) {
+            $result[(int) $row['plan_member_id']] = true;
+        }
+
+        return $result;
+    }
+
+    /** Kiểm tra 1 thành viên có khoản chi phí chưa tất toán trong plan hay không (BR-20). */
+    public function hasUnsettledCostsForMember(int $planId, int $memberId): bool
+    {
+        return isset($this->unsettledMemberIds($planId, [$memberId])[$memberId]);
+    }
+
+    /**
+     * Xử lý ô chi phí khi thành viên rời plan (`left`) hoặc bị Trưởng nhóm xóa (`removed`) (BR-26, AC-CP-06/07).
+     * Nên gọi bên trong transaction của thao tác rời/xóa thành viên.
+     *
+     * @return bool true nếu đã có giao dịch và giữ nguyên lịch sử ô chi phí (AC-CP-07); false nếu đã xóa ô (AC-CP-06).
+     */
+    public function handleMemberDeparture(int $planId, int $memberId, ?string $now = null): bool
+    {
+        $now ??= date('Y-m-d H:i:s');
+
+        $memberShares = $this->db->query(
+            'SELECT * FROM expense_shares WHERE plan_id = ? AND plan_member_id = ? FOR UPDATE',
+            [$planId, $memberId]
+        )->getResultArray();
+
+        if ($memberShares === []) {
+            return false;
+        }
+
+        // AC-CP-07: chỉ giữ lại khi có ít nhất 1 ô đã phát sinh giao dịch (paid, covers_other, advanced, short).
+        foreach ($memberShares as $share) {
+            $rawStatus = strtolower(trim((string) ($share['status'] ?? '')));
+            if (in_array($rawStatus, self::TRANSACTION_HISTORY_STATUSES, true)) {
+                return true;
+            }
+        }
+
+        // AC-CP-06: chưa có giao dịch -> thu thập các item & ô covers_other bị ảnh hưởng trước khi xóa.
+        $affectedItemIds = [];
+        $affectedParents = [];
+        foreach ($memberShares as $share) {
+            $itemId = (int) $share['location_item_id'];
+            $affectedItemIds[$itemId] = true;
+            if ($share['covered_by_share_id'] !== null) {
+                $affectedParents[$itemId][(int) $share['covered_by_share_id']] = true;
+            }
+        }
+
+        $oldActualByItem    = [];
+        $oldTotalOwedByItem = [];
+        foreach (array_keys($affectedItemIds) as $itemId) {
+            $itemRow = $this->db->query(
+                'SELECT id, actual_cost FROM location_items WHERE id = ? FOR UPDATE',
+                [$itemId]
+            )->getRowArray();
+            $oldActualByItem[$itemId] = $itemRow !== null && $itemRow['actual_cost'] !== null
+                ? (int) $itemRow['actual_cost']
+                : null;
+
+            $itemShares = $this->db->query(
+                'SELECT status, amount_owed FROM expense_shares WHERE plan_id = ? AND location_item_id = ? FOR UPDATE',
+                [$planId, $itemId]
+            )->getResultArray();
+            $sumOwed = 0;
+            foreach ($itemShares as $row) {
+                if (ExpenseCalculator::normalizeStatus($row['status'] ?? null) !== 'waived') {
+                    $sumOwed += max(0, (int) ($row['amount_owed'] ?? 0));
+                }
+            }
+            $oldTotalOwedByItem[$itemId] = $sumOwed;
+        }
+
+        // Xóa toàn bộ ô chi phí của thành viên rời khỏi plan.
+        $this->db->table('expense_shares')
+            ->where('plan_id', $planId)
+            ->where('plan_member_id', $memberId)
+            ->delete();
+
+        // Cập nhật lại amount_paid (và chuyển về paid nếu không còn bao ai khác) cho các ô covers_other liên quan.
+        foreach ($affectedParents as $itemId => $parentMap) {
+            foreach (array_keys($parentMap) as $parentShareId) {
+                $this->recalculateCoversOtherShare($planId, $itemId, $parentShareId, $now);
+            }
+        }
+
+        // Đồng bộ lại location_items.actual_cost cho các địa điểm trước đó khớp tổng amount_owed cũ,
+        // rồi tính lại plans.actual_total_cost.
+        foreach (array_keys($affectedItemIds) as $itemId) {
+            if ($oldActualByItem[$itemId] !== null && $oldActualByItem[$itemId] === $oldTotalOwedByItem[$itemId]) {
+                $this->syncItemActualCostFromShares($planId, $itemId, $now);
+            }
+        }
+        $this->recalculatePlanActualTotal($planId);
+
+        return false;
     }
 
     // ------------------------------------------------------------------ blank share generation
@@ -201,6 +370,16 @@ class ExpenseService
 
         $computed = ExpenseCalculator::summarize($itemRows, $members, $shareRows);
 
+        $memberStatusById = [];
+        foreach ($members as $member) {
+            $memberStatusById[$member['id']] = $member['status'];
+        }
+        foreach ($computed['shares'] as &$formattedShare) {
+            $memberStatus               = $memberStatusById[$formattedShare['plan_member_id']] ?? '';
+            $formattedShare['can_edit'] = $access['is_owner'] && $memberStatus === 'active';
+        }
+        unset($formattedShare);
+
         return [
             'plan_id'          => $planId,
             'plan_tier'        => (string) ($plan['plan_tier'] ?? 'premium'),
@@ -250,16 +429,23 @@ class ExpenseService
                 throw new \RuntimeException('Địa điểm không thuộc plan này', 404);
             }
 
-            $member = $this->db->table('plan_members')->select('id, plan_id')
+            $member = $this->db->table('plan_members')->select('id, plan_id, status')
                 ->where('id', $memberId)->where('plan_id', $planId)
                 ->get()->getRowArray();
             if ($member === null) {
                 throw new \RuntimeException('Thành viên không thuộc plan này', 404);
             }
+            if (($member['status'] ?? '') !== 'active') {
+                throw new \RuntimeException('Không thể chỉnh sửa ô chi phí của thành viên đã rời nhóm', 409);
+            }
 
-            // Khóa toàn bộ ô cùng location_item để xử lý nguyên tử quan hệ Bao/Được bao.
+            // Khóa toàn bộ ô cùng location_item (kèm trạng thái thành viên) để xử lý nguyên tử quan hệ Bao/Được bao.
             $siblingRows = $this->db->query(
-                'SELECT * FROM expense_shares WHERE plan_id = ? AND location_item_id = ? FOR UPDATE',
+                'SELECT es.*, pm.status AS member_status
+                 FROM expense_shares es
+                 INNER JOIN plan_members pm ON pm.id = es.plan_member_id
+                 WHERE es.plan_id = ? AND es.location_item_id = ?
+                 FOR UPDATE',
                 [$planId, $itemId]
             )->getResultArray();
             $siblings = [];
@@ -404,6 +590,9 @@ class ExpenseService
                         throw new \RuntimeException('Ô chi phí được bao phải thuộc cùng địa điểm', 422);
                     }
                     $target       = $siblings[$targetId];
+                    if (($target['member_status'] ?? '') !== 'active') {
+                        throw new \RuntimeException('Không thể bao thành viên đã rời nhóm', 409);
+                    }
                     $targetStatus = ExpenseCalculator::normalizeStatus($target['status'] ?? null);
                     if ($targetStatus === 'waived') {
                         throw new \RuntimeException('Không thể bao thành viên đang ở trạng thái Miễn phí', 422);
@@ -418,6 +607,9 @@ class ExpenseService
 
                     $targetOldParent = $target['covered_by_share_id'] !== null ? (int) $target['covered_by_share_id'] : null;
                     if ($targetOldParent !== null && $targetOldParent !== $shareId) {
+                        if (($siblings[$targetOldParent]['member_status'] ?? 'active') !== 'active') {
+                            throw new \RuntimeException('Không thể thay đổi liên kết chi phí của thành viên đã rời nhóm', 409);
+                        }
                         $parentsToSync[$targetOldParent] = true;
                     }
                 }
@@ -426,6 +618,9 @@ class ExpenseService
                 foreach ($siblings as $otherId => $otherRow) {
                     $otherParent = $otherRow['covered_by_share_id'] !== null ? (int) $otherRow['covered_by_share_id'] : null;
                     if ($otherParent === $shareId && ! in_array($otherId, $targetIds, true)) {
+                        if (($otherRow['member_status'] ?? '') !== 'active') {
+                            throw new \RuntimeException('Không thể thay đổi ô chi phí của thành viên đã rời nhóm', 409);
+                        }
                         $this->writeShareRow($otherId, [
                             'amount_owed'               => $otherRow['amount_owed'] === null ? null : (int) $otherRow['amount_owed'],
                             'amount_paid'               => 0,
@@ -475,6 +670,9 @@ class ExpenseService
                 }
 
                 $parentRow    = $siblings[$parentShareId];
+                if (($parentRow['member_status'] ?? '') !== 'active') {
+                    throw new \RuntimeException('Không thể chọn thành viên đã rời nhóm làm người bao', 409);
+                }
                 $parentStatus = ExpenseCalculator::normalizeStatus($parentRow['status'] ?? null);
                 if ($parentStatus === 'waived') {
                     throw new \RuntimeException('Không thể chọn thành viên Miễn phí làm người bao', 422);
@@ -509,6 +707,9 @@ class ExpenseService
             // Đồng bộ lại các ô covers_other chịu ảnh hưởng (đổi người bao / đổi owed của ô covered / bỏ bao).
             foreach (array_keys($parentsToSync) as $affectedParentId) {
                 if ($affectedParentId !== $shareId) {
+                    if (($siblings[$affectedParentId]['member_status'] ?? 'active') !== 'active') {
+                        throw new \RuntimeException('Không thể thay đổi ô chi phí của thành viên đã rời nhóm', 409);
+                    }
                     $this->recalculateCoversOtherShare($planId, $itemId, $affectedParentId, $now);
                 }
             }
@@ -644,7 +845,7 @@ class ExpenseService
                 if (($row['member_status'] ?? '') === 'active' && $status !== 'waived') {
                     $eligibleMemberIds[] = $memberId;
                 }
-                if ($status === 'covers_other') {
+                if (($row['member_status'] ?? '') === 'active' && $status === 'covers_other') {
                     $coversOtherIds[] = (int) $row['id'];
                 }
             }
@@ -865,6 +1066,9 @@ class ExpenseService
         foreach ($siblings as $otherId => $otherRow) {
             $parentId = $otherRow['covered_by_share_id'] !== null ? (int) $otherRow['covered_by_share_id'] : null;
             if ($parentId === $parentShareId) {
+                if (($otherRow['member_status'] ?? 'active') !== 'active') {
+                    throw new \RuntimeException('Không thể thay đổi ô chi phí của thành viên đã rời nhóm', 409);
+                }
                 $this->writeShareRow($otherId, [
                     'amount_owed'               => $otherRow['amount_owed'] === null ? null : (int) $otherRow['amount_owed'],
                     'amount_paid'               => 0,
