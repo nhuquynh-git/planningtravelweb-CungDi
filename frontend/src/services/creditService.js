@@ -15,4 +15,10 @@ export const creditService = {
     package: pkg,
     payment_method: paymentMethod,
   })),
+
+  order: (orderId) => unwrap(api.get(`/credits/orders/${orderId}`)),
+
+  cancelOrder: (orderId) => unwrap(api.post(`/credits/orders/${orderId}/cancel`, {})),
+
+  history: (page = 1, perPage = 10) => unwrap(api.get(`/credits/history?page=${page}&per_page=${perPage}`)),
 };

@@ -17,10 +17,11 @@ class CreditOrderModel extends Model
     protected $allowedFields    = [
         'user_id', 'package', 'credits', 'amount_paid', 'payment_method',
         'transaction_ref', 'status', 'paid_at', 'gateway_payload', 'expires_at',
+        'received_amount', 'confirmed_by', 'confirmed_at', 'admin_note', 'updated_at',
     ];
     protected $useTimestamps = true;
     protected $createdField  = 'created_at';
-    protected $updatedField  = ''; // bảng không có updated_at
+    protected $updatedField  = 'updated_at';
 
     protected $validationRules = [
         'user_id'        => 'required|is_natural_no_zero',

@@ -32,6 +32,7 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
     $routes->get('plans/(:num)/comments', 'Api\Plan::comments/$1');
     $routes->post('plans/(:num)/shares', 'Api\Plan::share/$1');
     $routes->get('credits/packages', 'Api\Credit::packages');
+    $routes->post('payments/bank/webhook', 'Api\PaymentWebhook::bank');
 
     // Auth Routes (public)
     $routes->group('auth', function ($routes) {
@@ -86,6 +87,9 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->get('credits/balance', 'Api\Credit::balance');
         $routes->get('credits/history', 'Api\Credit::history');
         $routes->post('credits/purchase', 'Api\Credit::purchase');
+        $routes->get('credits/history', 'Api\Credit::history');
+        $routes->get('credits/orders/(:num)', 'Api\Credit::order/$1');
+        $routes->post('credits/orders/(:num)/cancel', 'Api\Credit::cancel/$1');
         $routes->get('plans/mine', 'Api\Plan::mine');
         $routes->post('plans/invite-preview', 'Api\Plan::previewInvite');
         $routes->post('plans/join', 'Api\Plan::requestToJoin');
@@ -132,6 +136,12 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         // Admin kiểm duyệt plan
         $routes->post('admin/plans/(:num)/hide', 'Api\AdminPlan::hide/$1');
         $routes->post('admin/plans/(:num)/restore', 'Api\AdminPlan::restore/$1');
+
+        // Admin đối soát đơn mua lượt (chuyển khoản ngân hàng)
+        $routes->get('admin/credit-orders', 'Api\AdminCredit::index');
+        $routes->get('admin/credit-orders/(:num)', 'Api\AdminCredit::show/$1');
+        $routes->post('admin/credit-orders/(:num)/confirm', 'Api\AdminCredit::confirm/$1');
+        $routes->post('admin/credit-orders/(:num)/refund', 'Api\AdminCredit::refund/$1');
     });
 
     // CORS Preflight

@@ -167,3 +167,11 @@ export const formatVnd = (value) => {
   const number = Number(value ?? 0);
   return `${number.toLocaleString('vi-VN')}đ`;
 };
+
+/** DB lưu UTC: hiển thị theo giờ máy người dùng. */
+export const formatDateTime = (value) => {
+  if (!value) return '—';
+  const iso = String(value).includes('T') ? value : `${String(value).replace(' ', 'T')}Z`;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('vi-VN');
+};

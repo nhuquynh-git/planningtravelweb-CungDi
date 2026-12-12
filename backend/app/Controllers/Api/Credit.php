@@ -8,7 +8,13 @@ use App\Services\AuthService;
 use App\Services\CreditService;
 use CodeIgniter\HTTP\ResponseInterface;
 
-/** API lượt Premium: xem gói và mua lượt (thanh toán mock ở giai đoạn này). */
+/**
+ * API lượt Premium: xem gói, tạo đơn chuyển khoản, theo dõi trạng thái đơn,
+ * hủy đơn và lịch sử mua/dùng lượt.
+ *
+ * Bấm mua KHÔNG cộng lượt ngay; lượt chỉ được cộng khi webhook ngân hàng
+ * hoặc admin đối soát xác nhận (quy-trinh-thanh-toan.md).
+ */
 class Credit extends BaseApiController
 {
     private CreditService $service;
@@ -23,7 +29,10 @@ class Credit extends BaseApiController
     /** GET /api/credits/packages - công khai để trang Premium hiển thị giá. */
     public function packages(): ResponseInterface
     {
-        return $this->success(['packages' => $this->service->packages()]);
+        return $this->success([
+            'packages'                => $this->service->packages(),
+            'enabled_payment_methods' => $this->service->enabledPaymentMethods(),
+        ]);
     }
 
     /** GET /api/credits/balance - số dư lượt Premium hiện tại của người dùng. */
@@ -53,7 +62,33 @@ class Credit extends BaseApiController
             $userId  = $this->uid();
             $body    = $this->request->getJSON(true) ?? [];
             $package = trim((string) ($body['package'] ?? ''));
-            $method  = (string) ($body['payment_method'] ?? 'momo');
+            $method  = (string) ($body['payment_method'] ?? 'bank');
+
+            $result = $this->service->createOrder((int) $user['id'], $package, $method);
+
+            return $this->success(
+                $result,
+                ($result['reused'] ?? false)
+                    ? 'Bạn đang có một đơn chờ thanh toán. Vui lòng hoàn tất hoặc hủy đơn đó.'
+                    : 'Đã tạo đơn. Vui lòng chuyển khoản đúng số tiền và nội dung trong 15 phút.',
+                201
+            );
+        });
+    }
+
+    /** GET /api/credits/orders/{id} - kiểm tra trạng thái đơn (dùng để polling). */
+    public function order($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id): ResponseInterface {
+            $user = $this->currentUser();
+
+            return $this->success($this->service->getOrder(
+                (int) $id,
+                (int) $user['id'],
+                in_array('admin', $user['groups'] ?? [], true)
+            ));
+        });
+    }
 
             return $this->success(
                 $this->service->purchase($userId, $package, $method),
