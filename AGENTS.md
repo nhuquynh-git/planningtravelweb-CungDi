@@ -7,9 +7,9 @@
 
 ## Trạng thái (cập nhật 30/11/2026)
 
-- **Schema đã hoàn tất**: 27 bảng SPEC; migration `2026-11-30-100000` → `100900` đã chạy success trên `travel_planner_db`.
+- **Schema đã hoàn tất**: 27 bảng SPEC; migration `2026-11-30-100000` → `100900` đã chạy success trên `travel_planner_db`. Migration `2026-12-06-100000_AddNotificationActionTypes` bổ sung `plan_hidden`/`credit_purchased` và `2026-12-11-100000_AddCreateIdempotencyKeyToPlans` bổ sung `plans.create_idempotency_key` (`UNIQUE(owner_id, create_idempotency_key)` phục vụ US-22/SPEC §7.1) đã chạy success; `php spark check:schema` → **PASS 12/12**.
 - Kiểm tra: `docker compose exec -T php php spark check:schema` → **PASS 12/12**. `composer test` → **17/17 pass** (1 warning "no coverage driver" do cấu hình PHPUnit, không phải lỗi code).
-- Seed: `php spark db:seed AdminFromEnvSeeder` (bắt buộc `ADMIN_EMAIL/ADMIN_USERNAME/ADMIN_PASSWORD` trong `.env`), `php spark db:seed MiniGameSampleSeeder` (3 game mẫu + tag; **không seed plan**). Gói lượt nằm ở `app/Config/CreditPackages.php` (1/10/20 → 10.000/80.000/140.000đ).
+- Seed: `php spark db:seed AdminFromEnvSeeder` (bắt buộc `ADMIN_EMAIL/ADMIN_USERNAME/ADMIN_PASSWORD` trong `.env`), `php spark db:seed MiniGameSampleSeeder` (3 game mẫu + tag; **không seed plan**), `php spark db:seed LocationSampleSeeder` (8 địa điểm mẫu đã duyệt cho dev/demo, idempotent). Gói lượt nằm ở `app/Config/CreditPackages.php` (1/10/20 → 10.000/80.000/140.000đ).
 - **Deviation đã chấp thuận** (xem `docs/SPEC.md` §15): FK mới dùng `INT UNSIGNED` (id mới vẫn `BIGINT`); cột sinh dùng `VIRTUAL` (MySQL 8.4 chặn `STORED` trên FK); giữ enum legacy (`plans.type`, `plan_members.inactive`, `expense_shares.*`, `notifications.premium_expiring`); giữ bảng/cột ngoài SPEC theo AUDIT; `amount_owed=0` chưa đổi sang NULL.
 - **Địa điểm:** dùng Nominatim/OpenStreetMap, không tích hợp Google Maps API. `locations.provider` có `osm` (mặc định) và `manual` cho tọa độ do người gửi cung cấp; cấu hình `LOCATION_PROVIDER`/`LOCATION_CONTACT_EMAIL` trong `backend/.env`. Nominatim không autocomplete, tối đa 1 request/giây. Người dùng tìm OSM hoặc dán tọa độ, nhập tên/địa chỉ/mô tả/ảnh; đề xuất và ảnh chờ duyệt lưu riêng tư, chỉ cập nhật `locations` sau khi admin duyệt. Đánh giá/ảnh review công khai ngay, có thể báo cáo và admin kiểm duyệt.
 - **Danh bạ địa điểm:** migrations bổ sung `location_submissions`, thông tin đề xuất riêng tư và ảnh ban đầu (ảnh chờ duyệt nằm trong `writable`, chỉ phát hành sau khi duyệt), metadata OSM và ảnh bìa do admin chọn. Migrations `2026-12-01-220000`, `2026-12-01-223000` và `2026-12-02-143000` mới được thêm trong nhánh làm việc; chưa tuyên bố đã chạy trên DB, cần snapshot/đối chiếu DB theo mục 9 trước khi triển khai.
@@ -129,7 +129,7 @@ frontend/src/
 | reports.status | `pending`, `resolved`, `dismissed` |
 | affiliate_links.link_type | `hotel`, `ticket`, `transport`, `product` |
 | mini_game_tags.tag_type | `equipment`, `setting` |
-| notifications.type | `plan_like`, `plan_comment`, `comment_reply`, `join_request`, `join_accepted`, `join_rejected`, `member_removed`, `member_left`, `cost_updated`, `saved_plan_unavailable`, `plan_upgraded`, `plan_deleted`, `credit_refunded`, `plan_updated` |
+| notifications.type | `plan_like`, `plan_comment`, `comment_reply`, `join_request`, `join_accepted`, `join_rejected`, `member_removed`, `member_left`, `cost_updated`, `saved_plan_unavailable`, `plan_upgraded`, `plan_deleted`, `credit_refunded`, `plan_updated`, `plan_hidden`, `credit_purchased` |
 | ai_conversations.kind | `draft_plan`, `plan_assistant` |
 | ai_messages.role | `user`, `assistant`, `tool` |
 | ai_messages.status | `ok`, `error`, `blocked` |

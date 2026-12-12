@@ -1,7 +1,8 @@
-import { useCallback, useEffect, useState } from 'react';
+import { useCallback, useEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icons';
 import { Modal, LoadingStatus, EmptyState } from '../components';
+import ActualExpenseSection from '../components/ActualExpenseSection';
 import { planService } from '../services/planService';
 import { locationService } from '../services/locationService';
 import { useAuth } from '../contexts/AuthContext';
@@ -29,19 +30,50 @@ export default function PlanDetail() {
   const [editingRoute, setEditingRoute] = useState(null);
   const [editingPlan, setEditingPlan] = useState(false);
   const [deleting, setDeleting] = useState(null);
-  const [upgrading, setUpgrading] = useState(false);
+  const [upgrading, setUpgrading] = useState(() => {
+    const params = new URLSearchParams(location.search);
+    return params.get('upgrade') === '1' || Boolean(location.state?.openUpgrade);
+  });
+  const [upgradeError, setUpgradeError] = useState('');
+  const [upgradeNotice, setUpgradeNotice] = useState(() => {
+    const purchased = location.state?.creditPurchased;
+    if (purchased && typeof purchased.credits === 'number') {
+      return `Đã mua thành công ${purchased.credits} lượt Premium (hiện còn ${purchased.balance} lượt). Bạn có thể xác nhận nâng cấp ngay bên dưới.`;
+    }
+    return '';
+  });
+  const upgradingRef = useRef(false);
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [drag, setDrag] = useState(null);
-  const [budgetTab, setBudgetTab] = useState('estimated');
+  const [budgetTab, setBudgetTab] = useState(location.state?.budgetTab === 'actual' ? 'actual' : 'estimated');
+  const [expenseVersion, setExpenseVersion] = useState(0);
 
   const fetchData = useCallback(() => Promise.all([planService.detail(id), planService.cost(id)])
-    .then(([p, c]) => { setPlan(p); setCost(c); })
+    .then(([p, c]) => {
+      setPlan(p);
+      setCost(c);
+      setExpenseVersion((version) => version + 1);
+    })
     .catch((err) => setError(err.message))
     .finally(() => setLoading(false)), [id]);
   useEffect(() => { fetchData(); }, [fetchData]);
 
-  // Đăng nhập trả user không kèm stats -> lấy /auth/me để có số lượt cho hộp thoại nâng cấp.
-  useEffect(() => { if (isAuthenticated && !user?.stats) fetchCurrentUser(); }, [isAuthenticated, user?.stats, fetchCurrentUser]);
+  // Deep link từ thông báo "Xem chi phí": mở tab thực tế và cuộn tới phần chi phí.
+  useEffect(() => {
+    if (location.state?.budgetTab !== 'actual') return;
+    const node = document.getElementById('plan-cost');
+    if (node) node.scrollIntoView({ behavior: 'smooth', block: 'start' });
+  }, [location.state]);
+
+  // Xóa ?upgrade=1 khỏi URL sau khi đã mở hộp thoại nâng cấp (tránh tự bật lại khi F5).
+  useEffect(() => {
+    const params = new URLSearchParams(location.search);
+    if (params.get('upgrade') !== '1') return;
+    navigate(location.pathname, { replace: true, state: location.state ?? null });
+  }, [location.pathname, location.search, location.state, navigate]);
+
+  // Luôn làm mới thông tin tài khoản khi vào trang để có số lượt Premium mới nhất.
+  useEffect(() => { if (isAuthenticated) fetchCurrentUser(); }, [isAuthenticated, fetchCurrentUser]);
 
   // Cập nhật ngầm: không bật màn hình loading nên trang không bị remount.
   const run = async (fn) => {
@@ -119,23 +151,79 @@ export default function PlanDetail() {
       setBusyAction('');
     }
   };
+  const closeUpgrade = () => {
+    setUpgrading(false);
+    setUpgradeError('');
+    setUpgradeNotice('');
+  };
+  const goToBuyCreditsForUpgrade = () => {
+    const target = `/plans/${id}?upgrade=1`;
+    navigate(`/premium?returnTo=${encodeURIComponent(target)}`);
+  };
   const upgradePlan = async () => {
+    if (upgradingRef.current || busyAction === 'upgrade') return;
+    if (credits !== undefined && credits < 1) {
+      setUpgradeNotice('');
+      setUpgradeError('Bạn không còn lượt Premium. Vui lòng mua thêm lượt rồi quay lại nâng cấp.');
+      return;
+    }
+
+    upgradingRef.current = true;
     setBusyAction('upgrade');
+    setUpgradeError('');
     try {
-      await planService.upgrade(id);
-      setNotice('Đã nâng cấp plan lên Premium và trừ 1 lượt.');
+      const result = await planService.upgrade(id);
+      const nextBalance = typeof result?.balance === 'number' ? result.balance : null;
+      const distance = result?.distance_summary;
+      const parts = [
+        nextBalance !== null
+          ? `Đã nâng cấp plan lên Premium (trừ 1 lượt, còn ${nextBalance} lượt).`
+          : 'Đã nâng cấp plan lên Premium và trừ 1 lượt.',
+      ];
+      if (distance?.has_error) {
+        parts.push('Chưa tính được quãng đường cho một số route, bạn có thể tính lại sau.');
+      } else if (distance?.needs_anchor_prompt) {
+        const names = (distance.routes_without_anchor ?? []).map((r) => r.name).filter(Boolean).join(', ');
+        parts.push(
+          names
+            ? `Gợi ý: hãy chọn điểm mốc cho ${names} để hệ thống tính quãng đường.`
+            : 'Gợi ý: hãy chọn điểm mốc cho route để hệ thống tính quãng đường.',
+        );
+      }
+      setNotice(parts.join(' '));
       setError('');
+      setUpgradeNotice('');
       setUpgrading(false);
-      fetchCurrentUser();
+      await fetchCurrentUser();
       await fetchData();
     } catch (err) {
-      setError(err.message);
-      setUpgrading(false);
+      if (err?.code === 'NO_CREDITS') {
+        fetchCurrentUser();
+        setUpgradeNotice('');
+        setUpgradeError('Bạn không còn lượt Premium. Vui lòng mua thêm lượt rồi quay lại nâng cấp.');
+        return;
+      }
+      if (err?.code === 'ALREADY_PREMIUM') {
+        setUpgrading(false);
+        setUpgradeError('');
+        setUpgradeNotice('');
+        setNotice('Plan đã là Premium.');
+        await Promise.all([fetchCurrentUser(), fetchData()]);
+        return;
+      }
+      setUpgradeError(err.message || 'Không thể nâng cấp plan lúc này. Vui lòng thử lại.');
     } finally {
+      upgradingRef.current = false;
       setBusyAction('');
     }
   };
-  const startUpgrade = () => { setUpgrading(true); setError(''); };
+  const startUpgrade = () => {
+    setUpgradeError('');
+    setUpgradeNotice('');
+    setError('');
+    setUpgrading(true);
+    if (isAuthenticated) fetchCurrentUser();
+  };
   const leaveThisPlan = async () => {
     setBusyAction('leave-plan');
     try {
@@ -164,30 +252,17 @@ export default function PlanDetail() {
     ? (plan.owner.avatar_url.startsWith('/') ? apiOrigin + plan.owner.avatar_url : plan.owner.avatar_url)
     : '';
   const credits = user?.stats?.premium_credits;
-  const canUpgrade = plan.can_edit && (plan.plan_tier ?? 'standard') === 'standard';
+  const isOutOfCredits = credits !== undefined && credits < 1;
+  const canUpgrade = plan.can_edit
+    && (plan.plan_tier ?? 'standard') === 'standard'
+    && (plan.status ?? 'active') === 'active';
+  const totalItemsCount = (plan.routes ?? []).reduce((sum, route) => sum + (route.items?.length ?? 0), 0);
   const categoryTotals = (cost?.items ?? []).reduce((totals, item) => {
     totals[item.category] = (totals[item.category] || 0) + Number(item.estimated_cost || 0);
     return totals;
   }, {});
-  // Bảng thực tế: giá trị chưa nhập thì lấy theo dự tính (coi như đã sao chép).
-  const actualItems = (cost?.items ?? []).map((item) => ({
-    ...item,
-    actual_display: item.actual_cost ?? item.estimated_cost ?? 0,
-  }));
-  const actualTotal = actualItems.reduce((total, item) => total + Number(item.actual_display || 0), 0);
-  const actualCategoryTotals = actualItems.reduce((totals, item) => {
-    totals[item.category] = (totals[item.category] || 0) + Number(item.actual_display || 0);
-    return totals;
-  }, {});
-  const saveActualCost = async (item, actualCost) => {
-    try {
-      await planService.updateItem(item.id, { actual_cost: actualCost });
-      setError('');
-      await fetchData();
-    } catch (err) {
-      setError(err.message);
-      throw err;
-    }
+  const syncPlanAfterExpenseChange = () => {
+    planService.detail(id).then(setPlan).catch(() => {});
   };
 
   return (
@@ -214,6 +289,11 @@ export default function PlanDetail() {
         <div className="plan-hero-content">
           <div className="badge-row">
             <span className="badge badge-teal"><Icon name="pin" size={14} /> {plan.destination || plan.destination_name || 'Chưa chọn điểm đến'}</span>
+            {(plan.plan_tier ?? 'standard') === 'premium' && (
+              <span className="badge badge-public">
+                <Icon name="premium" size={14} /> {PLAN_TIER_LABELS.premium}
+              </span>
+            )}
             <span className={`badge ${plan.visibility === 'public' ? 'badge-public' : ''}`}>
               <Icon name={plan.visibility === 'public' ? 'globe' : 'lock'} size={14} />
               {VISIBILITY_LABELS[plan.visibility]}
@@ -361,7 +441,7 @@ export default function PlanDetail() {
         {plan.routes.length === 0 && <EmptyState title="Chưa có route" message="Thêm route để bắt đầu lịch trình." />}
       </section>
 
-      <section className="detail-section">
+      <section className="detail-section" id="plan-cost">
         <div className="plan-section-heading">
           <div><span className="section-eyebrow">NGÂN SÁCH</span><h2>Chi phí</h2></div>
           <div className="segmented-control" role="tablist" aria-label="Chế độ xem chi phí">
@@ -413,42 +493,11 @@ export default function PlanDetail() {
             </div>
           </>
         ) : plan.can_view_actual_cost ? (
-          <>
-            <p className="page-hint budget-hint">
-              Số liệu thực tế được sao chép từ bảng dự tính, bấm vào ô để sửa trực tiếp.
-            </p>
-            <div className="cost-table-wrap">
-              <table className="cost-table">
-                <thead><tr><th>STT</th><th>Địa điểm</th><th>Mục</th><th>Thực tế</th></tr></thead>
-                <tbody>
-                  {actualItems.length === 0 && <tr><td colSpan={4} className="cost-empty">Chưa có địa điểm nào.</td></tr>}
-                  {actualItems.map((item, index) => (
-                    <tr key={item.id}>
-                      <td>{index + 1}</td>
-                      <td>{item.location_name}</td>
-                      <td>{CATEGORY_LABELS[item.category] || item.category}</td>
-                      <td>
-                        <ActualCostInput
-                          key={`${item.id}-${item.actual_cost ?? 'null'}-${item.estimated_cost ?? 0}`}
-                          item={item}
-                          canEdit={plan.can_edit}
-                          onSave={saveActualCost}
-                        />
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr><td colSpan={3}>Tổng thực tế</td><td><strong>{formatVnd(actualTotal)}</strong></td></tr>
-                </tfoot>
-              </table>
-            </div>
-            <div className="cost-category-summary">
-              {CATEGORIES.filter((category) => actualCategoryTotals[category] > 0).map((category) => (
-                <article key={category}><span>{CATEGORY_LABELS[category]}</span><strong>{formatVnd(actualCategoryTotals[category])}</strong></article>
-              ))}
-            </div>
-          </>
+          <ActualExpenseSection
+            planId={id}
+            reloadKey={expenseVersion}
+            onChanged={syncPlanAfterExpenseChange}
+          />
         ) : (
           <p className="plan-cost-note">Chi phí thực tế chỉ hiển thị cho trưởng nhóm và thành viên của plan Premium.</p>
         )}
@@ -489,36 +538,90 @@ export default function PlanDetail() {
           </div>
         </Modal>
       )}
-      {upgrading && (
-        <Modal title="Nâng cấp lên Premium" onClose={() => setUpgrading(false)}>
-          <p>Plan <strong>{plan.title}</strong> sẽ được nâng cấp lên Premium và trừ <strong>1 lượt</strong>.</p>
-          <ul className="plan-upgrade-benefits">
-            <li><Icon name="check" size={15} /> Tự tính quãng đường và thời gian từ điểm mốc.</li>
-            <li><Icon name="check" size={15} /> Theo dõi chi phí thực tế và trạng thái đóng tiền của thành viên.</li>
-            <li><Icon name="check" size={15} /> Trợ lý AI trong plan: 40 tin nhắn/plan, tối đa 15 tin/ngày.</li>
-          </ul>
-          <p className="plan-upgrade-note">
-            {credits !== undefined ? `Bạn còn ${credits} lượt. ` : ''}Không hạ cấp và không hoàn lượt khi tự xóa plan.
+      {upgrading && canUpgrade && (
+        <Modal title="Nâng cấp plan lên Premium" onClose={closeUpgrade}>
+          {upgradeNotice && <div className="inline-success" role="status">{upgradeNotice}</div>}
+          {upgradeError && <div className="inline-error" role="alert">{upgradeError}</div>}
+
+          <p>
+            Plan <strong>{plan.title}</strong> sẽ được nâng cấp từ Standard lên Premium và trừ <strong>1 lượt</strong>.
           </p>
-          {credits === 0 && (
-            <p className="plan-upgrade-note is-warning">
-              Bạn đã hết lượt Premium. <Link to="/premium">Mua thêm lượt</Link> rồi quay lại nâng cấp.
-            </p>
+
+          <div className="plan-upgrade-preserve">
+            <span>Giữ nguyên toàn bộ dữ liệu hiện có:</span>
+            <strong>
+              {(plan.routes ?? []).length} route · {totalItemsCount} địa điểm · thành viên, ID &amp; mã mời không đổi
+            </strong>
+          </div>
+
+          <ul className="plan-upgrade-benefits">
+            <li><Icon name="check" size={15} /> Tự tính quãng đường và thời gian di chuyển từ điểm mốc.</li>
+            <li><Icon name="check" size={15} /> Theo dõi chi phí thực tế, bảng chia tiền và trạng thái đóng tiền cho mọi thành viên active.</li>
+            <li>
+              <Icon name="check" size={15} /> Trợ lý AI trong plan: 40 tin nhắn/plan, tối đa 15 tin/ngày
+              {Number(plan.ai_messages_used || 0) > 0 ? ` (đã dùng ${plan.ai_messages_used} tin, còn ${Math.max(0, 40 - Number(plan.ai_messages_used))} tin).` : '.'}
+            </li>
+            <li><Icon name="check" size={15} /> Plan Premium dùng vĩnh viễn; mọi thành viên trong nhóm đều hưởng quyền lợi mà không cần mua lượt.</li>
+          </ul>
+
+          <div className="plan-upgrade-balance">
+            <div>
+              <span>Số lượt hiện có</span>
+              <strong>{credits !== undefined ? `${credits} lượt` : 'Đang tải…'}</strong>
+            </div>
+            {credits !== undefined && credits >= 1 && (
+              <div>
+                <span>Sau khi nâng cấp</span>
+                <strong>{credits - 1} lượt</strong>
+              </div>
+            )}
+          </div>
+
+          <p className="plan-upgrade-note">
+            Lưu ý: Nâng cấp là thao tác một chiều (không hạ cấp về Standard) và không hoàn lượt khi trưởng nhóm tự xóa plan.
+          </p>
+
+          {isOutOfCredits && (
+            <div className="plan-upgrade-empty" role="alert">
+              <strong>Bạn không còn lượt Premium</strong>
+              <p>
+                Mua thêm lượt để nâng cấp plan này. Sau khi mua xong, bạn sẽ tự động quay lại đúng màn xác nhận nâng cấp.
+              </p>
+            </div>
           )}
+
           <div className="modal-actions">
-            <button type="button" className="btn btn-ghost" onClick={() => setUpgrading(false)}>Hủy</button>
-            <button type="button" className="btn plan-upgrade-confirm" disabled={busyAction === 'upgrade' || credits === 0} onClick={upgradePlan}>
-              {busyAction === 'upgrade' ? 'Đang nâng cấp...' : 'Nâng cấp'}
-            </button>
+            <button type="button" className="btn btn-ghost" onClick={closeUpgrade}>Hủy</button>
+            {isOutOfCredits ? (
+              <button type="button" className="btn btn-primary" onClick={goToBuyCreditsForUpgrade}>
+                <Icon name="premium" size={15} /> Mua lượt
+              </button>
+            ) : (
+              <button
+                type="button"
+                className="btn plan-upgrade-confirm"
+                disabled={busyAction === 'upgrade' || credits === undefined}
+                onClick={upgradePlan}
+              >
+                {busyAction === 'upgrade' ? 'Đang nâng cấp...' : 'Xác nhận nâng cấp (1 lượt)'}
+              </button>
+            )}
           </div>
         </Modal>
       )}
       {confirmLeave && (
-        <Modal title="Rời plan" onClose={() => setConfirmLeave(false)}>
-          <p>Bạn sẽ không còn xem được nội dung riêng tư của plan <strong>{plan.title}</strong> sau khi rời.</p>
+        <Modal
+          title={plan.my_membership?.has_unsettled_costs ? 'Phát hiện bạn chưa tất toán' : 'Rời plan'}
+          onClose={() => setConfirmLeave(false)}
+        >
+          <p>
+            {plan.my_membership?.has_unsettled_costs
+              ? <>Bạn chưa tất toán các khoản chi phí trong plan <strong>{plan.title}</strong>, có chắc muốn rời plan?</>
+              : <>Bạn sẽ không còn xem được nội dung riêng tư của plan <strong>{plan.title}</strong> sau khi rời.</>}
+          </p>
           {plan.my_membership?.has_unsettled_costs && (
             <p className="plan-cost-warning">
-              Plan Premium còn khoản chi phí chưa tất toán. Dữ liệu chi phí sẽ được giữ lại để đối chiếu.
+              Plan Premium còn khoản chi phí chưa tất toán. Nếu đã phát sinh giao dịch, dữ liệu chi phí sẽ được giữ lại để đối chiếu.
             </p>
           )}
           <div className="modal-actions">
@@ -1031,7 +1134,7 @@ function PlanQuickPanels({ plan, onReload, setError }) {
       return;
     }
     setOpen(key);
-    if ((key === 'members' || key === 'pending') && !data) loadMembers();
+    if (key === 'members' || key === 'pending') loadMembers();
   };
 
   const act = async (key, fn) => {
@@ -1150,11 +1253,18 @@ function PlanQuickPanels({ plan, onReload, setError }) {
         </div>
       )}
       {memberToRemove && (
-        <Modal title="Xóa thành viên" onClose={() => setMemberToRemove(null)}>
-          <p>Bạn có chắc muốn xóa <strong>{memberToRemove.name}</strong> khỏi plan <strong>{plan.title}</strong>?</p>
+        <Modal
+          title={memberToRemove.has_unsettled_costs ? 'Phát hiện thành viên chưa tất toán' : 'Xóa thành viên'}
+          onClose={() => setMemberToRemove(null)}
+        >
+          <p>
+            {memberToRemove.has_unsettled_costs
+              ? <><strong>{memberToRemove.name}</strong> chưa tất toán các khoản chi phí trong plan <strong>{plan.title}</strong>, có chắc muốn xóa?</>
+              : <>Bạn có chắc muốn xóa <strong>{memberToRemove.name}</strong> khỏi plan <strong>{plan.title}</strong>?</>}
+          </p>
           {memberToRemove.has_unsettled_costs && (
             <p className="plan-cost-warning">
-              Thành viên này còn khoản chi phí Premium chưa tất toán. Lịch sử chi phí sẽ được giữ lại để đối chiếu.
+              Thành viên này còn khoản chi phí Premium chưa tất toán. Nếu đã phát sinh giao dịch, lịch sử chi phí sẽ được giữ lại để đối chiếu.
             </p>
           )}
           <div className="modal-actions">
@@ -1186,45 +1296,6 @@ function PlanInfoRows({ plan, onReload, setError }) {
       <div><dt>Số ngày</dt><dd><PlanDurationField key={`${plan.id}-${plan.duration_days ?? ''}`} plan={plan} onReload={onReload} setError={setError} /></dd></div>
       <div><dt>Loại plan</dt><dd>{PLAN_TIER_LABELS[plan.plan_tier] || plan.plan_tier}</dd></div>
     </dl>
-  );
-}
-
-/** Ô chi phí thực tế sửa trực tiếp; chưa nhập thì hiển thị giá trị dự tính. */
-function ActualCostInput({ item, canEdit, onSave }) {
-  const [value, setValue] = useState(item.actual_display ?? '');
-  const [dirty, setDirty] = useState(false);
-  const [saving, setSaving] = useState(false);
-
-  if (!canEdit) {
-    return <strong>{formatVnd(item.actual_display ?? 0)}</strong>;
-  }
-
-  const commit = async () => {
-    if (!dirty) return;
-    const next = value === '' ? null : Number(value);
-    if (next !== null && (!Number.isFinite(next) || next < 0)) return;
-    setSaving(true);
-    try {
-      await onSave(item, next);
-      setDirty(false);
-    } catch {
-      // Lỗi đã được hiển thị ở trang; giữ nguyên giá trị vừa nhập để sửa lại.
-    } finally {
-      setSaving(false);
-    }
-  };
-
-  return (
-    <input
-      className="cost-input"
-      type="number" min="0" inputMode="numeric"
-      value={value}
-      disabled={saving}
-      aria-label={`Chi phí thực tế của ${item.location_name}`}
-      onChange={(event) => { setValue(event.target.value); setDirty(true); }}
-      onBlur={commit}
-      onKeyDown={(event) => { if (event.key === 'Enter') event.currentTarget.blur(); }}
-    />
   );
 }
 

@@ -39,6 +39,7 @@ Web cho phép: tạo plan du lịch (nhiều route, mỗi route nhiều địa �
 12. **[ĐÃ THÊM]** Plan mẫu = mọi plan `public` do người dùng tạo; admin cũng đăng được (cột `plans.is_official`).
 13. **[ĐÃ THÊM]** Admin khôi phục plan bị ẩn (`hidden_by_admin` → `active`), không trừ lại lượt.
 14. **[ĐÃ THÊM]** Loại thông báo `plan_updated` (data JSON `{source:"ai"}` khi do AI áp dụng) để báo thành viên khi TN áp dụng đề xuất AI.
+15. **[ĐÃ THÊM]** Loại thông báo `plan_hidden` (admin ẩn plan Standard) và `credit_purchased` (mua lượt Premium thành công); plan Premium bị ẩn dùng `credit_refunded` kèm hoàn 1 lượt. Mọi thông báo đi qua `NotificationService`.
 15. Quảng cáo: chỉ chừa vị trí (component placeholder) ở trang mini game & khám phá plan mẫu. KHÔNG có bảng quảng cáo. KHÔNG hiển thị ở màn tạo/sửa plan, bảng chi phí, mua lượt/thanh toán, trợ lý AI.
 16. Số tiền: lưu **số nguyên VND** (`BIGINT`), không số lẻ.
 17. Múi giờ reset hạn mức AI theo ngày/tháng: `Asia/Ho_Chi_Minh`.
@@ -76,7 +77,7 @@ Web cho phép: tạo plan du lịch (nhiều route, mỗi route nhiều địa �
 | reports.status | `pending`, `resolved`, `dismissed` |
 | affiliate_links.link_type | `hotel`, `ticket`, `transport`, `product` |
 | mini_game_tags.tag_type | `equipment`, `setting` |
-| notifications.type | `plan_like`, `plan_comment`, `comment_reply`, `join_request`, `join_accepted`, `join_rejected`, `member_removed`, `member_left`, `cost_updated`, `saved_plan_unavailable`, `plan_upgraded`, `plan_deleted`, `credit_refunded`, `plan_updated` |
+| notifications.type | `plan_like`, `plan_comment`, `comment_reply`, `join_request`, `join_accepted`, `join_rejected`, `member_removed`, `member_left`, `cost_updated`, `saved_plan_unavailable`, `plan_upgraded`, `plan_deleted`, `credit_refunded`, `plan_updated`, `plan_hidden`, `credit_purchased` |
 | ai_conversations.kind | `draft_plan`, `plan_assistant` |
 | ai_messages.role | `user`, `assistant`, `tool` |
 | ai_messages.status | `ok`, `error`, `blocked` |
@@ -101,7 +102,7 @@ Tất cả bảng có `created_at`; bảng sửa được có thêm `updated_at`
 - **reports**: id; reporter_id FK; reported_plan_id FK NULL; reported_comment_id FK NULL; reported_review_id FK NULL; reason; description; status DEFAULT 'pending'; handled_by FK NULL; resolution_note; handled_at NULL; created_at. CHECK: đúng một trong ba cột reported_* khác NULL. Không cho báo cáo trùng khi bản cũ còn pending (kiểm tra ở service + index hỗ trợ).
 
 ### 4.2 Plan & cộng đồng
-- **plans**: id; owner_id FK; invite_code VARCHAR UK (cố định, ngẫu nhiên khó đoán); title; destination; description; plan_tier DEFAULT 'standard'; type; plan_photo_url NULL; status DEFAULT 'active'; visibility DEFAULT 'private'; estimated_total_cost BIGINT DEFAULT 0 (theo đầu người, công khai khi public); actual_total_cost BIGINT NULL (chỉ thành viên, chỉ Premium); start_date; end_date; upgraded_at NULL; copied_from_plan_id FK NULL; credit_refunded_at NULL; ai_messages_used INT DEFAULT 0; **is_official** TINYINT(1) DEFAULT 0 [ĐÃ THÊM, chỉ admin đặt được]; created_at; updated_at.
+- **plans**: id; owner_id FK; invite_code VARCHAR UK (cố định, ngẫu nhiên khó đoán); title; destination; description; plan_tier DEFAULT 'standard'; type; plan_photo_url NULL; status DEFAULT 'active'; visibility DEFAULT 'private'; estimated_total_cost BIGINT DEFAULT 0 (theo đầu người, công khai khi public); actual_total_cost BIGINT NULL (chỉ thành viên, chỉ Premium); start_date; end_date; upgraded_at NULL; copied_from_plan_id FK NULL; credit_refunded_at NULL; ai_messages_used INT DEFAULT 0; **is_official** TINYINT(1) DEFAULT 0 [ĐÃ THÊM, chỉ admin đặt được]; **create_idempotency_key** VARCHAR(64) NULL + UNIQUE(owner_id, create_idempotency_key) [ĐÃ THÊM, chống tạo trùng/2 tab ở §7.1]; created_at; updated_at.
 - **plan_members**: id; user_id FK; plan_id FK; role DEFAULT 'thanh_vien'; status; joined_at NULL (lúc được duyệt); left_at NULL. UNIQUE(user_id, plan_id).
 - **plan_likes**, **plan_saves**: id; user_id FK; plan_id FK; created_at. UNIQUE(user_id, plan_id).
 - **plan_comments**: id; plan_id FK; user_id FK; parent_comment_id FK NULL; content; status DEFAULT 'visible'; created_at; updated_at.
@@ -303,5 +304,6 @@ Schema đã được tạo bởi migration `2026-11-30-100000` → `100900`. Cá
 9. **Nguồn địa điểm (đã chấp thuận):** dùng Nominatim/OpenStreetMap cho dữ liệu bản đồ; `locations.provider` có thêm `osm` và mặc định `osm` (migration `101000`), dữ liệu cũ giữ nguyên. Không gọi autocomplete, throttle tối đa 1 req/giây, `User-Agent` có `LOCATION_CONTACT_EMAIL`. Người dùng có thể dán tọa độ thập phân từ Google Maps nhưng ứng dụng không gọi Google Maps API; dữ liệu đó dùng `provider=manual`, lưu trong đề xuất riêng tư và chỉ công khai sau khi admin duyệt.
 10. **Danh bạ địa điểm cộng đồng:** migration `2026-12-01-220000` bổ sung `location_submissions` và metadata phân loại OSM; migration `2026-12-01-223000` thêm nội dung do người đề xuất nhập và ảnh bìa ban đầu. Ảnh đề xuất lưu ngoài thư mục public khi chờ duyệt; khi duyệt, ảnh mới được phát hành. Cache OSM dùng trong plan không tự động thành công khai; chỉ đề xuất `approved` xuất hiện trong danh bạ. Review yêu cầu đăng nhập và được hiển thị ngay; báo cáo review do admin xử lý.
 11. **Tọa độ nhập thủ công:** migration `2026-12-02-143000` thêm `locations.provider=manual` và `location_submissions.proposed_address`. Địa chỉ và ảnh ở trạng thái đề xuất không được ghi vào bản ghi địa điểm công khai trước khi admin duyệt.
+12. **Idempotency key tạo plan (US-22, §7.1):** migration `2026-12-11-100000_AddCreateIdempotencyKeyToPlans` thêm `plans.create_idempotency_key VARCHAR(64) NULL` + `UNIQUE(owner_id, create_idempotency_key)` để đảm bảo bấm nhiều lần/hai tab gửi cùng khóa chỉ tạo 1 plan và trừ tối đa 1 lượt Premium.
 
 Các mục trên là **ngoại lệ đã chấp thuận**, không phải thiết kế mới; khi chốt map enum/xóa legacy phải cập nhật lại §3/§4 trong cùng commit.

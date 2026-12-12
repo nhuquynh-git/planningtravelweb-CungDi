@@ -17,100 +17,237 @@ use CodeIgniter\HTTP\Files\UploadedFile;
  */
 class PlanService
 {
+    public const ERROR_ALREADY_PREMIUM      = 'ALREADY_PREMIUM';
+    public const ALREADY_PREMIUM_MESSAGE    = 'Plan đã là Premium';
+    public const ERROR_FORBIDDEN_NOT_LEADER = 'FORBIDDEN_NOT_LEADER';
+    public const NOT_LEADER_UPGRADE_MESSAGE = 'Chỉ trưởng nhóm được nâng cấp plan';
+
+    private const VALID_PLAN_TYPES = [
+        'resort', 'eco', 'adventure', 'entertainment', 'food_shopping', 'mice',
+        'culture', 'sport', 'nghi_duong', 'sinh_thai', 'kham_pha', 'mao_hiem', 'giai_tri',
+    ];
+
     private $db;
     private PlanModel $plans;
     private RouteModel $routes;
     private LocationItemModel $items;
+    private CreditService $credits;
+    /** @var callable|null */
+    private $distanceCalculator;
 
-    public function __construct()
+    public function __construct(?CreditService $credits = null, ?callable $distanceCalculator = null)
     {
-        $this->db    = \Config\Database::connect();
-        $this->plans = new PlanModel();
-        $this->routes = new RouteModel();
-        $this->items  = new LocationItemModel();
+        $this->db                 = \Config\Database::connect();
+        $this->plans              = new PlanModel();
+        $this->routes             = new RouteModel();
+        $this->items              = new LocationItemModel();
+        $this->credits            = $credits ?? new CreditService();
+        $this->distanceCalculator = $distanceCalculator;
+    }
+
+    /**
+     * Validate dữ liệu tạo plan và trả danh sách lỗi theo từng trường (AC-QP-06, QP-01 E2).
+     *
+     * @return array<string,string>
+     */
+    public function validateCreateInput(array $data): array
+    {
+        $errors = [];
+
+        $title = trim((string) ($data['title'] ?? ''));
+        if ($title === '') {
+            $errors['title'] = 'Vui lòng nhập tên plan.';
+        } elseif (mb_strlen($title) > 255) {
+            $errors['title'] = 'Tên plan tối đa 255 ký tự.';
+        }
+
+        $destination = trim((string) ($data['destination'] ?? ''));
+        if ($destination === '') {
+            $errors['destination'] = 'Vui lòng nhập điểm đến.';
+        } elseif (mb_strlen($destination) > 255) {
+            $errors['destination'] = 'Điểm đến tối đa 255 ký tự.';
+        }
+
+        $rawType = $data['type'] ?? 'resort';
+        if ($rawType !== '' && $rawType !== null && ! in_array((string) $rawType, self::VALID_PLAN_TYPES, true)) {
+            $errors['type'] = 'Loại hình du lịch không hợp lệ.';
+        }
+
+        $rawTier = (string) ($data['plan_tier'] ?? 'standard');
+        if (! in_array($rawTier, ['standard', 'premium'], true)) {
+            $errors['plan_tier'] = 'Loại plan không hợp lệ.';
+        }
+
+        $rawVisibility = (string) ($data['visibility'] ?? 'private');
+        if (! in_array($rawVisibility, ['private', 'public'], true)) {
+            $errors['visibility'] = 'Chế độ hiển thị không hợp lệ.';
+        }
+
+        $start = isset($data['start_date']) ? trim((string) $data['start_date']) : '';
+        $end   = isset($data['end_date']) ? trim((string) $data['end_date']) : '';
+        $startValid = true;
+        $endValid   = true;
+        if ($start !== '' && ! $this->isValidIsoDate($start)) {
+            $errors['start_date'] = 'Ngày bắt đầu không hợp lệ (định dạng YYYY-MM-DD).';
+            $startValid = false;
+        }
+        if ($end !== '' && ! $this->isValidIsoDate($end)) {
+            $errors['end_date'] = 'Ngày kết thúc không hợp lệ (định dạng YYYY-MM-DD).';
+            $endValid = false;
+        }
+        if ($start !== '' && $end !== '' && $startValid && $endValid && $end < $start) {
+            $errors['end_date'] = 'Ngày kết thúc phải từ ngày bắt đầu trở đi.';
+        }
+
+        $rawDuration = $data['duration_days'] ?? null;
+        if ($rawDuration !== null && $rawDuration !== '') {
+            $durationStr = trim((string) $rawDuration);
+            if (! ctype_digit($durationStr) || (int) $durationStr < 1 || (int) $durationStr > 30) {
+                $errors['duration_days'] = 'Số ngày phải là số nguyên từ 1 đến 30.';
+            }
+        }
+
+        $rawKey = $data['idempotency_key'] ?? null;
+        if ($rawKey !== null && trim((string) $rawKey) !== '') {
+            if (! preg_match('/^[A-Za-z0-9_-]{8,64}$/', trim((string) $rawKey))) {
+                $errors['idempotency_key'] = 'Khóa chống trùng lặp (idempotency_key) không hợp lệ.';
+            }
+        }
+
+        return $errors;
     }
 
     /** @return array<string,mixed> */
     public function create(int $userId, array $data): array
     {
-        $title = trim((string) ($data['title'] ?? ''));
-        if ($title === '') {
-            throw new \RuntimeException('Tên plan là bắt buộc', 422);
+        $fieldErrors = $this->validateCreateInput($data);
+        if ($fieldErrors !== []) {
+            throw new \RuntimeException((string) reset($fieldErrors), 422);
         }
 
-        $start = $data['start_date'] ?? null;
-        $end   = $data['end_date'] ?? null;
+        $title       = trim((string) $data['title']);
+        $destination = trim((string) $data['destination']);
+
+        $startRaw = isset($data['start_date']) ? trim((string) $data['start_date']) : '';
+        $endRaw   = isset($data['end_date']) ? trim((string) $data['end_date']) : '';
+        $start    = $startRaw !== '' ? $startRaw : null;
+        $end      = $endRaw !== '' ? $endRaw : null;
         // Số ngày: ưu tiên suy ra từ khoảng ngày; chỉ nhận tay khi thiếu ngày.
         $duration = $this->computedDayCount($start, $end) ?? $this->normalizeDurationDays($data['duration_days'] ?? null);
-        $days  = $duration ?? 1;
+        $days     = $duration ?? 1;
 
-        // Plan Premium tốn 1 lượt; lượt được trừ trong cùng transaction với việc tạo plan.
-        $tier = ($data['plan_tier'] ?? 'standard') === 'premium' ? 'premium' : 'standard';
+        $tier          = (string) ($data['plan_tier'] ?? 'standard');
+        $rawVisibility = (string) ($data['visibility'] ?? 'private');
+        $type          = ($data['type'] ?? '') !== '' ? (string) $data['type'] : 'resort';
 
-        $this->db->transStart();
+        // Chống bấm tạo trùng / 2 tab gửi lặp cùng khóa (SPEC §7.1, US-22).
+        $idempotencyKey = $this->normalizeIdempotencyKey($data['idempotency_key'] ?? null);
+        if ($idempotencyKey !== null) {
+            $existing = $this->findPlanByIdempotencyKey($userId, $idempotencyKey);
+            if ($existing !== null) {
+                return $this->detail((int) $existing['id'], $userId);
+            }
+        }
+
+        $now = date('Y-m-d H:i:s');
+
+        // Giao dịch nguyên tử: tạo plan + trưởng nhóm + routes + trừ 1 lượt & ghi sổ (nếu Premium).
+        // Bất kỳ bước nào lỗi đều rollback toàn bộ, không tạo plan rác và không trừ lượt nhầm.
+        $this->db->transBegin();
         try {
             $planId = $this->plans->insert([
-                'owner_user_id'          => $userId,
-                'owner_id'               => $userId,
-                'invite_code'            => $this->generateInviteCode(),
-                'title'                  => $title,
-                'destination_source_kind'=> 'manual',
-                'destination_name'       => trim((string) ($data['destination'] ?? '')),
-                'destination'            => trim((string) ($data['destination'] ?? '')),
-                'description'            => $data['description'] ?? null,
-                'plan_tier'              => $tier,
-                'type'                   => $data['type'] ?? 'resort',
-                'plan_photo_url'         => $data['plan_photo_url'] ?? null,
-                'status'                 => 'active',
-                'visibility'             => $data['visibility'] === 'public' ? 'public' : 'private',
-                'estimated_total_cost'   => 0,
-                'start_date'             => $start,
-                'end_date'               => $end,
-                'duration_days'          => $duration,
-                'created_at'             => date('Y-m-d H:i:s'),
+                'owner_user_id'           => $userId,
+                'owner_id'                => $userId,
+                'invite_code'             => $this->generateInviteCode(),
+                'title'                   => $title,
+                'destination_source_kind' => 'manual',
+                'destination_name'        => $destination,
+                'destination'             => $destination,
+                'description'             => $data['description'] ?? null,
+                'plan_tier'               => $tier,
+                'type'                    => $type,
+                'plan_photo_url'          => $data['plan_photo_url'] ?? null,
+                'status'                  => 'active',
+                'visibility'              => $rawVisibility,
+                'estimated_total_cost'    => 0,
+                'start_date'              => $start,
+                'end_date'                => $end,
+                'duration_days'           => $duration,
+                'create_idempotency_key'  => $idempotencyKey,
+                'created_at'              => $now,
             ], true);
+            if (! $planId || (int) $planId < 1) {
+                $errors = $this->plans->errors();
+                $first  = $errors !== [] ? (string) reset($errors) : 'Không thể tạo plan';
+                throw new \RuntimeException($first, $errors !== [] ? 422 : 500);
+            }
+            $planId = (int) $planId;
 
-            $this->db->table('plan_members')->insert([
+            $memberInserted = $this->db->table('plan_members')->insert([
                 'plan_id'          => $planId,
                 'user_id'          => $userId,
                 'added_by_user_id' => $userId,
                 'role'             => 'truong_nhom',
                 'status'           => 'active',
-                'joined_at'        => date('Y-m-d H:i:s'),
-                'created_at'       => date('Y-m-d H:i:s'),
+                'joined_at'        => $now,
+                'created_at'       => $now,
             ]);
+            if (! $memberInserted) {
+                throw new \RuntimeException('Không thể khởi tạo trưởng nhóm cho plan', 500);
+            }
 
             for ($day = 1; $day <= $days; $day++) {
-                $this->routes->insert([
-                    'plan_id'               => $planId,
-                    'name'                  => 'Ngày ' . $day,
-                    'order_index'           => $day,
-                    'day_number'            => $day,
-                    'total_distance'        => 0,
-                    'total_duration_minutes'=> 0,
-                    'created_at'            => date('Y-m-d H:i:s'),
-                ]);
+                $routeId = $this->routes->insert([
+                    'plan_id'                => $planId,
+                    'name'                   => 'Ngày ' . $day,
+                    'order_index'            => $day,
+                    'day_number'             => $day,
+                    'total_distance'         => 0,
+                    'total_duration_minutes' => 0,
+                    'created_at'             => $now,
+                ], true);
+                if (! $routeId || (int) $routeId < 1) {
+                    throw new \RuntimeException('Không thể khởi tạo route cho plan', 500);
+                }
             }
 
             if ($tier === 'premium') {
-                (new CreditService())->consumeForCreate($userId, (int) $planId);
+                $this->credits->consumeForCreate($userId, $planId);
             }
 
-            $this->db->transComplete();
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể hoàn tất giao dịch tạo plan', 500);
+            }
+            $this->db->transCommit();
         } catch (\Throwable $e) {
             $this->db->transRollback();
+
+            // Hai request song song cùng idempotency_key đụng UNIQUE -> trả về plan đã tạo, không trừ thêm lượt.
+            if ($idempotencyKey !== null && $this->isDuplicateIdempotencyError($e)) {
+                $existing = $this->findPlanByIdempotencyKey($userId, $idempotencyKey);
+                if ($existing !== null) {
+                    return $this->detail((int) $existing['id'], $userId);
+                }
+            }
+
             throw $e;
         }
 
-        return $this->detail((int) $planId, $userId);
+        return $this->detail($planId, $userId);
     }
 
     /**
-     * Nâng cấp plan Standard lên Premium (US-23, SPEC §7).
+     * Nâng cấp plan Standard lên Premium (US-23, SPEC §7.2).
      * Một transaction: trừ 1 lượt + ghi sổ + đổi tier + tạo ô chi phí trống + thông báo.
-     * Không hạ cấp, không hoàn lượt khi trưởng nhóm tự xóa plan.
+     * Sau transaction mới tính quãng đường để lỗi tính quãng đường không hoàn tác nâng cấp (AC-UP-09).
+     * Không hạ cấp, không hoàn lượt khi trưởng nhóm tự xóa plan, giữ nguyên ai_messages_used.
      *
-     * @return array{plan:array<string,mixed>,balance:int}
+     * @return array{
+     *   plan:array<string,mixed>,
+     *   balance:int,
+     *   created_expense_shares:int,
+     *   distance_summary:array<string,mixed>
+     * }
      */
     public function upgradeToPremium(int $planId, int $userId): array
     {
@@ -120,14 +257,15 @@ class PlanService
         }
         $ownerId = (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0);
         if ($ownerId !== $userId) {
-            throw new \RuntimeException('Chỉ trưởng nhóm được nâng cấp plan', 403);
+            throw new \RuntimeException(self::NOT_LEADER_UPGRADE_MESSAGE, 403);
         }
 
-        $now = date('Y-m-d H:i:s');
+        $now           = date('Y-m-d H:i:s');
+        $createdShares = 0;
 
         $this->db->transBegin();
         try {
-            // Khóa plan để hai tab bấm cùng lúc không nâng cấp/trừ lượt hai lần.
+            // Khóa plan để hai tab bấm cùng lúc không nâng cấp/trừ lượt hai lần (AC-UP-07).
             $locked = $this->db->query(
                 'SELECT id, plan_tier, status, title FROM plans WHERE id = ? FOR UPDATE',
                 [$planId]
@@ -139,11 +277,11 @@ class PlanService
                 throw new \RuntimeException('Plan này không thể nâng cấp lúc này', 409);
             }
             if (($locked['plan_tier'] ?? 'standard') === 'premium') {
-                throw new \RuntimeException('Plan đã là Premium', 409);
+                throw new \RuntimeException(self::ALREADY_PREMIUM_MESSAGE, 409);
             }
 
             // Trừ lượt trước: hết lượt thì rollback, plan vẫn Standard.
-            $balance = (new CreditService())->consumeForUpgrade($userId, $planId);
+            $balance = $this->credits->consumeForUpgrade($userId, $planId);
 
             if (! $this->db->table('plans')->where('id', $planId)->update([
                 'plan_tier'   => 'premium',
@@ -153,8 +291,74 @@ class PlanService
                 throw new \RuntimeException('Không thể nâng cấp plan', 500);
             }
 
-            $this->createBlankExpenseShares($planId, $now);
-            $this->notifyPlanUpgraded($planId, $userId, (string) ($locked['title'] ?? ''), $now);
+            $createdShares = (new ExpenseService())->ensureBlankSharesForPlan($planId, $now);
+            (new NotificationService())->notifyPlanUpgraded($planId, $userId, (string) ($locked['title'] ?? ''));
+
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể hoàn tất giao dịch nâng cấp plan', 500);
+            }
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+
+        // Tính quãng đường SAU transaction: lỗi tính toán tuyệt đối không hoàn tác nâng cấp (AC-UP-04, AC-UP-09).
+        $distanceSummary = $this->recalculatePlanDistancesAfterUpgrade($planId);
+
+        return [
+            'plan'                   => $this->detail($planId, $userId),
+            'balance'                => $balance,
+            'created_expense_shares' => $createdShares,
+            'distance_summary'       => $distanceSummary,
+        ];
+    }
+
+    /**
+     * Admin ẩn plan vi phạm (SPEC §6, §7.3).
+     * Premium được hoàn 1 lượt nếu chưa từng hoàn (`credit_refunded_at IS NULL`).
+     *
+     * @return array{status:string,refunded:bool}
+     */
+    public function adminHide(int $planId, int $adminId, string $reason = ''): array
+    {
+        $now = date('Y-m-d H:i:s');
+        $this->db->transBegin();
+        try {
+            $plan = $this->db->query(
+                'SELECT id, owner_user_id, owner_id, title, plan_tier, status, credit_refunded_at
+                 FROM plans WHERE id = ? FOR UPDATE',
+                [$planId]
+            )->getRowArray();
+            if ($plan === null || ($plan['status'] ?? '') === 'deleted') {
+                throw new \RuntimeException('Không tìm thấy plan', 404);
+            }
+            if (($plan['status'] ?? '') === 'hidden_by_admin') {
+                throw new \RuntimeException('Plan đã bị ẩn trước đó', 409);
+            }
+
+            $ownerId = (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0);
+            $title = (string) ($plan['title'] ?? '');
+            $this->db->table('plans')->where('id', $planId)->update([
+                'status'     => 'hidden_by_admin',
+                'updated_at' => $now,
+            ]);
+
+            $refunded = false;
+            if (($plan['plan_tier'] ?? 'standard') === 'premium' && $plan['credit_refunded_at'] === null) {
+                $this->db->query(
+                    'UPDATE plans SET credit_refunded_at = ? WHERE id = ? AND credit_refunded_at IS NULL',
+                    [$now, $planId]
+                );
+                if ($this->db->affectedRows() === 1) {
+                    (new CreditService())->refundForHiddenPlan($ownerId, $planId);
+                    $refunded = true;
+                }
+            }
+
+            $notifications = new NotificationService();
+            $notifications->notifyPlanHidden($planId, $ownerId, $title, $refunded, $reason);
+            $notifications->notifySavedPlanUnavailable($planId, $title);
 
             $this->db->transCommit();
         } catch (\Throwable $e) {
@@ -162,69 +366,25 @@ class PlanService
             throw $e;
         }
 
-        return ['plan' => $this->detail($planId, $userId), 'balance' => $balance];
+        return ['status' => 'hidden_by_admin', 'refunded' => $refunded];
     }
 
-    /** Tạo ô chi phí trống cho mọi thành viên active × mọi địa điểm của plan. */
-    private function createBlankExpenseShares(int $planId, string $now): void
+    /** Admin khôi phục plan đang bị ẩn. Không hoàn thêm lượt. */
+    public function adminRestore(int $planId): array
     {
-        $members  = $this->db->table('plan_members')->select('id')
-            ->where('plan_id', $planId)->where('status', 'active')->get()->getResultArray();
-        $itemRows = $this->db->table('location_items li')->select('li.id')
-            ->join('routes r', 'r.id = li.route_id')->where('r.plan_id', $planId)
-            ->get()->getResultArray();
-        if ($members === [] || $itemRows === []) {
-            return;
+        $plan = $this->plans->find($planId);
+        if ($plan === null || ($plan['status'] ?? '') === 'deleted') {
+            throw new \RuntimeException('Không tìm thấy plan', 404);
         }
-        $itemIds = array_map(static fn ($row) => (int) $row['id'], $itemRows);
-
-        foreach ($members as $member) {
-            $memberId = (int) $member['id'];
-            $existing = array_map(
-                'intval',
-                array_column($this->db->table('expense_shares')->select('location_item_id')
-                    ->where('plan_member_id', $memberId)->whereIn('location_item_id', $itemIds)
-                    ->get()->getResultArray(), 'location_item_id')
-            );
-            foreach (array_diff($itemIds, $existing) as $itemId) {
-                if (! $this->db->table('expense_shares')->insert([
-                    'plan_id'          => $planId,
-                    'location_item_id' => $itemId,
-                    'plan_member_id'   => $memberId,
-                    'amount_owed'      => 0,
-                    'amount_paid'      => 0,
-                    'payment_status'   => 'unpaid',
-                    'status'           => 'unpaid',
-                    'created_at'       => $now,
-                    'updated_at'       => $now,
-                ])) {
-                    throw new \RuntimeException('Không thể tạo ô chi phí cho plan Premium', 500);
-                }
-            }
+        if (($plan['status'] ?? '') !== 'hidden_by_admin') {
+            throw new \RuntimeException('Plan không ở trạng thái bị ẩn', 409);
         }
-    }
+        $this->db->table('plans')->where('id', $planId)->update([
+            'status'     => 'active',
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
 
-    /** Gửi thông báo plan_upgraded cho thành viên active (trừ trưởng nhóm). */
-    private function notifyPlanUpgraded(int $planId, int $ownerId, string $title, string $now): void
-    {
-        $members = $this->db->table('plan_members')->select('user_id')
-            ->where('plan_id', $planId)->where('status', 'active')
-            ->where('user_id !=', $ownerId)->get()->getResultArray();
-
-        foreach ($members as $member) {
-            $this->db->table('notifications')->insert([
-                'recipient_id' => (int) $member['user_id'],
-                'actor_id'     => $ownerId,
-                'type'         => 'plan_upgraded',
-                'plan_id'      => $planId,
-                'data'         => json_encode(['plan_title' => $title], JSON_UNESCAPED_UNICODE),
-                'group_key'    => 'plan_upgraded:' . $planId . ':' . $member['user_id'],
-                'count'        => 1,
-                'is_read'      => 0,
-                'created_at'   => $now,
-                'updated_at'   => $now,
-            ]);
-        }
+        return ['status' => 'active'];
     }
 
     /** @return array{created:list<array<string,mixed>>,joined:list<array<string,mixed>>,pending:list<array<string,mixed>>,saved:list<array<string,mixed>>} */
@@ -359,6 +519,8 @@ class PlanService
                 'SELECT id, status FROM plan_members WHERE plan_id = ? AND user_id = ? FOR UPDATE',
                 [$planId, $userId]
             )->getRowArray();
+            $memberId = $member !== null ? (int) $member['id'] : 0;
+            $shouldNotify = false;
             if (($member['status'] ?? null) === 'active') {
                 $result = ['plan_id' => $planId, 'status' => 'active'];
             } elseif (($member['status'] ?? null) === 'pending') {
@@ -379,6 +541,7 @@ class PlanService
                     if (! $inserted) {
                         throw new \RuntimeException('Không thể gửi yêu cầu tham gia', 500);
                     }
+                    $memberId = (int) $this->db->insertID();
                 } else {
                     $updated = $this->db->table('plan_members')->where('id', $member['id'])->update([
                         'role' => 'thanh_vien',
@@ -391,12 +554,19 @@ class PlanService
                         throw new \RuntimeException('Không thể gửi lại yêu cầu tham gia', 500);
                     }
                 }
+                $shouldNotify = $memberId > 0;
                 $result = ['plan_id' => $planId, 'status' => 'pending'];
             }
 
             $this->db->transComplete();
             if ($this->db->transStatus() === false) {
                 throw new \RuntimeException('Không thể gửi yêu cầu tham gia', 500);
+            }
+
+            if ($shouldNotify) {
+                (new NotificationService())->notifyJoinRequest(
+                    $planId, $ownerId, $userId, (string) ($plan['title'] ?? ''), $memberId
+                );
             }
 
             return $result;
@@ -439,11 +609,32 @@ class PlanService
                 throw new \RuntimeException('Trưởng nhóm không thể rời plan', 403);
             }
 
-            $hasHistory = $this->exitPlanMember((int) $member['id'], 'left', 'Không thể rời plan');
+            $now         = date('Y-m-d H:i:s');
+            $outstanding = (new NotificationService())->outstandingForMember((int) $member['id']);
+            $hasHistory  = (new ExpenseService())->handleMemberDeparture($planId, (int) $member['id'], $now);
+            $updated = $this->db->table('plan_members')->where('id', $member['id'])
+                ->where('status', 'active')->update([
+                'status' => 'left',
+                'left_at' => $now,
+            ]);
+            if (! $updated || $this->db->affectedRows() !== 1) {
+                throw new \RuntimeException('Không thể rời plan', 500);
+            }
             $this->db->transComplete();
             if ($this->db->transStatus() === false) {
                 throw new \RuntimeException('Không thể rời plan', 500);
             }
+
+            $ownerId = (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0);
+            $tier = (string) ($plan['plan_tier'] ?? 'standard');
+            (new NotificationService())->notifyMemberLeft(
+                $planId,
+                $ownerId,
+                $userId,
+                (string) ($plan['title'] ?? ''),
+                $tier,
+                $tier === 'premium' ? $outstanding : 0
+            );
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -478,37 +669,17 @@ class PlanService
             }
 
             if (($plan['plan_tier'] ?? 'standard') === 'premium') {
-                $itemRows = $this->db->table('location_items li')->select('li.id')
-                    ->join('routes r', 'r.id = li.route_id')->where('r.plan_id', $planId)
-                    ->get()->getResultArray();
-                $itemIds = array_map(static fn ($row) => (int) $row['id'], $itemRows);
-                $existingIds = $itemIds === [] ? [] : array_map(
-                    'intval',
-                    array_column($this->db->table('expense_shares')->select('location_item_id')
-                        ->where('plan_member_id', $memberId)->whereIn('location_item_id', $itemIds)
-                        ->get()->getResultArray(), 'location_item_id')
-                );
-                foreach (array_diff($itemIds, $existingIds) as $itemId) {
-                    if (! $this->db->table('expense_shares')->insert([
-                        'plan_id' => $planId,
-                        'location_item_id' => $itemId,
-                        'plan_member_id' => $memberId,
-                        'amount_owed' => 0,
-                        'amount_paid' => 0,
-                        'payment_status' => 'unpaid',
-                        'status' => 'unpaid',
-                        'created_at' => date('Y-m-d H:i:s'),
-                        'updated_at' => date('Y-m-d H:i:s'),
-                    ])) {
-                        throw new \RuntimeException('Không thể tạo ô chi phí cho thành viên mới', 500);
-                    }
-                }
+                (new ExpenseService())->ensureBlankSharesForMember($planId, $memberId, date('Y-m-d H:i:s'));
             }
 
             $this->db->transComplete();
             if ($this->db->transStatus() === false) {
                 throw new \RuntimeException('Không thể duyệt yêu cầu tham gia', 500);
             }
+
+            (new NotificationService())->notifyJoinAccepted(
+                $planId, (int) $member['user_id'], $ownerId, (string) ($plan['title'] ?? '')
+            );
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -518,6 +689,12 @@ class PlanService
     public function rejectMemberRequest(int $planId, int $memberId, int $ownerId): void
     {
         $this->assertOwner($planId, $ownerId);
+        $member = $this->db->table('plan_members')->select('user_id')
+            ->where('id', $memberId)->where('plan_id', $planId)->where('status', 'pending')
+            ->get()->getRowArray();
+        if ($member === null) {
+            throw new \RuntimeException('Yêu cầu tham gia không còn ở trạng thái chờ', 409);
+        }
         $updated = $this->db->table('plan_members')->where('id', $memberId)
             ->where('plan_id', $planId)->where('status', 'pending')->update([
             'status' => 'rejected',
@@ -529,6 +706,11 @@ class PlanService
         if ($this->db->affectedRows() !== 1) {
             throw new \RuntimeException('Yêu cầu tham gia không còn ở trạng thái chờ', 409);
         }
+
+        $plan = $this->plans->find($planId);
+        (new NotificationService())->notifyJoinRejected(
+            $planId, (int) $member['user_id'], $ownerId, (string) ($plan['title'] ?? '')
+        );
     }
 
     /**
@@ -550,26 +732,22 @@ class PlanService
             ->orderBy('pm.joined_at', 'asc')->orderBy('pm.id', 'asc')
             ->get()->getResultArray();
 
-        $unsettledIds = $includeUnsettled
-            ? $this->unsettledMemberIds(array_map(static fn ($r) => (int) $r['id'], $rows))
+        $isPremium = ($plan['plan_tier'] ?? 'standard') === 'premium';
+        $memberIds = array_map(static fn (array $row): int => (int) $row['id'], $rows);
+        $unsettled = $isPremium
+            ? (new ExpenseService())->unsettledMemberIds($planId, $memberIds)
             : [];
 
-        $members = array_map(static function (array $row) use ($includeUnsettled, $unsettledIds): array {
-            $item = [
-                'id'         => (int) $row['id'],
-                'user_id'    => (int) $row['user_id'],
-                'name'       => trim((string) ($row['name'] ?? '')) ?: $row['username'],
-                'username'   => $row['username'],
-                'avatar_url' => $row['avatar_url'],
-                'role'       => $row['role'],
-                'joined_at'  => $row['joined_at'],
-            ];
-            if ($includeUnsettled) {
-                $item['has_unsettled_costs'] = isset($unsettledIds[(int) $row['id']]);
-            }
-
-            return $item;
-        }, $rows);
+        $members = array_map(static fn (array $row): array => [
+            'id'                  => (int) $row['id'],
+            'user_id'             => (int) $row['user_id'],
+            'name'                => trim((string) ($row['name'] ?? '')) ?: $row['username'],
+            'username'            => $row['username'],
+            'avatar_url'          => $row['avatar_url'],
+            'role'                => $row['role'],
+            'joined_at'           => $row['joined_at'],
+            'has_unsettled_costs' => $isPremium && isset($unsettled[(int) $row['id']]),
+        ], $rows);
         // Trưởng nhóm luôn đứng đầu danh sách.
         usort($members, static fn (array $a, array $b): int => ($b['role'] === 'truong_nhom') <=> ($a['role'] === 'truong_nhom'));
 
@@ -616,11 +794,24 @@ class PlanService
                 throw new \RuntimeException('Không thể xóa trưởng nhóm', 403);
             }
 
-            $hasHistory = $this->exitPlanMember((int) $member['id'], 'removed', 'Không thể xóa thành viên');
+            $now = date('Y-m-d H:i:s');
+            (new ExpenseService())->handleMemberDeparture($planId, (int) $member['id'], $now);
+            $this->db->table('plan_members')->where('id', $member['id'])->where('status', 'active')->update([
+                'status'  => 'removed',
+                'left_at' => $now,
+            ]);
+            if ($this->db->affectedRows() !== 1) {
+                throw new \RuntimeException('Không thể xóa thành viên', 500);
+            }
             $this->db->transComplete();
             if ($this->db->transStatus() === false) {
                 throw new \RuntimeException('Không thể xóa thành viên', 500);
             }
+
+            $plan = $this->plans->find($planId);
+            (new NotificationService())->notifyMemberRemoved(
+                $planId, (int) $member['user_id'], $ownerId, (string) ($plan['title'] ?? '')
+            );
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
@@ -762,30 +953,10 @@ class PlanService
         if ($memberIds === []) {
             return [];
         }
-
-        $rows = $this->db->table('expense_shares')->select('plan_member_id')
-            ->whereIn('plan_member_id', $memberIds)
-            ->groupStart()
-                ->whereIn('status', ['unpaid', 'short', 'partial'])
-                ->orWhere('amount_owed', null)
-            ->groupEnd()
-            ->groupBy('plan_member_id')->get()->getResultArray();
-
-        return array_flip(array_map(static fn ($row) => (int) $row['plan_member_id'], $rows));
-    }
-
-    /** @return ?array<string,mixed> */
-    private function membershipSummary(int $planId, int $userId, bool $includeUnsettled): ?array
-    {
-        $row = $this->db->table('plan_members')
-            ->select('id, role, status, joined_at, requested_at, left_at')
-            ->where('plan_id', $planId)
-            ->where('user_id', $userId)
-            ->orderBy('id', 'desc')
-            ->get()->getRowArray();
-
-        if ($row === null) {
-            return null;
+        $unsettledIds = (new ExpenseService())->unsettledMemberIdsAcrossPlans($memberIds);
+        foreach ($plans as &$plan) {
+            $plan['has_unsettled_costs'] = ($plan['plan_tier'] ?? 'standard') === 'premium'
+                && isset($unsettledIds[(int) $plan['membership_id']]);
         }
 
         $memberId = (int) $row['id'];
@@ -946,7 +1117,27 @@ class PlanService
         $plan['routes']       = $routes;
         $plan['can_edit']     = $isOwner;
         $plan['can_view_actual_cost'] = $canViewActualCost;
-        $plan['my_membership'] = $userId !== null ? $this->membershipSummary($planId, $userId, $canViewActualCost) : null;
+
+        // Trả thông tin thành viên hiện tại để hiển thị nút Rời plan & cảnh báo chưa tất toán (BR-20).
+        $plan['my_membership'] = null;
+        if ($userId !== null) {
+            $myMember = $this->db->table('plan_members')
+                ->select('id, role, status')
+                ->where('plan_id', $planId)
+                ->where('user_id', $userId)
+                ->get()->getRowArray();
+            if ($myMember !== null) {
+                $myMemberId = (int) $myMember['id'];
+                $plan['my_membership'] = [
+                    'id'                  => $myMemberId,
+                    'role'                => (string) $myMember['role'],
+                    'status'              => (string) $myMember['status'],
+                    'has_unsettled_costs' => ($plan['plan_tier'] ?? 'standard') === 'premium'
+                        && ($myMember['status'] ?? '') === 'active'
+                        && (new ExpenseService())->hasUnsettledCostsForMember($planId, $myMemberId),
+                ];
+            }
+        }
         if (! $isOwner) {
             unset($plan['invite_code']);
         }
@@ -976,6 +1167,10 @@ class PlanService
         if ($enabled) {
             $this->detail($planId, $userId);
             $this->assertPublicPlan($planId);
+            $planRow = $kind === 'like'
+                ? $this->db->table('plans')->select('owner_user_id, owner_id, title')
+                    ->where('id', $planId)->get()->getRowArray()
+                : null;
             $inserted = $this->db->query(
                 'INSERT INTO ' . $table . ' (user_id, plan_id, created_at) VALUES (?, ?, ?) '
                 . 'ON DUPLICATE KEY UPDATE plan_id = VALUES(plan_id)',
@@ -983,6 +1178,12 @@ class PlanService
             );
             if ($inserted === false) {
                 throw new \RuntimeException('Không thể cập nhật tương tác plan', 500);
+            }
+            if ($kind === 'like' && $planRow !== null && $this->db->affectedRows() === 1) {
+                $ownerId = (int) ($planRow['owner_user_id'] ?? $planRow['owner_id'] ?? 0);
+                (new NotificationService())->notifyPlanLiked(
+                    $planId, $ownerId, $userId, (string) ($planRow['title'] ?? '')
+                );
             }
         } else {
             if ($kind !== 'save') {
@@ -1197,12 +1398,13 @@ class PlanService
     /** @return array<string,mixed> */
     public function createComment(int $planId, int $userId, string $content, ?int $parentId = null): array
     {
-        $this->detail($planId, $userId);
+        $plan = $this->detail($planId, $userId);
         $this->assertPublicPlan($planId);
         $content = trim($content);
         if ($content === '' || mb_strlen($content) > 2000) {
             throw new \RuntimeException('Bình luận phải có từ 1 đến 2.000 ký tự', 422);
         }
+        $parentUserId = null;
         if ($parentId !== null) {
             $parent = $this->db->table('plan_comments')->where('id', $parentId)
                 ->where('plan_id', $planId)->where('parent_comment_id', null)
@@ -1210,6 +1412,7 @@ class PlanService
             if ($parent === null) {
                 throw new \RuntimeException('Không tìm thấy bình luận cần trả lời', 404);
             }
+            $parentUserId = (int) $parent['user_id'];
         }
 
         $now = date('Y-m-d H:i:s');
@@ -1225,8 +1428,23 @@ class PlanService
         if (! $inserted) {
             throw new \RuntimeException('Không thể gửi bình luận', 500);
         }
+        $commentId = (int) $this->db->insertID();
 
-        return ['id' => (int) $this->db->insertID()];
+        $ownerId = (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0);
+        $planTitle = (string) ($plan['title'] ?? '');
+        $notifications = new NotificationService();
+        if ($ownerId !== $userId) {
+            $notifications->notifyPlanComment(
+                $planId, $ownerId, $userId, $planTitle, $commentId, $content
+            );
+        }
+        if ($parentUserId !== null && $parentUserId !== $userId && $parentUserId !== $ownerId) {
+            $notifications->notifyCommentReply(
+                $planId, $parentUserId, $userId, $planTitle, $commentId, $content
+            );
+        }
+
+        return ['id' => $commentId];
     }
 
     public function deleteComment(int $commentId, int $userId): void
@@ -1283,6 +1501,8 @@ class PlanService
     public function update(int $planId, int $userId, array $data): array
     {
         $this->assertOwner($planId, $userId);
+        $previousPlan = $this->plans->find($planId);
+        $previousVisibility = (string) ($previousPlan['visibility'] ?? 'private');
         $allowed = [
             'title', 'destination_name', 'destination', 'description', 'type',
             'plan_photo_url', 'visibility', 'start_date', 'end_date', 'duration_days',
@@ -1301,6 +1521,13 @@ class PlanService
             $patch['duration_days'] = $this->normalizeDurationDays($patch['duration_days']);
         }
         $this->db->table('plans')->where('id', $planId)->update($patch);
+
+        $plan = $this->plans->find($planId);
+        if (array_key_exists('visibility', $patch)
+            && $patch['visibility'] === 'private'
+            && $previousVisibility === 'public') {
+            (new NotificationService())->notifySavedPlanUnavailable($planId, (string) ($plan['title'] ?? ''));
+        }
 
         // Số ngày: có đủ ngày bắt đầu + kết thúc thì luôn suy ra từ khoảng ngày,
         // ngược lại giữ giá trị nhập tay (hoặc null = chưa xác định).
@@ -1346,7 +1573,19 @@ class PlanService
     public function softDelete(int $planId, int $userId): void
     {
         $this->assertOwner($planId, $userId);
-        $this->db->table('plans')->where('id', $planId)->update(['status' => 'deleted']);
+        $plan = $this->plans->find($planId);
+        if ($plan === null || ($plan['status'] ?? '') === 'deleted') {
+            throw new \RuntimeException('Không tìm thấy plan', 404);
+        }
+        $this->db->table('plans')->where('id', $planId)->update([
+            'status' => 'deleted',
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $title = (string) ($plan['title'] ?? '');
+        $notifications = new NotificationService();
+        $notifications->notifyPlanDeleted($planId, $userId, $title);
+        $notifications->notifySavedPlanUnavailable($planId, $title);
     }
 
     /** @return array<string,mixed> */
@@ -1356,7 +1595,14 @@ class PlanService
         if (! in_array($visibility, ['private', 'public'], true)) {
             throw new \RuntimeException('Chế độ hiển thị không hợp lệ', 422);
         }
-        $this->db->table('plans')->where('id', $planId)->update(['visibility' => $visibility]);
+        $plan = $this->plans->find($planId);
+        $this->db->table('plans')->where('id', $planId)->update([
+            'visibility' => $visibility,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+        if ($visibility === 'private' && ($plan['visibility'] ?? '') === 'public') {
+            (new NotificationService())->notifySavedPlanUnavailable($planId, (string) ($plan['title'] ?? ''));
+        }
 
         return $this->detail($planId, $userId);
     }
@@ -1407,8 +1653,14 @@ class PlanService
         if ($route === null) {
             throw new \RuntimeException('Không tìm thấy route', 404);
         }
-        $this->assertOwner((int) $route['plan_id'], $userId);
+        $planId = (int) $route['plan_id'];
+        $this->assertOwner($planId, $userId);
         $this->routes->delete($routeId);
+
+        $plan = $this->db->table('plans')->select('plan_tier')->where('id', $planId)->get()->getRowArray();
+        if (($plan['plan_tier'] ?? 'standard') === 'premium') {
+            (new ExpenseService())->recalculatePlanActualTotal($planId);
+        }
     }
 
     /** @return array<string,mixed> */
@@ -1418,7 +1670,8 @@ class PlanService
         if ($route === null) {
             throw new \RuntimeException('Không tìm thấy route', 404);
         }
-        $this->assertOwner((int) $route['plan_id'], $userId);
+        $planId = (int) $route['plan_id'];
+        $this->assertOwner($planId, $userId);
 
         $locationId = (int) ($data['location_id'] ?? 0);
         if ($locationId < 1) {
@@ -1435,22 +1688,57 @@ class PlanService
                 ->countAllResults() === 0) {
             throw new \RuntimeException('Địa điểm đang chờ duyệt nên chưa thể thêm vào plan', 404);
         }
-        if (! empty($data['is_anchor'])) {
-            $this->db->table('location_items')->where('route_id', $routeId)->update(['is_anchor' => 0]);
+
+        $actualCost = array_key_exists('actual_cost', $data)
+            ? ExpenseCalculator::parseNonNegativeInt($data['actual_cost'], 'Chi phí thực tế', true)
+            : null;
+        $plan = $this->db->table('plans')
+            ->select('id, owner_user_id, owner_id, title, plan_tier')
+            ->where('id', $planId)->get()->getRowArray();
+        $isPremium = $plan !== null && ($plan['plan_tier'] ?? 'standard') === 'premium';
+        $now = date('Y-m-d H:i:s');
+
+        $this->db->transBegin();
+        try {
+            if (! empty($data['is_anchor'])) {
+                $this->db->table('location_items')->where('route_id', $routeId)->update(['is_anchor' => 0]);
+            }
+            $id = $this->items->insert([
+                'route_id'       => $routeId,
+                'location_id'    => $locationId,
+                'category'       => $data['category'] ?? 'an_uong',
+                'order_index'    => (int) ($data['order_index'] ?? $this->nextOrder($routeId)),
+                'is_anchor'      => ! empty($data['is_anchor']) ? 1 : 0,
+                'estimated_cost' => (int) ($data['estimated_cost'] ?? 0),
+                'actual_cost'    => $actualCost,
+                'scheduled_time' => $data['scheduled_time'] ?? null,
+                'note'           => $data['note'] ?? null,
+                'travel_mode'    => $data['travel_mode'] ?? 'motorbike',
+                'created_at'     => $now,
+            ], true);
+            if (! $id) {
+                throw new \RuntimeException('Không thể thêm địa điểm vào route', 500);
+            }
+
+            if ($isPremium) {
+                $expenseService = new ExpenseService();
+                $expenseService->ensureBlankSharesForItem($planId, (int) $id, $now);
+                if ($actualCost !== null) {
+                    $expenseService->recalculatePlanActualTotal($planId);
+                }
+            }
+
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
         }
-        $id = $this->items->insert([
-            'route_id'       => $routeId,
-            'location_id'    => $locationId,
-            'category'       => $data['category'] ?? 'an_uong',
-            'order_index'    => (int) ($data['order_index'] ?? $this->nextOrder($routeId)),
-            'is_anchor'      => ! empty($data['is_anchor']) ? 1 : 0,
-            'estimated_cost' => (int) ($data['estimated_cost'] ?? 0),
-            'actual_cost'    => $data['actual_cost'] ?? null,
-            'scheduled_time' => $data['scheduled_time'] ?? null,
-            'note'           => $data['note'] ?? null,
-            'travel_mode'    => $data['travel_mode'] ?? 'motorbike',
-            'created_at'     => date('Y-m-d H:i:s'),
-        ], true);
+
+        if ($actualCost !== null && $isPremium) {
+            (new NotificationService())->notifyCostUpdated(
+                $planId, $userId, (string) ($plan['title'] ?? '')
+            );
+        }
 
         return $this->items->find($id) ?? [];
     }
@@ -1462,8 +1750,13 @@ class PlanService
         if ($item === null) {
             throw new \RuntimeException('Không tìm thấy địa điểm trong route', 404);
         }
-        $route = $this->routes->find($item['route_id']);
-        $this->assertOwner((int) $route['plan_id'], $userId);
+        $route  = $this->routes->find($item['route_id']);
+        $planId = (int) $route['plan_id'];
+        $this->assertOwner($planId, $userId);
+
+        if (array_key_exists('actual_cost', $data)) {
+            $data['actual_cost'] = ExpenseCalculator::parseNonNegativeInt($data['actual_cost'], 'Chi phí thực tế', true);
+        }
 
         if (! empty($data['is_anchor'])) {
             $this->db->table('location_items')->where('route_id', $item['route_id'])->update(['is_anchor' => 0]);
@@ -1481,18 +1774,30 @@ class PlanService
             $this->db->table('location_items')->where('id', $itemId)->update($patch);
         }
 
+        if (array_key_exists('actual_cost', $data)
+            && (string) ($item['actual_cost'] ?? '') !== (string) ($data['actual_cost'] ?? '')) {
+            $plan = $this->db->table('plans')
+                ->select('id, owner_user_id, owner_id, title, plan_tier')
+                ->where('id', $planId)->get()->getRowArray();
+            if ($plan !== null && ($plan['plan_tier'] ?? 'standard') === 'premium') {
+                (new ExpenseService())->recalculatePlanActualTotal($planId);
+                (new NotificationService())->notifyCostUpdated($planId, $userId, (string) ($plan['title'] ?? ''));
+            }
+        }
+
         return $this->items->find($itemId) ?? [];
     }
 
-    /** @return array{hidden_anchor:bool} */
+    /** @return array{reassigned_anchor:bool} */
     public function deleteItem(int $itemId, int $userId): array
     {
         $item = $this->items->find($itemId);
         if ($item === null) {
             throw new \RuntimeException('Không tìm thấy địa điểm trong route', 404);
         }
-        $route = $this->routes->find($item['route_id']);
-        $this->assertOwner((int) $route['plan_id'], $userId);
+        $route  = $this->routes->find($item['route_id']);
+        $planId = (int) $route['plan_id'];
+        $this->assertOwner($planId, $userId);
         $wasAnchor = ! empty($item['is_anchor']);
         $routeId   = (int) $item['route_id'];
         $this->items->delete($itemId);
@@ -1504,6 +1809,11 @@ class PlanService
             if ($next !== null) {
                 $this->db->table('location_items')->where('id', $next['id'])->update(['is_anchor' => 1]);
             }
+        }
+
+        $plan = $this->db->table('plans')->select('plan_tier')->where('id', $planId)->get()->getRowArray();
+        if (($plan['plan_tier'] ?? 'standard') === 'premium') {
+            (new ExpenseService())->recalculatePlanActualTotal($planId);
         }
 
         return ['reassigned_anchor' => $wasAnchor];
@@ -1570,6 +1880,250 @@ class PlanService
     }
 
     // ---------------------------------------------------------------- helpers
+
+    /**
+     * Tính lại quãng đường & thời gian từ điểm mốc cho các route sau khi nâng cấp Premium (SPEC §7.2, AC-UP-04/09).
+     * Chạy ngoài transaction: lỗi tính toán chỉ được ghi nhận trong kết quả trả về, không làm hỏng nâng cấp.
+     *
+     * @return array{
+     *   status:string,
+     *   calculated_routes:int,
+     *   routes_without_anchor:list<array{id:int,name:string,day_number:int}>,
+     *   failed_routes:list<array{id:int,name:string,day_number:int,reason:string}>,
+     *   needs_anchor_prompt:bool,
+     *   has_error:bool
+     * }
+     */
+    private function recalculatePlanDistancesAfterUpgrade(int $planId): array
+    {
+        $routes = $this->routes->where('plan_id', $planId)
+            ->orderBy('day_number', 'asc')->orderBy('order_index', 'asc')->findAll();
+
+        $calculatedRoutes    = 0;
+        $routesWithItems     = 0;
+        $routesWithoutAnchor = [];
+        $failedRoutes        = [];
+        $now                 = date('Y-m-d H:i:s');
+
+        foreach ($routes as $route) {
+            $routeId   = (int) $route['id'];
+            $routeMeta = [
+                'id'         => $routeId,
+                'name'       => (string) ($route['name'] ?? ('Ngày ' . ($route['day_number'] ?? $route['order_index'] ?? 1))),
+                'day_number' => (int) ($route['day_number'] ?? $route['order_index'] ?? 1),
+            ];
+
+            $items = $this->db->table('location_items li')
+                ->select('li.id, li.is_anchor, li.travel_mode, li.order_index, l.lat, l.lng')
+                ->join('locations l', 'l.id = li.location_id')
+                ->where('li.route_id', $routeId)
+                ->orderBy('li.order_index', 'asc')
+                ->get()->getResultArray();
+
+            if ($items === []) {
+                continue;
+            }
+            $routesWithItems++;
+
+            $anchor = $this->resolveRouteAnchor($route, $items);
+            if ($anchor === null) {
+                $routesWithoutAnchor[] = $routeMeta;
+                continue;
+            }
+
+            try {
+                // Đồng bộ routes.anchor_item_id nếu trước đó chỉ mới đánh dấu location_items.is_anchor.
+                if ((int) ($route['anchor_item_id'] ?? 0) !== (int) $anchor['id']) {
+                    $this->db->table('routes')->where('id', $routeId)->update([
+                        'anchor_item_id' => (int) $anchor['id'],
+                        'updated_at'     => $now,
+                    ]);
+                }
+
+                $totalMeters  = 0;
+                $totalMinutes = 0;
+
+                foreach ($items as $item) {
+                    $itemId = (int) $item['id'];
+                    if ($itemId === (int) $anchor['id']) {
+                        $distM  = 0;
+                        $durMin = 0;
+                    } else {
+                        $segment = $this->calculateSegmentDistance($anchor, $item, $route);
+                        $distM   = max(0, (int) ($segment['distance_m'] ?? 0));
+                        $durMin  = max(0, (int) ($segment['duration_min'] ?? 0));
+                    }
+
+                    $this->db->table('location_items')->where('id', $itemId)->update([
+                        'distance_from_anchor_m'   => $distM,
+                        'duration_from_anchor_min' => $durMin,
+                        'updated_at'               => $now,
+                    ]);
+
+                    $totalMeters  += $distM;
+                    $totalMinutes += $durMin;
+                }
+
+                $this->db->table('routes')->where('id', $routeId)->update([
+                    'total_distance'         => round($totalMeters / 1000, 2),
+                    'total_duration_minutes' => $totalMinutes,
+                    'updated_at'             => $now,
+                ]);
+                $calculatedRoutes++;
+            } catch (\Throwable $e) {
+                log_message('warning', sprintf(
+                    'Không tính được quãng đường sau nâng cấp cho plan=%d route=%d: %s',
+                    $planId,
+                    $routeId,
+                    $e->getMessage()
+                ));
+                $failedRoutes[] = $routeMeta + ['reason' => $e->getMessage()];
+            }
+        }
+
+        if ($routesWithItems === 0) {
+            $status = 'no_routes';
+        } elseif ($failedRoutes !== []) {
+            $status = $calculatedRoutes > 0 ? 'partial_failed' : 'failed';
+        } elseif ($routesWithoutAnchor !== []) {
+            $status = $calculatedRoutes > 0 ? 'partial_needs_anchor' : 'needs_anchor';
+        } else {
+            $status = 'calculated';
+        }
+
+        return [
+            'status'                => $status,
+            'calculated_routes'     => $calculatedRoutes,
+            'routes_without_anchor' => $routesWithoutAnchor,
+            'failed_routes'         => $failedRoutes,
+            'needs_anchor_prompt'   => $routesWithoutAnchor !== [],
+            'has_error'             => $failedRoutes !== [],
+        ];
+    }
+
+    /**
+     * @param array<string,mixed> $route
+     * @param list<array<string,mixed>> $items
+     * @return array<string,mixed>|null
+     */
+    private function resolveRouteAnchor(array $route, array $items): ?array
+    {
+        $anchorId = (int) ($route['anchor_item_id'] ?? 0);
+        if ($anchorId > 0) {
+            foreach ($items as $item) {
+                if ((int) $item['id'] === $anchorId) {
+                    return $item;
+                }
+            }
+        }
+
+        foreach ($items as $item) {
+            if (! empty($item['is_anchor'])) {
+                return $item;
+            }
+        }
+
+        return null;
+    }
+
+    /**
+     * Tính khoảng cách/thời gian từ điểm mốc tới 1 địa điểm từ tọa độ đã lưu (không gọi Google Maps API).
+     *
+     * @param array<string,mixed> $anchor
+     * @param array<string,mixed> $item
+     * @param array<string,mixed> $route
+     * @return array{distance_m:int,duration_min:int}
+     */
+    private function calculateSegmentDistance(array $anchor, array $item, array $route): array
+    {
+        if ($this->distanceCalculator !== null) {
+            $custom = ($this->distanceCalculator)($anchor, $item, $route);
+            if (! is_array($custom) || ! isset($custom['distance_m'], $custom['duration_min'])) {
+                throw new \RuntimeException('Dữ liệu quãng đường trả về không hợp lệ');
+            }
+
+            return [
+                'distance_m'   => max(0, (int) $custom['distance_m']),
+                'duration_min' => max(0, (int) $custom['duration_min']),
+            ];
+        }
+
+        if ($anchor['lat'] === null || $anchor['lng'] === null || $item['lat'] === null || $item['lng'] === null) {
+            throw new \RuntimeException('Thiếu tọa độ địa điểm để tính quãng đường');
+        }
+
+        $lat1 = deg2rad((float) $anchor['lat']);
+        $lng1 = deg2rad((float) $anchor['lng']);
+        $lat2 = deg2rad((float) $item['lat']);
+        $lng2 = deg2rad((float) $item['lng']);
+
+        $dLat = $lat2 - $lat1;
+        $dLng = $lng2 - $lng1;
+        $a    = sin($dLat / 2) ** 2 + cos($lat1) * cos($lat2) * (sin($dLng / 2) ** 2);
+        $c    = 2 * atan2(sqrt($a), sqrt(max(0.0, 1.0 - $a)));
+
+        // Nhân hệ số đường đi 1.25 để ước lượng thực tế hơn đường chim bay.
+        $distanceM = (int) round(6371000.0 * $c * 1.25);
+
+        $mode = (string) ($item['travel_mode'] ?? 'motorbike');
+        $metersPerMinute = match ($mode) {
+            'car'     => 600.0, // ~36 km/h nội đô/liên tỉnh trung bình
+            'walking' => 80.0,  // ~4.8 km/h
+            default   => 500.0, // motorbike ~30 km/h
+        };
+        $durationMin = $distanceM === 0 ? 0 : max(1, (int) round($distanceM / $metersPerMinute));
+
+        return [
+            'distance_m'   => $distanceM,
+            'duration_min' => $durationMin,
+        ];
+    }
+
+    /** Chuẩn hóa/validate idempotency_key phía client gửi khi tạo plan (8–64 ký tự). */
+    private function normalizeIdempotencyKey(mixed $value): ?string
+    {
+        if ($value === null || $value === '') {
+            return null;
+        }
+        $key = trim((string) $value);
+        if ($key === '') {
+            return null;
+        }
+        if (! preg_match('/^[A-Za-z0-9_-]{8,64}$/', $key)) {
+            throw new \RuntimeException('Khóa chống trùng lặp (idempotency_key) không hợp lệ', 422);
+        }
+
+        return $key;
+    }
+
+    /** @return array<string,mixed>|null */
+    private function findPlanByIdempotencyKey(int $userId, string $idempotencyKey): ?array
+    {
+        return $this->db->table('plans')
+            ->select('id')
+            ->where('owner_id', $userId)
+            ->where('create_idempotency_key', $idempotencyKey)
+            ->get()->getRowArray();
+    }
+
+    private function isDuplicateIdempotencyError(\Throwable $e): bool
+    {
+        $message = $e->getMessage();
+
+        return (int) $e->getCode() === 1062
+            || str_contains($message, 'uq_plans_owner_idempotency')
+            || str_contains($message, 'Duplicate entry');
+    }
+
+    private function isValidIsoDate(string $value): bool
+    {
+        if (! preg_match('/^\d{4}-\d{2}-\d{2}$/', $value)) {
+            return false;
+        }
+        $date = \DateTimeImmutable::createFromFormat('!Y-m-d', $value);
+
+        return $date !== false && $date->format('Y-m-d') === $value;
+    }
 
     /** Số ngày suy ra từ khoảng ngày; null khi thiếu ngày hoặc ngày không hợp lệ. */
     private function computedDayCount(?string $start, ?string $end): ?int

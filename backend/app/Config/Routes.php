@@ -116,6 +116,22 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->put('route-items/(:num)', 'Api\Plan::updateItem/$1');
         $routes->delete('route-items/(:num)', 'Api\Plan::deleteItem/$1');
         $routes->post('routes/(:num)/items/reorder', 'Api\Plan::reorder/$1');
+
+        // Chi phí thực tế cho plan Premium (US-14..17)
+        $routes->get('plans/(:num)/expenses', 'Api\Expense::index/$1');
+        $routes->put('plans/(:num)/expenses/shares/(:num)', 'Api\Expense::updateShare/$1/$2');
+        $routes->put('plans/(:num)/expenses/items/(:num)', 'Api\Expense::updateItemActualCost/$1/$2');
+        $routes->post('plans/(:num)/expenses/items/(:num)/split-equal', 'Api\Expense::splitItemEvenly/$1/$2');
+
+        // Thông báo trong ứng dụng
+        $routes->get('notifications', 'Api\Notification::index');
+        $routes->get('notifications/unread-count', 'Api\Notification::unreadCount');
+        $routes->post('notifications/(:num)/read', 'Api\Notification::read/$1');
+        $routes->post('notifications/read-all', 'Api\Notification::readAll');
+
+        // Admin kiểm duyệt plan
+        $routes->post('admin/plans/(:num)/hide', 'Api\AdminPlan::hide/$1');
+        $routes->post('admin/plans/(:num)/restore', 'Api\AdminPlan::restore/$1');
     });
 
     // CORS Preflight

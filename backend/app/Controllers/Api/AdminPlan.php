@@ -4,51 +4,44 @@ declare(strict_types=1);
 
 namespace App\Controllers\Api;
 
-use App\Services\AdminPlanService;
 use App\Services\AuthService;
+use App\Services\PlanService;
 use CodeIgniter\HTTP\ResponseInterface;
 
-/** API quản trị viên ẩn/khôi phục plan (hoàn 1 lượt nếu là plan Premium lần đầu bị ẩn). */
+/** API admin kiểm duyệt plan: ẩn/khôi phục (SPEC §6, §7.3). */
 class AdminPlan extends BaseApiController
 {
     private AuthService $auth;
-    private AdminPlanService $service;
+    private PlanService $plans;
 
     public function __construct()
     {
-        $this->auth    = new AuthService();
-        $this->service = new AdminPlanService();
+        $this->auth = new AuthService();
+        $this->plans = new PlanService();
     }
 
-    /** POST /api/admin/plans/{id}/hide */
     public function hide($id): ResponseInterface
     {
         return $this->handle(function () use ($id) {
             $adminId = $this->adminId();
-            $reason  = $this->body()['reason'] ?? '';
-            if (! is_string($reason)) {
+            $reason = $this->body()['reason'] ?? '';
+            if (! is_string($reason) || mb_strlen($reason) > 1000) {
                 throw new \RuntimeException('Lý do ẩn plan không hợp lệ', 422);
             }
 
-            $result  = $this->service->hidePlan((int) $id, $adminId, trim($reason));
-            $message = $result['refunded']
-                ? 'Đã ẩn plan và hoàn 1 lượt Premium cho chủ plan'
-                : 'Đã ẩn plan';
-
-            return $this->success($result, $message);
+            return $this->success(
+                $this->plans->adminHide((int) $id, $adminId, trim($reason)),
+                'Đã ẩn plan'
+            );
         });
     }
 
-    /** POST /api/admin/plans/{id}/restore */
     public function restore($id): ResponseInterface
     {
         return $this->handle(function () use ($id) {
             $this->adminId();
 
-            return $this->success(
-                $this->service->restorePlan((int) $id),
-                'Đã khôi phục plan'
-            );
+            return $this->success($this->plans->adminRestore((int) $id), 'Đã khôi phục plan');
         });
     }
 
@@ -59,7 +52,7 @@ class AdminPlan extends BaseApiController
             throw new \RuntimeException('Vui lòng đăng nhập', 401);
         }
         if (! in_array('admin', $user['groups'] ?? [], true)) {
-            throw new \RuntimeException('Bạn không có quyền quản trị plan', 403);
+            throw new \RuntimeException('Bạn không có quyền kiểm duyệt plan', 403);
         }
 
         return (int) $user['id'];
@@ -78,17 +71,17 @@ class AdminPlan extends BaseApiController
             return $fn();
         } catch (\RuntimeException $e) {
             $code = $e->getCode();
-            if (in_array($code, [401, 403, 404, 409, 422, 500], true)) {
+            if (in_array($code, [401, 403, 404, 409, 422], true)) {
                 return $this->error($e->getMessage(), $code);
             }
 
             log_message('error', 'Admin plan API error: ' . $e->getMessage());
 
-            return $this->error('Không thể xử lý yêu cầu quản trị plan', 500);
+            return $this->error('Không thể xử lý yêu cầu kiểm duyệt plan', 500);
         } catch (\Throwable $e) {
             log_message('error', 'Admin plan API error: ' . $e->getMessage());
 
-            return $this->error('Không thể xử lý yêu cầu quản trị plan', 500);
+            return $this->error('Không thể xử lý yêu cầu kiểm duyệt plan', 500);
         }
     }
 }

@@ -16,6 +16,9 @@ use Config\CreditPackages;
  */
 class CreditService
 {
+    public const ERROR_NO_CREDITS   = 'NO_CREDITS';
+    public const NO_CREDITS_MESSAGE = 'Bạn không đủ lượt Premium. Vui lòng mua thêm lượt.';
+
     private $db;
     private CreditPackages $config;
 
@@ -71,7 +74,7 @@ class CreditService
 
         $this->db->transBegin();
         try {
-            $this->db->table('credit_orders')->insert([
+            $orderInserted = $this->db->table('credit_orders')->insert([
                 'user_id'         => $userId,
                 'package'         => $package,
                 'credits'         => $credits,
@@ -84,14 +87,20 @@ class CreditService
                 'created_at'      => $now,
             ]);
             $orderId = (int) $this->db->insertID();
+            if (! $orderInserted || $orderId < 1) {
+                throw new \RuntimeException('Không thể tạo đơn mua lượt Premium', 500);
+            }
 
             $this->db->query(
                 'UPDATE users SET premium_credits = premium_credits + ? WHERE id = ?',
                 [$credits, $userId]
             );
+            if ($this->db->affectedRows() !== 1) {
+                throw new \RuntimeException('Không tìm thấy người dùng', 404);
+            }
             $balance = $this->balance($userId);
 
-            $this->db->table('credit_ledger')->insert([
+            $ledgerInserted = $this->db->table('credit_ledger')->insert([
                 'user_id'       => $userId,
                 'order_id'      => $orderId,
                 'type'          => 'purchase',
@@ -99,7 +108,17 @@ class CreditService
                 'balance_after' => $balance,
                 'created_at'    => $now,
             ]);
+            if (! $ledgerInserted) {
+                throw new \RuntimeException('Không thể ghi sổ lượt Premium', 500);
+            }
 
+            (new NotificationService())->notifyCreditPurchased(
+                $userId, $orderId, $credits, $balance, $amount, $package
+            );
+
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Giao dịch mua lượt thất bại', 500);
+            }
             $this->db->transCommit();
         } catch (\Throwable $e) {
             $this->db->transRollback();
@@ -225,22 +244,72 @@ class CreditService
     }
 
     /**
+     * Hoàn 1 lượt khi admin ẩn plan Premium (SPEC §7.3).
+     * BẮT BUỘC gọi bên trong transaction của người gọi (PlanService::adminHide).
+     */
+    public function refundForHiddenPlan(int $userId, int $planId): int
+    {
+        $this->db->query(
+            'UPDATE users SET premium_credits = premium_credits + 1 WHERE id = ?',
+            [$userId]
+        );
+        if ($this->db->affectedRows() !== 1) {
+            throw new \RuntimeException('Không tìm thấy người dùng để hoàn lượt', 404);
+        }
+
+        $balance = $this->balance($userId);
+
+        $ledgerInserted = $this->db->table('credit_ledger')->insert([
+            'user_id'       => $userId,
+            'plan_id'       => $planId,
+            'type'          => 'refund',
+            'delta'         => 1,
+            'balance_after' => $balance,
+            'created_at'    => date('Y-m-d H:i:s'),
+        ]);
+        if (! $ledgerInserted) {
+            throw new \RuntimeException('Không thể ghi sổ hoàn lượt Premium', 500);
+        }
+
+        return $balance;
+    }
+
+    /**
      * Trừ 1 lượt có guard `premium_credits >= 1` và ghi sổ cái.
      * Không tự mở transaction: người gọi quản lý transaction bao ngoài.
      */
     private function consume(int $userId, int $planId, string $type): int
     {
+        if ($planId < 1) {
+            throw new \RuntimeException('Thiếu mã plan khi trừ lượt Premium', 422);
+        }
+        if (! in_array($type, ['consume_create', 'consume_upgrade'], true)) {
+            throw new \RuntimeException('Loại giao dịch trừ lượt không hợp lệ', 422);
+        }
+
+        // Bảo vệ không trừ lượt lần 2 cho cùng một plan và cùng loại thao tác.
+        $alreadyConsumed = $this->db->table('credit_ledger')
+            ->where('plan_id', $planId)
+            ->where('type', $type)
+            ->countAllResults();
+        if ($alreadyConsumed > 0) {
+            throw new \RuntimeException('Plan này đã được trừ lượt trước đó', 409);
+        }
+
         $this->db->query(
             'UPDATE users SET premium_credits = premium_credits - 1 WHERE id = ? AND premium_credits >= 1',
             [$userId]
         );
         if ($this->db->affectedRows() < 1) {
-            throw new \RuntimeException('Bạn không đủ lượt Premium. Vui lòng mua thêm lượt.', 409);
+            throw new \RuntimeException(self::NO_CREDITS_MESSAGE, 409);
         }
 
         $balance = $this->balance($userId);
+        if ($balance < 0) {
+            throw new \RuntimeException('Số dư lượt Premium không hợp lệ', 500);
+        }
 
-        $this->db->table('credit_ledger')->insert([
+        $ledgerInserted = $this->db->table('credit_ledger')->insert([
             'user_id'       => $userId,
             'plan_id'       => $planId,
             'type'          => $type,
@@ -248,6 +317,9 @@ class CreditService
             'balance_after' => $balance,
             'created_at'    => date('Y-m-d H:i:s'),
         ]);
+        if (! $ledgerInserted) {
+            throw new \RuntimeException('Không thể ghi sổ lượt Premium', 500);
+        }
 
         return $balance;
     }

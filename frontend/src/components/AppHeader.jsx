@@ -1,6 +1,7 @@
-import { useState } from 'react';
-import { Link, NavLink, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
+import { notificationService } from '../services/notificationService';
 import Icon from './Icons';
 
 const TABS = [
@@ -13,9 +14,30 @@ const TABS = [
 export default function AppHeader() {
   const { user, isAuthenticated, logout } = useAuth();
   const navigate = useNavigate();
+  const location = useLocation();
   const [menuOpen, setMenuOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
+  const [unread, setUnread] = useState(0);
   const initials = (user?.username || user?.email || 'U').slice(0, 1).toUpperCase();
+
+  useEffect(() => {
+    if (!isAuthenticated) {
+      setUnread(0);
+      return undefined;
+    }
+    let active = true;
+    const refresh = () => {
+      notificationService.unreadCount()
+        .then((count) => { if (active) setUnread(count); })
+        .catch(() => { /* badge lỗi không chặn điều hướng */ });
+    };
+    refresh();
+    window.addEventListener('notifications:changed', refresh);
+    return () => {
+      active = false;
+      window.removeEventListener('notifications:changed', refresh);
+    };
+  }, [isAuthenticated, location.pathname]);
 
   const handleLogout = async () => {
     setUserOpen(false);
@@ -49,6 +71,7 @@ export default function AppHeader() {
         <div className="header-actions">
           <button className="icon-button" type="button" aria-label="Thông báo" onClick={() => navigate('/notifications')}>
             <Icon name="bell" />
+            {unread > 0 && <span className="notif-bell-badge">{unread > 99 ? '99+' : unread}</span>}
           </button>
           {isAuthenticated ? (
             <div className="user-menu">
