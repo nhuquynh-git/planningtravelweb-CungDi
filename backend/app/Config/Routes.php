@@ -77,10 +77,14 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->get('admin/location-review-reports', 'Api\AdminLocation::reviewReports');
         $routes->post('admin/location-review-reports/(:num)/resolve', 'Api\AdminLocation::resolveReviewReport/$1');
         $routes->post('admin/locations/(:num)/cover', 'Api\AdminLocation::chooseCover/$1');
+        $routes->post('admin/plans/(:num)/hide', 'Api\AdminPlan::hide/$1');
+        $routes->post('admin/plans/(:num)/restore', 'Api\AdminPlan::restore/$1');
 
         // Plan / route / địa điểm (GĐ1)
         $routes->post('plans', 'Api\Plan::create');
         $routes->post('plans/(:num)/upgrade', 'Api\Plan::upgrade/$1');
+        $routes->get('credits/balance', 'Api\Credit::balance');
+        $routes->get('credits/history', 'Api\Credit::history');
         $routes->post('credits/purchase', 'Api\Credit::purchase');
         $routes->get('plans/mine', 'Api\Plan::mine');
         $routes->post('plans/invite-preview', 'Api\Plan::previewInvite');

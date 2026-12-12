@@ -723,6 +723,7 @@ class PlanService
         $plan = $this->detail($planId, $userId);
         $isOwner = $userId !== null
             && (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0) === $userId;
+        $includeUnsettled = ($plan['plan_tier'] ?? 'standard') === 'premium';
 
         $rows = $this->db->table('plan_members pm')
             ->select('pm.id, pm.user_id, pm.role, pm.status, pm.joined_at, u.name, u.username, u.avatar_url')
@@ -771,8 +772,12 @@ class PlanService
         return ['members' => $members, 'pending' => $pending];
     }
 
-    /** TN xóa một thành viên khỏi plan (không xóa được trưởng nhóm). */
-    public function removeMember(int $planId, int $memberId, int $ownerId): void
+    /**
+     * TN xóa một thành viên khỏi plan (không xóa được trưởng nhóm).
+     *
+     * @return array{preserved_expenses:bool}
+     */
+    public function removeMember(int $planId, int $memberId, int $ownerId): array
     {
         $this->assertOwner($planId, $ownerId);
 
@@ -785,7 +790,7 @@ class PlanService
             if ($member === null) {
                 throw new \RuntimeException('Không tìm thấy thành viên đang hoạt động', 404);
             }
-            if (($member['role'] ?? '') === 'truong_nhom') {
+            if (($member['role'] ?? '') === 'truong_nhom' || (int) $member['user_id'] === $ownerId) {
                 throw new \RuntimeException('Không thể xóa trưởng nhóm', 403);
             }
 
@@ -811,6 +816,30 @@ class PlanService
             $this->db->transRollback();
             throw $e;
         }
+
+        return ['preserved_expenses' => $hasHistory];
+    }
+
+    /** Xử lý rời hoặc xóa thành viên: giữ lịch sử chi phí nếu đã có phát sinh, ngược lại xóa ô trống. */
+    private function exitPlanMember(int $memberId, string $nextStatus, string $errorMessage): bool
+    {
+        $hasHistory = $this->db->table('expense_shares')
+            ->where('plan_member_id', $memberId)
+            ->whereIn('status', ['paid', 'covers_other', 'covered', 'advanced', 'short', 'partial', 'pays_for_all'])
+            ->countAllResults() > 0;
+        if (! $hasHistory) {
+            $this->db->table('expense_shares')->where('plan_member_id', $memberId)->delete();
+        }
+        $updated = $this->db->table('plan_members')->where('id', $memberId)
+            ->where('status', 'active')->update([
+                'status'  => $nextStatus,
+                'left_at' => date('Y-m-d H:i:s'),
+            ]);
+        if (! $updated || $this->db->affectedRows() !== 1) {
+            throw new \RuntimeException($errorMessage, 500);
+        }
+
+        return $hasHistory;
     }
 
     /** @param array<string,list<array<string,mixed>>> $lists */
@@ -906,15 +935,45 @@ class PlanService
     private function addUnsettledCostFlags(array &$plans): void
     {
         $memberIds = array_map(static fn ($plan) => (int) $plan['membership_id'], $plans);
+        $unsettledIds = $this->unsettledMemberIds($memberIds);
+        foreach ($plans as &$plan) {
+            $plan['has_unsettled_costs'] = ($plan['plan_tier'] ?? 'standard') === 'premium'
+                && isset($unsettledIds[(int) $plan['membership_id']]);
+        }
+        unset($plan);
+    }
+
+    /**
+     * @param list<int> $memberIds
+     * @return array<int,int>
+     */
+    private function unsettledMemberIds(array $memberIds): array
+    {
+        $memberIds = array_values(array_filter(array_unique($memberIds)));
         if ($memberIds === []) {
-            return;
+            return [];
         }
         $unsettledIds = (new ExpenseService())->unsettledMemberIdsAcrossPlans($memberIds);
         foreach ($plans as &$plan) {
             $plan['has_unsettled_costs'] = ($plan['plan_tier'] ?? 'standard') === 'premium'
                 && isset($unsettledIds[(int) $plan['membership_id']]);
         }
-        unset($plan);
+
+        $memberId = (int) $row['id'];
+        $summary = [
+            'id'           => $memberId,
+            'role'         => $row['role'],
+            'status'       => $row['status'],
+            'joined_at'    => $row['joined_at'],
+            'requested_at' => $row['requested_at'],
+            'left_at'      => $row['left_at'],
+        ];
+        if ($includeUnsettled && $row['status'] === 'active') {
+            $unsettledIds = $this->unsettledMemberIds([$memberId]);
+            $summary['has_unsettled_costs'] = isset($unsettledIds[$memberId]);
+        }
+
+        return $summary;
     }
 
     /** @return list<array<string,mixed>> */

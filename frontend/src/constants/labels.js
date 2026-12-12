@@ -149,6 +149,20 @@ export const PAYMENT_METHOD_LABELS = {
   zalopay: 'ZaloPay',
 };
 
+export const CREDIT_PACKAGE_LABELS = {
+  credits_1: 'Gói 1 lượt',
+  credits_10: 'Gói 10 lượt',
+  credits_20: 'Gói 20 lượt',
+};
+
+export const CREDIT_LEDGER_TYPE_LABELS = {
+  purchase: 'Mua lượt',
+  consume_create: 'Tạo plan Premium',
+  consume_upgrade: 'Nâng cấp Premium',
+  refund: 'Hoàn lượt',
+  adjust: 'Điều chỉnh',
+};
+
 export const formatVnd = (value) => {
   const number = Number(value ?? 0);
   return `${number.toLocaleString('vi-VN')}đ`;
