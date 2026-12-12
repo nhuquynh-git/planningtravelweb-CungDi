@@ -336,6 +336,31 @@ class NotificationService
     }
 
     /**
+     * Hoàn tiền một đơn mua lượt: dùng lại type `credit_refunded` (không thêm enum),
+     * phân biệt bằng cờ `order_refund` trong `data`.
+     */
+    public function notifyCreditOrderRefunded(
+        int $userId,
+        int $orderId,
+        int $credits,
+        int $amountPaid,
+        string $note = ''
+    ): void {
+        $this->push($userId, [
+            'actor_id'  => null,
+            'type'      => 'credit_refunded',
+            'plan_id'   => null,
+            'data'      => [
+                'credits'      => $credits,
+                'amount_paid'  => $amountPaid,
+                'note'         => $note,
+                'order_refund' => true,
+            ],
+            'group_key' => 'credit_refunded_order:' . $orderId,
+        ]);
+    }
+
+    /**
      * Admin ẩn plan. Premium được hoàn 1 lượt (nếu chưa hoàn lần nào) nên dùng
      * type `credit_refunded`; plan Standard dùng type `plan_hidden`.
      */
@@ -546,7 +571,9 @@ class NotificationService
             'saved_plan_unavailable' => 'Plan ' . $planTitle . ' đã lưu không còn công khai.',
             'plan_upgraded' => 'Plan ' . $planTitle . ' đã được nâng cấp lên Premium.',
             'plan_deleted' => 'Plan ' . $planTitle . ' đã bị xóa.',
-            'credit_refunded' => 'Plan ' . $planTitle . ' đã bị ẩn bởi quản trị viên. Bạn được hoàn 1 lượt Premium.',
+            'credit_refunded' => ! empty($data['order_refund'])
+                ? 'Đơn mua ' . (int) ($data['credits'] ?? 0) . ' lượt Premium đã được hoàn tiền. Hệ thống thu hồi ' . (int) ($data['credits'] ?? 0) . ' lượt.'
+                : 'Plan ' . $planTitle . ' đã bị ẩn bởi quản trị viên. Bạn được hoàn 1 lượt Premium.',
             'credit_purchased' => 'Bạn đã mua thành công ' . (int) ($data['credits'] ?? 0) . ' lượt Premium.',
             'plan_hidden' => 'Plan ' . $planTitle . ' đã bị ẩn bởi quản trị viên.',
             'plan_updated' => 'Plan ' . $planTitle . ' vừa được cập nhật.',

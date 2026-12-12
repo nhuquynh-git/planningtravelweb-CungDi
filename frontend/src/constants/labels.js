@@ -128,7 +128,38 @@ export const PAYMENT_METHOD_LABELS = {
   zalopay: 'ZaloPay',
 };
 
+// Đơn mua lượt: trạng thái trả về từ CreditService (thêm `expired` khi pending quá hạn).
+export const CREDIT_ORDER_STATUS_LABELS = {
+  pending: 'Chờ thanh toán',
+  success: 'Đã thanh toán',
+  failed: 'Không thành công',
+  expired: 'Hết hạn thanh toán',
+  refunded: 'Đã hoàn tiền',
+};
+
+export const CREDIT_LEDGER_TYPE_LABELS = {
+  purchase: 'Mua lượt',
+  consume_create: 'Tạo plan Premium',
+  consume_upgrade: 'Nâng cấp Premium',
+  refund: 'Hoàn lượt',
+  adjust: 'Điều chỉnh',
+};
+
+export const CREDIT_PACKAGE_LABELS = {
+  credits_1: 'Gói 1 lượt',
+  credits_10: 'Gói 10 lượt',
+  credits_20: 'Gói 20 lượt',
+};
+
 export const formatVnd = (value) => {
   const number = Number(value ?? 0);
   return `${number.toLocaleString('vi-VN')}đ`;
+};
+
+/** DB lưu UTC: hiển thị theo giờ máy người dùng. */
+export const formatDateTime = (value) => {
+  if (!value) return '—';
+  const iso = String(value).includes('T') ? value : `${String(value).replace(' ', 'T')}Z`;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('vi-VN');
 };

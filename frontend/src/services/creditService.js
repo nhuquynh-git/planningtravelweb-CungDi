@@ -9,8 +9,16 @@ const unwrap = async (request) => {
 
 export const creditService = {
   packages: () => unwrap(api.get('/credits/packages')),
-  purchase: (pkg, paymentMethod) => unwrap(api.post('/credits/purchase', {
+
+  /** Tạo đơn chờ chuyển khoản. Bấm mua không cộng lượt ngay. */
+  createOrder: (pkg, paymentMethod = 'bank') => unwrap(api.post('/credits/purchase', {
     package: pkg,
     payment_method: paymentMethod,
   })),
+
+  order: (orderId) => unwrap(api.get(`/credits/orders/${orderId}`)),
+
+  cancelOrder: (orderId) => unwrap(api.post(`/credits/orders/${orderId}/cancel`, {})),
+
+  history: (page = 1, perPage = 10) => unwrap(api.get(`/credits/history?page=${page}&per_page=${perPage}`)),
 };

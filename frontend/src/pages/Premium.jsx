@@ -1,11 +1,16 @@
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Icon from '../components/Icons';
 import { LoadingStatus } from '../components';
 import { useAuth } from '../contexts/AuthContext';
 import { creditService } from '../services/creditService';
 import { PAYMENT_METHODS } from '../constants/enums';
-import { PAYMENT_METHOD_LABELS, formatVnd } from '../constants/labels';
+import {
+  CREDIT_ORDER_STATUS_LABELS,
+  PAYMENT_METHOD_LABELS,
+  formatDateTime,
+  formatVnd,
+} from '../constants/labels';
 import './Premium.css';
 
 const PACKAGE_UI = {
@@ -56,16 +61,16 @@ const FAQ = [
     answer: 'Không. Lượt không hết hạn, và plan Premium đã tạo hoặc nâng cấp dùng vĩnh viễn, không phụ thuộc số lượt còn lại.',
   },
   {
+    question: 'Mua lượt thanh toán thế nào?',
+    answer: 'Mỗi đơn có mã riêng, hiệu lực 15 phút. Bạn quét VietQR hoặc chuyển khoản đúng số tiền, giữ nguyên nội dung. Hệ thống tự xác nhận khi nhận được tiền; nếu chuyển thiếu, sai nội dung hoặc quá hạn, đơn sẽ chuyển sang đối soát thủ công.',
+  },
+  {
     question: 'Trợ lý AI trong plan Premium khác gì plan Standard?',
     answer: 'Plan Standard có 5 tin nhắn trợ lý AI cho mỗi plan. Plan Premium có 40 tin nhắn mỗi plan, tối đa 15 tin mỗi ngày. Hạn mức dùng chung cho cả plan và chỉ trưởng nhóm dùng trợ lý AI.',
   },
   {
-    question: 'Thành viên trong nhóm có phải mua lượt không?',
-    answer: 'Không. Chỉ trưởng nhóm tốn lượt. Mọi thành viên trong plan Premium đều hưởng quyền lợi của plan.',
-  },
-  {
     question: 'Nâng cấp Standard lên Premium và hoàn lượt thế nào?',
-    answer: 'Mở plan và nhấn nâng cấp lên Premium. Tốn 1 lượt, giữ nguyên route, thành viên và dữ liệu. Lượt chỉ được hoàn khi plan Premium bị quản trị viên ẩn.',
+    answer: 'Mở plan và nhấn nâng cấp lên Premium. Tốn 1 lượt, giữ nguyên route, thành viên và dữ liệu. Lượt chỉ được hoàn khi plan Premium bị quản trị viên ẩn hoặc đơn mua được hoàn tiền.',
   },
 ];
 
@@ -77,21 +82,59 @@ const compareCell = (value) => (
       : <Icon name="close" size={16} className="premium-no" />
 );
 
+const formatCountdown = (seconds) => {
+  const safe = Math.max(0, Number(seconds) || 0);
+  const minutes = Math.floor(safe / 60);
+  const rest = safe % 60;
+  return `${String(minutes).padStart(2, '0')}:${String(rest).padStart(2, '0')}`;
+};
+
+function CopyRow({ label, value, highlight = false, copied, onCopy }) {
+  return (
+    <div className={`payment-row${highlight ? ' is-highlight' : ''}`}>
+      <span className="payment-row-label">{label}</span>
+      <span className="payment-row-value">{value}</span>
+      <button
+        type="button"
+        className="payment-copy"
+        onClick={() => onCopy(String(value), label)}
+      >
+        {copied === label ? 'Đã sao chép' : 'Sao chép'}
+      </button>
+    </div>
+  );
+}
+
 export default function Premium() {
   const navigate = useNavigate();
   const { user, isAuthenticated, fetchCurrentUser } = useAuth();
   const [packages, setPackages] = useState([]);
+  const [enabledMethods, setEnabledMethods] = useState(['bank']);
   const [loading, setLoading] = useState(true);
-  const [method, setMethod] = useState('momo');
+  const [method, setMethod] = useState('bank');
   const [buying, setBuying] = useState('');
   const [balance, setBalance] = useState(null);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
+  const [activeOrder, setActiveOrder] = useState(null);
+  const [tick, setTick] = useState(0);
+  const [checking, setChecking] = useState(false);
+  const [cancelling, setCancelling] = useState(false);
+  const [copied, setCopied] = useState('');
+  const [qrFailed, setQrFailed] = useState(false);
 
   useEffect(() => {
     let active = true;
     creditService.packages()
-      .then((data) => { if (active) setPackages(data.packages ?? []); })
+      .then((data) => {
+        if (!active) return;
+        setPackages(data.packages ?? []);
+        const methods = data.enabled_payment_methods ?? [];
+        if (methods.length > 0) {
+          setEnabledMethods(methods);
+          setMethod((current) => (methods.includes(current) ? current : methods[0]));
+        }
+      })
       .catch((err) => { if (active) setError(err.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
@@ -104,6 +147,29 @@ export default function Premium() {
 
   const credits = balance ?? user?.stats?.premium_credits ?? 0;
 
+  const applyOrder = useCallback((data) => {
+    setActiveOrder(data);
+    setTick(0);
+    setQrFailed(false);
+    if (data?.status === 'success') {
+      setBalance(data.balance ?? null);
+      setMessage(`Đã nhận thanh toán. Bạn được cộng ${data.credits} lượt.`);
+      fetchCurrentUser();
+    }
+  }, [fetchCurrentUser]);
+
+  const refreshOrder = useCallback(async (orderId) => {
+    const data = await creditService.order(orderId);
+    applyOrder(data);
+    if (data.status === 'expired') {
+      setError('Đơn đã hết hạn thanh toán. Nếu bạn đã chuyển tiền, đơn sẽ được đối soát thủ công.');
+    }
+    if (data.status === 'failed') {
+      setError('Đơn không còn hiệu lực. Nếu bạn đã chuyển tiền, đơn sẽ được đối soát thủ công.');
+    }
+    return data;
+  }, [applyOrder]);
+
   const buy = async (pkg) => {
     setMessage('');
     setError('');
@@ -113,10 +179,11 @@ export default function Premium() {
     }
     setBuying(pkg);
     try {
-      const result = await creditService.purchase(pkg, method);
-      setBalance(result.balance);
-      setMessage(`Đã mua ${result.credits} lượt. Bạn hiện có ${result.balance} lượt.`);
-      fetchCurrentUser();
+      const data = await creditService.createOrder(pkg, method);
+      applyOrder(data);
+      if (data.reused) {
+        setMessage('Bạn đang có đơn chờ thanh toán. Hoàn tất hoặc hủy đơn đó trước khi tạo đơn mới.');
+      }
     } catch (err) {
       setError(err.message);
     } finally {
@@ -124,7 +191,78 @@ export default function Premium() {
     }
   };
 
+  const checkPayment = async () => {
+    if (!activeOrder) return;
+    setError('');
+    setChecking(true);
+    try {
+      await refreshOrder(activeOrder.order_id);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setChecking(false);
+    }
+  };
+
+  const cancelPayment = async () => {
+    if (!activeOrder) return;
+    setError('');
+    setCancelling(true);
+    try {
+      const data = await creditService.cancelOrder(activeOrder.order_id);
+      applyOrder(data);
+      setMessage('Đã hủy đơn. Bạn có thể tạo đơn mới.');
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setCancelling(false);
+    }
+  };
+
+  const copy = async (value, label) => {
+    try {
+      await navigator.clipboard.writeText(value);
+      setCopied(label);
+      window.setTimeout(() => setCopied(''), 1600);
+    } catch {
+      setError('Trình duyệt không cho phép sao chép tự động. Vui lòng chọn và sao chép thủ công.');
+    }
+  };
+
+  // Đồng hồ đếm ngược chỉ chạy khi đơn còn chờ.
+  useEffect(() => {
+    if (!activeOrder || activeOrder.status !== 'pending') return undefined;
+    const timer = window.setInterval(() => setTick((value) => value + 1), 1000);
+    return () => window.clearInterval(timer);
+  }, [activeOrder]);
+
+  // Tự kiểm tra trạng thái mỗi 8 giây: lượt được cộng ngay khi webhook về dù khách không bấm.
+  useEffect(() => {
+    if (!activeOrder || activeOrder.status !== 'pending') return undefined;
+    const timer = window.setInterval(() => {
+      refreshOrder(activeOrder.order_id).catch(() => {});
+    }, 8000);
+    return () => window.clearInterval(timer);
+  }, [activeOrder, refreshOrder]);
+
+  const secondsLeft = activeOrder?.status === 'pending'
+    ? Math.max(0, (activeOrder.seconds_left ?? 0) - tick)
+    : 0;
+
+  // Hết giờ trên màn hình thì hỏi lại server để cập nhật trạng thái hết hạn.
+  useEffect(() => {
+    if (!activeOrder || activeOrder.status !== 'pending' || secondsLeft > 0) return undefined;
+    const timer = window.setTimeout(() => {
+      refreshOrder(activeOrder.order_id).catch(() => {});
+    }, 400);
+    return () => window.clearTimeout(timer);
+  }, [activeOrder, secondsLeft, refreshOrder]);
+
   if (loading) return <div className="page-shell"><LoadingStatus label="Đang tải gói lượt..." /></div>;
+
+  const transfer = activeOrder?.transfer;
+  const isPaid = activeOrder?.status === 'success';
+  const isClosed = activeOrder && ['expired', 'failed', 'refunded'].includes(activeOrder.status);
 
   return (
     <div className="page-shell premium-page">
@@ -180,7 +318,7 @@ export default function Premium() {
                 onClick={() => buy(pkg.package)}
                 disabled={buying !== ''}
               >
-                {buying === pkg.package ? 'Đang mua...' : `Mua ${pkg.credits} lượt`}
+                {buying === pkg.package ? 'Đang tạo đơn...' : `Mua ${pkg.credits} lượt`}
               </button>
             </article>
           );
@@ -189,18 +327,143 @@ export default function Premium() {
 
       <div className="premium-payments" role="group" aria-label="Phương thức thanh toán">
         <span>Thanh toán</span>
-        {PAYMENT_METHODS.map((value) => (
-          <button
-            key={value}
-            type="button"
-            aria-pressed={method === value}
-            onClick={() => setMethod(value)}
-          >
-            {PAYMENT_METHOD_LABELS[value]}
-          </button>
-        ))}
+        {PAYMENT_METHODS.map((value) => {
+          const enabled = enabledMethods.includes(value);
+          return (
+            <button
+              key={value}
+              type="button"
+              aria-pressed={method === value}
+              disabled={!enabled}
+              title={enabled ? '' : 'Phương thức này chưa được mở'}
+              onClick={() => enabled && setMethod(value)}
+            >
+              {PAYMENT_METHOD_LABELS[value]}{enabled ? '' : ' (sắp hỗ trợ)'}
+            </button>
+          );
+        })}
       </div>
-      <p className="premium-mock-note">Cổng thanh toán sẽ được nối ở giai đoạn sau; hiện tại bấm mua là cộng lượt ngay.</p>
+      <p className="premium-mock-note">
+        Thanh toán bằng chuyển khoản ngân hàng. Bấm mua chỉ tạo đơn chờ 15 phút; lượt được cộng
+        sau khi hệ thống xác nhận đã nhận đủ tiền đúng nội dung.
+      </p>
+
+      {activeOrder && (
+        <div className="payment-overlay" role="presentation">
+          <div className="payment-panel" role="dialog" aria-modal="true" aria-labelledby="payment-title">
+            <button
+              type="button"
+              className="payment-close"
+              aria-label="Đóng"
+              onClick={() => setActiveOrder(null)}
+            >
+              <Icon name="close" size={18} />
+            </button>
+
+            {isPaid ? (
+              <div className="payment-success">
+                <span className="payment-success-icon"><Icon name="check" size={26} /></span>
+                <h2 id="payment-title">Đã nhận thanh toán</h2>
+                <p>
+                  Đơn #{activeOrder.order_id} đã được xác nhận. Bạn được cộng <strong>{activeOrder.credits} lượt</strong>.
+                  Số dư hiện tại: <strong>{activeOrder.balance ?? credits} lượt</strong>.
+                </p>
+                <div className="payment-actions">
+                  <button type="button" className="btn btn-primary" onClick={() => navigate('/plans/new')}>
+                    Tạo plan Premium
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => setActiveOrder(null)}>
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            ) : isClosed ? (
+              <div className="payment-closed">
+                <h2 id="payment-title">{CREDIT_ORDER_STATUS_LABELS[activeOrder.status] ?? 'Đơn không thành công'}</h2>
+                <p>
+                  Đơn #{activeOrder.order_id} ({activeOrder.credits} lượt) không còn hiệu lực.
+                  Nếu bạn đã chuyển tiền, đừng chuyển thêm — đội ngũ sẽ đối soát sao kê và xử lý trong 24 giờ.
+                </p>
+                {activeOrder.received_amount !== null && (
+                  <p>Số tiền đã ghi nhận: <strong>{formatVnd(activeOrder.received_amount)}</strong>.</p>
+                )}
+                <div className="payment-actions">
+                  <button type="button" className="btn btn-primary" onClick={() => buy(activeOrder.package)}>
+                    Tạo đơn mới
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={() => setActiveOrder(null)}>
+                    Đóng
+                  </button>
+                </div>
+              </div>
+            ) : (
+              <>
+                <span className="payment-eyebrow">Đơn #{activeOrder.order_id}</span>
+                <h2 id="payment-title">Chuyển khoản mua {activeOrder.credits} lượt Premium</h2>
+                <p className="payment-sub">
+                  Tạo lúc {formatDateTime(activeOrder.created_at)} · {CREDIT_ORDER_STATUS_LABELS[activeOrder.status]}
+                </p>
+
+                <div className="payment-body">
+                  <div className="payment-qr">
+                    {!qrFailed && transfer?.qr_url ? (
+                      <img
+                        src={transfer.qr_url}
+                        alt={`Mã VietQR chuyển ${formatVnd(activeOrder.amount)} tới ${transfer.account_number}`}
+                        onError={() => setQrFailed(true)}
+                      />
+                    ) : (
+                      <p className="payment-qr-fallback">
+                        Không tải được ảnh QR. Bạn vẫn có thể chuyển khoản thủ công theo thông tin bên cạnh.
+                      </p>
+                    )}
+                  </div>
+
+                  <div className="payment-fields">
+                    <CopyRow label="Ngân hàng" value={`${transfer?.bank_name ?? ''} (${transfer?.bank_code ?? ''})`} copied={copied} onCopy={copy} />
+                    <CopyRow label="Số tài khoản" value={transfer?.account_number ?? ''} copied={copied} onCopy={copy} />
+                    <CopyRow label="Chủ tài khoản" value={transfer?.account_name ?? ''} copied={copied} onCopy={copy} />
+                    <CopyRow
+                      label="Số tiền"
+                      value={formatVnd(transfer?.amount ?? activeOrder.amount)}
+                      highlight
+                      copied={copied}
+                      onCopy={() => copy(String(transfer?.amount ?? activeOrder.amount), 'Số tiền')}
+                    />
+                    <CopyRow
+                      label="Nội dung"
+                      value={transfer?.content ?? activeOrder.transaction_ref}
+                      highlight
+                      copied={copied}
+                      onCopy={() => copy(transfer?.content ?? activeOrder.transaction_ref, 'Nội dung')}
+                    />
+                  </div>
+                </div>
+
+                <p className="payment-warning">
+                  Giữ nguyên nội dung chuyển khoản để hệ thống khớp đơn. Chuyển thiếu tiền, sai nội dung
+                  hoặc quá hạn sẽ phải đối soát thủ công; chuyển thừa sẽ được hoàn phần thừa.
+                </p>
+
+                <div className={`payment-countdown${secondsLeft === 0 ? ' is-expired' : ''}`}>
+                  {secondsLeft > 0
+                    ? <>Còn <strong>{formatCountdown(secondsLeft)}</strong> để hoàn tất. Hệ thống tự xác nhận khi nhận được tiền.</>
+                    : <>Đơn đã hết thời gian thanh toán. Bấm kiểm tra để cập nhật trạng thái.</>}
+                </div>
+
+                <div className="payment-actions">
+                  <button type="button" className="btn btn-primary" onClick={checkPayment} disabled={checking}>
+                    {checking ? 'Đang kiểm tra...' : 'Tôi đã chuyển khoản'}
+                  </button>
+                  <button type="button" className="btn btn-ghost" onClick={cancelPayment} disabled={cancelling}>
+                    {cancelling ? 'Đang hủy...' : 'Hủy đơn'}
+                  </button>
+                </div>
+              </>
+            )}
+          </div>
+        </div>
+      )}
 
       <section className="premium-section">
         <h2>So sánh plan Standard và plan Premium</h2>
