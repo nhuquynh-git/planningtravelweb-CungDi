@@ -21,7 +21,7 @@ class PlanModel extends Model
         'plan_tier', 'type', 'plan_photo_url', 'status', 'visibility',
         'estimated_total_cost', 'actual_total_cost', 'start_date', 'end_date', 'duration_days',
         'upgraded_at', 'copied_from_plan_id', 'credit_refunded_at',
-        'ai_messages_used', 'is_official',
+        'ai_messages_used', 'is_official', 'create_idempotency_key',
     ];
     protected $useTimestamps = true;
     protected $createdField  = 'created_at';

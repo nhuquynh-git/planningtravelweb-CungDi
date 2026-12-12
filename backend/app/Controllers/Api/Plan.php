@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers\Api;
 
 use App\Services\AuthService;
+use App\Services\CreditService;
 use App\Services\PlanService;
 use CodeIgniter\HTTP\ResponseInterface;
 
@@ -23,7 +24,19 @@ class Plan extends BaseApiController
     public function create(): ResponseInterface
     {
         return $this->handle(function () {
-            return $this->success($this->service->create($this->uid(), $this->body()), 'Tạo plan thành công', 201);
+            $userId    = $this->uid();
+            $body      = $this->body();
+            $headerKey = trim((string) $this->request->getHeaderLine('Idempotency-Key'));
+            if ($headerKey !== '') {
+                $body['idempotency_key'] = $headerKey;
+            }
+
+            $fieldErrors = $this->service->validateCreateInput($body);
+            if ($fieldErrors !== []) {
+                return $this->error((string) reset($fieldErrors), 422, $fieldErrors);
+            }
+
+            return $this->success($this->service->create($userId, $body), 'Tạo plan thành công', 201);
         });
     }
 
@@ -149,17 +162,16 @@ class Plan extends BaseApiController
     public function members($id): ResponseInterface
     {
         return $this->handle(fn () => $this->success(
-            $this->service->members((int) $id, $this->optionalUid())
+            $this->service->members((int) $id, $this->uid())
         ));
     }
 
     public function removeMember($id, $memberId): ResponseInterface
     {
-        return $this->handle(function () use ($id, $memberId) {
-            $this->service->removeMember((int) $id, (int) $memberId, $this->uid());
-
-            return $this->success(null, 'Đã xóa thành viên khỏi plan');
-        });
+        return $this->handle(fn () => $this->success(
+            $this->service->removeMember((int) $id, (int) $memberId, $this->uid()),
+            'Đã xóa thành viên khỏi plan'
+        ));
     }
 
     public function show($id): ResponseInterface
@@ -377,10 +389,18 @@ class Plan extends BaseApiController
         try {
             return $fn();
         } catch (\RuntimeException $e) {
-            $code = $e->getCode();
+            $code   = $e->getCode();
             $status = in_array($code, [401, 403, 404, 409, 422, 500], true) ? $code : 400;
+            $errors = null;
+            if ($status === 409 && $e->getMessage() === CreditService::NO_CREDITS_MESSAGE) {
+                $errors = ['code' => CreditService::ERROR_NO_CREDITS];
+            } elseif ($status === 409 && $e->getMessage() === PlanService::ALREADY_PREMIUM_MESSAGE) {
+                $errors = ['code' => PlanService::ERROR_ALREADY_PREMIUM];
+            } elseif ($status === 403 && $e->getMessage() === PlanService::NOT_LEADER_UPGRADE_MESSAGE) {
+                $errors = ['code' => PlanService::ERROR_FORBIDDEN_NOT_LEADER];
+            }
 
-            return $this->error($e->getMessage(), $status);
+            return $this->error($e->getMessage(), $status, $errors);
         } catch (\Throwable $e) {
             log_message('error', 'Plan API error: ' . $e->getMessage());
 

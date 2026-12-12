@@ -54,6 +54,27 @@ export const PLAN_TIER_LABELS = {
   premium: 'Premium',
 };
 
+// Trạng thái ô chi phí thực tế (SPEC §3) — tách nhãn & thứ tự chú giải khỏi component.
+export const EXPENSE_SHARE_STATUS_LABELS = {
+  unpaid: 'Chưa đóng',
+  paid: 'Đã đóng',
+  covers_other: 'Bao',
+  covered: 'Được bao',
+  advanced: 'Ứng trước',
+  short: 'Thiếu',
+  waived: 'Miễn phí',
+};
+
+export const EXPENSE_SHARE_LEGEND_ORDER = [
+  'covers_other',
+  'advanced',
+  'paid',
+  'short',
+  'waived',
+  'covered',
+  'unpaid',
+];
+
 // Thông báo: nhãn hiển thị + icon + tông màu badge (không hard-code trong component).
 export const NOTIFICATION_TYPE_LABELS = {
   plan_like: 'Lượt thích',
@@ -128,13 +149,10 @@ export const PAYMENT_METHOD_LABELS = {
   zalopay: 'ZaloPay',
 };
 
-// Đơn mua lượt: trạng thái trả về từ CreditService (thêm `expired` khi pending quá hạn).
-export const CREDIT_ORDER_STATUS_LABELS = {
-  pending: 'Chờ thanh toán',
-  success: 'Đã thanh toán',
-  failed: 'Không thành công',
-  expired: 'Hết hạn thanh toán',
-  refunded: 'Đã hoàn tiền',
+export const CREDIT_PACKAGE_LABELS = {
+  credits_1: 'Gói 1 lượt',
+  credits_10: 'Gói 10 lượt',
+  credits_20: 'Gói 20 lượt',
 };
 
 export const CREDIT_LEDGER_TYPE_LABELS = {
@@ -143,12 +161,6 @@ export const CREDIT_LEDGER_TYPE_LABELS = {
   consume_upgrade: 'Nâng cấp Premium',
   refund: 'Hoàn lượt',
   adjust: 'Điều chỉnh',
-};
-
-export const CREDIT_PACKAGE_LABELS = {
-  credits_1: 'Gói 1 lượt',
-  credits_10: 'Gói 10 lượt',
-  credits_20: 'Gói 20 lượt',
 };
 
 export const formatVnd = (value) => {

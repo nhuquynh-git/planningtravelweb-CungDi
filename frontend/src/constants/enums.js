@@ -6,6 +6,9 @@ export const TRAVEL_MODES = ['motorbike', 'car', 'walking'];
 export const MEMBER_ROLES = ['truong_nhom', 'thanh_vien'];
 export const PLAN_MEMBER_STATUSES = ['pending', 'active', 'left', 'removed', 'rejected', 'cancelled'];
 export const PLAN_TIERS = ['standard', 'premium'];
+export const EXPENSE_SHARE_STATUSES = [
+  'unpaid', 'paid', 'covers_other', 'covered', 'advanced', 'short', 'waived',
+];
 export const CREDIT_PACKAGES = ['credits_1', 'credits_10', 'credits_20'];
 export const PAYMENT_METHODS = ['momo', 'bank', 'zalopay'];
 

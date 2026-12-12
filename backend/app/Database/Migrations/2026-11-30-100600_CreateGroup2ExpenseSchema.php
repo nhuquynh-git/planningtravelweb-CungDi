@@ -38,6 +38,7 @@ class CreateGroup2ExpenseSchema extends Migration
         if ($this->indexExists('expense_shares', 'uq_expense_shares_member_item')) {
             $this->db->query('ALTER TABLE expense_shares DROP INDEX uq_expense_shares_member_item');
         }
+        $this->db->query('UPDATE expense_shares SET amount_owed = 0 WHERE amount_owed IS NULL');
         $this->db->query(
             'ALTER TABLE expense_shares
              MODIFY amount_paid BIGINT UNSIGNED NOT NULL DEFAULT 0,
