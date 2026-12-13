@@ -8,7 +8,13 @@ use App\Services\AuthService;
 use App\Services\CreditService;
 use CodeIgniter\HTTP\ResponseInterface;
 
-/** API lượt Premium: xem gói và mua lượt (thanh toán mock ở giai đoạn này). */
+/**
+ * API lượt Premium: xem gói, số dư, tạo đơn chuyển khoản, theo dõi trạng thái
+ * đơn, hủy đơn, báo đã chuyển khoản và lịch sử mua/dùng lượt.
+ *
+ * Bấm mua KHÔNG cộng lượt ngay; lượt chỉ được cộng khi webhook ngân hàng
+ * hoặc admin đối soát xác nhận (quy-trinh-thanh-toan.md).
+ */
 class Credit extends BaseApiController
 {
     private CreditService $service;
@@ -23,7 +29,10 @@ class Credit extends BaseApiController
     /** GET /api/credits/packages - công khai để trang Premium hiển thị giá. */
     public function packages(): ResponseInterface
     {
-        return $this->success(['packages' => $this->service->packages()]);
+        return $this->success([
+            'packages'                => $this->service->packages(),
+            'enabled_payment_methods' => $this->service->enabledPaymentMethods(),
+        ]);
     }
 
     /** GET /api/credits/balance - số dư lượt Premium hiện tại của người dùng. */
@@ -37,7 +46,7 @@ class Credit extends BaseApiController
     /** GET /api/credits/history - số dư và lịch sử mua/dùng/hoàn lượt có phân trang. */
     public function history(): ResponseInterface
     {
-        return $this->handle(function () {
+        return $this->handle(function (): ResponseInterface {
             $userId  = $this->uid();
             $page    = max(1, (int) ($this->request->getGet('page') ?? 1));
             $perPage = min(50, max(1, (int) ($this->request->getGet('per_page') ?? 20)));
@@ -46,31 +55,75 @@ class Credit extends BaseApiController
         });
     }
 
-    /** POST /api/credits/purchase - mua lượt (mock: cộng lượt ngay). */
+    /** POST /api/credits/purchase - tạo đơn chờ thanh toán (không cộng lượt). */
     public function purchase(): ResponseInterface
     {
-        return $this->handle(function () {
-            $userId  = $this->uid();
+        return $this->handle(function (): ResponseInterface {
             $body    = $this->request->getJSON(true) ?? [];
             $package = trim((string) ($body['package'] ?? ''));
-            $method  = (string) ($body['payment_method'] ?? 'momo');
+            $method  = (string) ($body['payment_method'] ?? 'bank');
+
+            $result = $this->service->createOrder($this->uid(), $package, $method);
 
             return $this->success(
-                $this->service->purchase($userId, $package, $method),
-                'Mua lượt thành công',
+                $result,
+                ($result['reused'] ?? false)
+                    ? 'Bạn đang có một đơn chờ thanh toán. Vui lòng hoàn tất hoặc hủy đơn đó.'
+                    : 'Đã tạo đơn. Vui lòng chuyển khoản đúng số tiền và nội dung trong 15 phút.',
                 201
             );
         });
     }
 
+    /** GET /api/credits/orders/{id} - kiểm tra trạng thái đơn (dùng để polling). */
+    public function order($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id): ResponseInterface {
+            $user = $this->currentUser();
+
+            return $this->success($this->service->getOrder(
+                (int) $id,
+                (int) $user['id'],
+                in_array('admin', $user['groups'] ?? [], true)
+            ));
+        });
+    }
+
+    /** POST /api/credits/orders/{id}/cancel - hủy đơn đang chờ. */
+    public function cancel($id): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->cancelOrder((int) $id, $this->uid()),
+            'Đã hủy đơn'
+        ));
+    }
+
+    /**
+     * POST /api/credits/orders/{id}/claim - khách báo đã chuyển khoản.
+     * Không cộng lượt; chỉ ghi nhận để admin đối soát khi webhook chưa về.
+     */
+    public function claim($id): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->reportTransferClaim((int) $id, $this->uid()),
+            'Đã ghi nhận báo chuyển khoản. Hệ thống sẽ cộng lượt ngay khi nhận được tiền.'
+        ));
+    }
+
     private function uid(): int
+    {
+        return (int) $this->currentUser()['id'];
+    }
+
+    /** @return array<string,mixed> */
+    private function currentUser(): array
     {
         $user = $this->auth->getCurrentUser();
         if ($user === null) {
             throw new \RuntimeException('Vui lòng đăng nhập', 401);
         }
 
-        return (int) $user['id'];
+        return $user;
     }
 
     private function handle(callable $fn): ResponseInterface

@@ -155,6 +155,14 @@ export const CREDIT_PACKAGE_LABELS = {
   credits_20: 'Gói 20 lượt',
 };
 
+export const CREDIT_ORDER_STATUS_LABELS = {
+  pending: 'Chờ thanh toán',
+  success: 'Đã thanh toán',
+  failed: 'Không thành công',
+  expired: 'Hết hạn thanh toán',
+  refunded: 'Đã hoàn tiền',
+};
+
 export const CREDIT_LEDGER_TYPE_LABELS = {
   purchase: 'Mua lượt',
   consume_create: 'Tạo plan Premium',
@@ -166,4 +174,12 @@ export const CREDIT_LEDGER_TYPE_LABELS = {
 export const formatVnd = (value) => {
   const number = Number(value ?? 0);
   return `${number.toLocaleString('vi-VN')}đ`;
+};
+
+/** DB lưu UTC: hiển thị theo giờ máy người dùng. */
+export const formatDateTime = (value) => {
+  if (!value) return '—';
+  const iso = String(value).includes('T') ? value : `${String(value).replace(' ', 'T')}Z`;
+  const date = new Date(iso);
+  return Number.isNaN(date.getTime()) ? String(value) : date.toLocaleString('vi-VN');
 };
