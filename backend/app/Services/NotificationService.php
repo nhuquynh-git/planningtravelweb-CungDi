@@ -335,6 +335,27 @@ class NotificationService
         ]);
     }
 
+    /** Báo quản trị viên có đơn mua cần đối soát và cho chat trực tiếp. */
+    public function notifyCreditOrderReview(int $orderId, int $customerId): void
+    {
+        $admins = $this->db->table('users')
+            ->select('id')
+            ->where('role', 'admin')
+            ->get()->getResultArray();
+        foreach ($admins as $admin) {
+            $this->push((int) $admin['id'], [
+                'actor_id' => $customerId,
+                'type'     => 'credit_purchased',
+                'plan_id'  => null,
+                'data'     => [
+                    'order_review' => true,
+                    'order_id'     => $orderId,
+                ],
+                'group_key' => 'credit_order_review:' . $orderId,
+            ]);
+        }
+    }
+
     /**
      * Hoàn tiền một đơn mua lượt: dùng lại type `credit_refunded` (không thêm enum),
      * phân biệt bằng cờ `order_refund` trong `data`.
@@ -574,7 +595,9 @@ class NotificationService
             'credit_refunded' => ! empty($data['order_refund'])
                 ? 'Đơn mua ' . (int) ($data['credits'] ?? 0) . ' lượt Premium đã được hoàn tiền. Hệ thống thu hồi ' . (int) ($data['credits'] ?? 0) . ' lượt.'
                 : 'Plan ' . $planTitle . ' đã bị ẩn bởi quản trị viên. Bạn được hoàn 1 lượt Premium.',
-            'credit_purchased' => 'Bạn đã mua thành công ' . (int) ($data['credits'] ?? 0) . ' lượt Premium.',
+            'credit_purchased' => ! empty($data['order_review'])
+                ? $actor . ' báo lỗi đơn mua #' . (int) ($data['order_id'] ?? 0) . ' và yêu cầu admin đối soát.'
+                : 'Bạn đã mua thành công ' . (int) ($data['credits'] ?? 0) . ' lượt Premium.',
             'plan_hidden' => 'Plan ' . $planTitle . ' đã bị ẩn bởi quản trị viên.',
             'plan_updated' => 'Plan ' . $planTitle . ' vừa được cập nhật.',
             default => 'Bạn có thông báo mới.',

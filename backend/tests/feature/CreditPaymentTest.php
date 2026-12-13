@@ -187,6 +187,41 @@ final class CreditPaymentTest extends DatabaseTestCase
         $this->assertSame(0, $service->balance($userId));
     }
 
+    public function testPaidIssueReviewApproveRejectAndAdminGrant(): void
+    {
+        $userId = $this->createUser();
+        $service = $this->service();
+        $order = $service->createOrder($userId, 'credits_1', 'bank');
+
+        $this->db->table('credit_orders')->where('id', $order['order_id'])->update([
+            'status' => 'success',
+            'paid_at' => date('Y-m-d H:i:s'),
+            'received_amount' => 10000,
+        ]);
+
+        $review = $service->reportPaidOrderIssue($order['order_id'], $userId, 'Đã chuyển nhưng chưa cộng lượt');
+        $this->assertSame('pending_review', $review['status']);
+
+        $approved = $service->adminApproveReview($order['order_id'], $userId, 10000, 'Đã đối soát');
+        $this->assertSame('success', $approved['status']);
+        $this->assertSame(1, $service->balance($userId));
+
+        $secondOrder = $service->createOrder($userId, 'credits_1', 'bank');
+        $this->db->table('credit_orders')->where('id', $secondOrder['order_id'])->update([
+            'status' => 'success',
+            'paid_at' => date('Y-m-d H:i:s'),
+            'received_amount' => 10000,
+        ]);
+        $service->reportPaidOrderIssue($secondOrder['order_id'], $userId, 'Báo lỗi lần hai');
+        $rejected = $service->adminRejectReview($secondOrder['order_id'], $userId, 'Không đủ căn cứ');
+        $this->assertSame('failed', $rejected['status']);
+        $this->assertSame(1, $service->balance($userId));
+
+        $granted = $service->grantAdminSelf($userId, 'credits_10', 'Cộng lượt nội bộ cho admin');
+        $this->assertSame(10, $granted['credits']);
+        $this->assertSame(11, $granted['balance']);
+    }
+
     private function service(): CreditService
     {
         $config = config(Payment::class);

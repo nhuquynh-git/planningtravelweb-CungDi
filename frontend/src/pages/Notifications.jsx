@@ -237,7 +237,9 @@ export default function Notifications() {
         return;
       } else if (action === 'open_premium') {
         await markRead(notification);
-        navigate('/premium');
+        navigate(notification.data?.order_review
+          ? `/admin/credit-orders/${notification.data.order_id}`
+          : '/premium');
         return;
       }
 

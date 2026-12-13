@@ -18,6 +18,7 @@ class CreditOrderModel extends Model
         'user_id', 'package', 'credits', 'amount_paid', 'payment_method',
         'transaction_ref', 'status', 'paid_at', 'gateway_payload', 'expires_at',
         'received_amount', 'confirmed_by', 'confirmed_at', 'admin_note', 'updated_at',
+        'review_status', 'review_requested_at', 'review_resolved_at', 'reviewed_by',
     ];
     protected $useTimestamps = true;
     protected $createdField  = 'created_at';

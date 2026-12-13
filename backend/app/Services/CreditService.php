@@ -204,6 +204,43 @@ class CreditService
         return $this->payload($order, true);
     }
 
+    /** Đơn đang chờ thanh toán mới nhất để khôi phục mã QR sau khi reload/out web. */
+    public function activeOrder(int $userId): ?array
+    {
+        $this->expireStaleOrders($userId);
+        $order = $this->db->table('credit_orders')
+            ->where('user_id', $userId)
+            ->where('status', self::STATUS_PENDING)
+            ->orderBy('id', 'DESC')
+            ->get(1)->getRowArray();
+
+        return $order === null ? null : $this->payload($order, true);
+    }
+
+    /** Lịch sử đơn mua của khách, kèm trạng thái hiển thị chờ duyệt/hủy/thanh toán. */
+    public function orderHistory(int $userId, int $page = 1, int $perPage = 20): array
+    {
+        $this->expireStaleOrders($userId);
+        $page = max(1, $page);
+        $perPage = min(50, max(1, $perPage));
+        $total = (int) $this->db->table('credit_orders')->where('user_id', $userId)->countAllResults();
+        $rows = $this->db->table('credit_orders')
+            ->where('user_id', $userId)
+            ->orderBy('id', 'DESC')
+            ->limit($perPage, ($page - 1) * $perPage)
+            ->get()->getResultArray();
+
+        return [
+            'orders' => array_map(fn (array $row): array => $this->payload($row, true), $rows),
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'pages' => $total === 0 ? 0 : (int) ceil($total / $perPage),
+            ],
+        ];
+    }
+
     /**
      * Hủy đơn đang chờ. Đơn đã thanh toán không được hủy (tránh lệch sổ).
      *
@@ -288,6 +325,93 @@ class CreditService
         }
 
         return $this->payload($this->findOrder($orderId), true);
+    }
+
+    /** Khách báo đơn đã thanh toán nhưng chưa cộng lượt; chuyển đơn sang chờ duyệt. */
+    public function reportPaidOrderIssue(int $orderId, int $userId, string $description = ''): array
+    {
+        $order = $this->findOrder($orderId);
+        if ((int) $order['user_id'] !== $userId) {
+            throw new \RuntimeException('Bạn không có quyền báo lỗi đơn này', 403);
+        }
+        if ($order['status'] !== self::STATUS_SUCCESS) {
+            throw new \RuntimeException('Chỉ đơn đã thanh toán mới có thể báo lỗi', 409);
+        }
+        if (($order['review_status'] ?? null) === 'pending') {
+            return $this->payload($order, true);
+        }
+
+        $description = trim($description);
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('credit_orders')->where('id', $orderId)->where('status', self::STATUS_SUCCESS)
+            ->update([
+                'review_status'       => 'pending',
+                'review_requested_at' => $now,
+                'updated_at'          => $now,
+            ]);
+        if ($this->db->affectedRows() !== 1) {
+            throw new \RuntimeException('Đơn đã thay đổi trạng thái, vui lòng tải lại', 409);
+        }
+
+        $message = $description !== ''
+            ? mb_substr($description, 0, 2000)
+            : 'Khách báo đơn đã thanh toán nhưng chưa nhận đủ lượt.';
+        $this->db->table('credit_order_messages')->insert([
+            'order_id'  => $orderId,
+            'sender_id' => $userId,
+            'message'   => $message,
+            'created_at'=> $now,
+        ]);
+        $this->logPayment($orderId, 'customer_report', 'pending_review', null, (string) $order['transaction_ref'], (int) $order['amount_paid'], $message);
+
+        (new NotificationService())->notifyCreditOrderReview($orderId, $userId);
+        return $this->payload($this->findOrder($orderId), true);
+    }
+
+    /** Tin nhắn trong khung chat của đơn; khách và admin đều có quyền. */
+    public function sendOrderMessage(int $orderId, int $senderId, string $message, bool $isAdmin = false): array
+    {
+        $order = $this->findOrder($orderId);
+        if (! $isAdmin && (int) $order['user_id'] !== $senderId) {
+            throw new \RuntimeException('Bạn không có quyền chat trong đơn này', 403);
+        }
+        $message = trim($message);
+        if ($message === '' || mb_strlen($message) > 2000) {
+            throw new \RuntimeException('Nội dung chat phải từ 1 đến 2000 ký tự', 422);
+        }
+
+        $this->db->table('credit_order_messages')->insert([
+            'order_id'  => $orderId,
+            'sender_id' => $senderId,
+            'message'   => $message,
+            'created_at'=> date('Y-m-d H:i:s'),
+        ]);
+
+        return ['messages' => $this->orderMessages($orderId, $senderId, $isAdmin)];
+    }
+
+    public function orderMessages(int $orderId, int $userId, bool $isAdmin = false): array
+    {
+        $order = $this->findOrder($orderId);
+        if (! $isAdmin && (int) $order['user_id'] !== $userId) {
+            throw new \RuntimeException('Bạn không có quyền xem chat đơn này', 403);
+        }
+
+        $rows = $this->db->table('credit_order_messages m')
+            ->select('m.id, m.order_id, m.sender_id, m.message, m.created_at, u.username, u.name, u.role')
+            ->join('users u', 'u.id = m.sender_id', 'left')
+            ->where('m.order_id', $orderId)
+            ->orderBy('m.id', 'ASC')
+            ->get()->getResultArray();
+
+        return array_map(static fn (array $row): array => [
+            'id'        => (int) $row['id'],
+            'sender_id' => (int) $row['sender_id'],
+            'sender'    => trim((string) ($row['name'] ?: $row['username'])) ?: 'Người dùng',
+            'message'   => $row['message'],
+            'created_at'=> $row['created_at'],
+            'is_admin'  => ($row['role'] ?? 'user') === 'admin',
+        ], $rows);
     }
 
     // ------------------------------------------------------------ webhook ngân hàng
@@ -495,7 +619,7 @@ class CreditService
     public function adminOrders(array $filters): array
     {
         $status = (string) ($filters['status'] ?? '');
-        if ($status !== '' && ! in_array($status, [self::STATUS_PENDING, self::STATUS_SUCCESS, self::STATUS_FAILED, self::STATUS_REFUNDED], true)) {
+        if ($status !== '' && ! in_array($status, [self::STATUS_PENDING, self::STATUS_SUCCESS, self::STATUS_FAILED, self::STATUS_REFUNDED, 'pending_review'], true)) {
             throw new \RuntimeException('Trạng thái đơn không hợp lệ', 422);
         }
 
@@ -503,7 +627,8 @@ class CreditService
         $page     = max(1, (int) ($filters['page'] ?? 1));
         $perPage  = max(1, min(50, (int) ($filters['per_page'] ?? 20)));
 
-        $total = (int) $this->adminOrderQuery($status, $q)->countAllResults(false);
+        $builder = $this->adminOrderQuery($status, $q);
+        $total = (int) $builder->countAllResults(false);
 
         $rows = $this->adminOrderQuery($status, $q)
             ->orderBy('o.id', 'DESC')
@@ -557,6 +682,143 @@ class CreditService
                 'created_at'      => $log['created_at'],
             ], $logs),
         ];
+    }
+
+    /** Admin duyệt báo lỗi đã thanh toán: cộng lượt đúng một lần, đơn chuyển Đã thanh toán. */
+    public function adminApproveReview(int $orderId, int $adminId, int $receivedAmount, string $note = ''): array
+    {
+        $order = $this->findOrder($orderId);
+        if (($order['review_status'] ?? null) !== 'pending') {
+            throw new \RuntimeException('Đơn không ở trạng thái chờ duyệt', 409);
+        }
+        if ($receivedAmount < (int) $order['amount_paid']) {
+            throw new \RuntimeException('Số tiền nhận được nhỏ hơn giá trị đơn', 422);
+        }
+
+        $note = trim($note);
+        $note = $note === '' ? 'Admin duyệt báo lỗi thanh toán' : mb_substr($note, 0, 255);
+        $now = date('Y-m-d H:i:s');
+        $balance = 0;
+
+        $this->db->transBegin();
+        try {
+            $this->db->table('credit_orders')->where('id', $orderId)
+                ->where('status', self::STATUS_SUCCESS)->where('review_status', 'pending')
+                ->update([
+                    'review_status'      => 'approved',
+                    'review_resolved_at' => $now,
+                    'reviewed_by'        => $adminId,
+                    'received_amount'    => $receivedAmount,
+                    'confirmed_by'       => $adminId,
+                    'confirmed_at'       => $now,
+                    'admin_note'         => $note,
+                    'updated_at'         => $now,
+                ]);
+            if ($this->db->affectedRows() !== 1) {
+                $this->db->transRollback();
+                throw new \RuntimeException('Đơn đã được duyệt ở một yêu cầu khác', 409);
+            }
+
+            $credits = (int) $order['credits'];
+            $alreadyCredited = $this->db->table('credit_ledger')
+                ->where('order_id', $orderId)->where('type', 'purchase')->countAllResults();
+            if ($alreadyCredited === 0) {
+                $this->db->query(
+                    'UPDATE users SET premium_credits = premium_credits + ? WHERE id = ?',
+                    [$credits, (int) $order['user_id']]
+                );
+                $balance = $this->balance((int) $order['user_id']);
+                $ledgerInserted = $this->db->table('credit_ledger')->insert([
+                    'user_id'       => (int) $order['user_id'],
+                    'order_id'      => $orderId,
+                    'type'          => 'purchase',
+                    'delta'         => $credits,
+                    'balance_after' => $balance,
+                    'created_at'    => $now,
+                ]);
+                if (! $ledgerInserted) {
+                    throw new \RuntimeException('Không thể ghi sổ lượt Premium', 500);
+                }
+            } else {
+                $balance = $this->balance((int) $order['user_id']);
+            }
+
+            (new NotificationService())->notifyCreditPurchased(
+                (int) $order['user_id'], $orderId, $credits, $balance,
+                (int) $order['amount_paid'], (string) $order['package']
+            );
+            $this->logPayment($orderId, 'review_approved', 'success', null, (string) $order['transaction_ref'], $receivedAmount, $note, ['admin_id' => $adminId]);
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+
+        return $this->payload($this->findOrder($orderId), true) + ['balance' => $balance];
+    }
+
+    /** Admin không duyệt báo lỗi: đơn chuyển Hủy và không cộng lượt. */
+    public function adminRejectReview(int $orderId, int $adminId, string $note = ''): array
+    {
+        $order = $this->findOrder($orderId);
+        if (($order['review_status'] ?? null) !== 'pending') {
+            throw new \RuntimeException('Đơn không ở trạng thái chờ duyệt', 409);
+        }
+        $note = trim($note);
+        $note = $note === '' ? 'Admin từ chối báo lỗi thanh toán' : mb_substr($note, 0, 255);
+        $now = date('Y-m-d H:i:s');
+
+        $this->db->table('credit_orders')->where('id', $orderId)
+            ->where('status', self::STATUS_SUCCESS)->where('review_status', 'pending')
+            ->update([
+                'status'             => self::STATUS_FAILED,
+                'review_status'      => 'rejected',
+                'review_resolved_at' => $now,
+                'reviewed_by'        => $adminId,
+                'admin_note'         => $note,
+                'updated_at'         => $now,
+            ]);
+        if ($this->db->affectedRows() !== 1) {
+            throw new \RuntimeException('Đơn đã thay đổi trạng thái, vui lòng tải lại', 409);
+        }
+
+        $this->logPayment($orderId, 'review_rejected', 'failed', null, (string) $order['transaction_ref'], (int) $order['amount_paid'], $note, ['admin_id' => $adminId]);
+        return $this->payload($this->findOrder($orderId), true);
+    }
+
+    /** Admin tự cộng lượt cho chính mình, không cần tạo/chuyển khoản. */
+    public function grantAdminSelf(int $adminId, string $package, string $note = ''): array
+    {
+        $selected = $this->packages->find($package);
+        if ($selected === null) {
+            throw new \RuntimeException('Gói lượt không hợp lệ', 422);
+        }
+
+        $credits = (int) $selected['credits'];
+        $now = date('Y-m-d H:i:s');
+        $balance = 0;
+        $this->db->transBegin();
+        try {
+            $this->db->query('UPDATE users SET premium_credits = premium_credits + ? WHERE id = ?', [$credits, $adminId]);
+            $balance = $this->balance($adminId);
+            $ledgerInserted = $this->db->table('credit_ledger')->insert([
+                'user_id'       => $adminId,
+                'order_id'      => null,
+                'type'          => 'adjust',
+                'delta'         => $credits,
+                'balance_after' => $balance,
+                'created_at'    => $now,
+            ]);
+            if (! $ledgerInserted) {
+                throw new \RuntimeException('Không thể ghi sổ lượt Premium', 500);
+            }
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+
+        return ['credits' => $credits, 'balance' => $balance, 'note' => trim($note)];
     }
 
     /**
@@ -979,7 +1241,9 @@ class CreditService
             ->select('o.*, u.email, u.username, u.name')
             ->join('users u', 'u.id = o.user_id', 'left');
 
-        if ($status !== '') {
+        if ($status === 'pending_review') {
+            $builder->where('o.status', self::STATUS_SUCCESS)->where('o.review_status', 'pending');
+        } elseif ($status !== '') {
             $builder->where('o.status', $status);
         }
         if ($q !== '') {
@@ -1004,6 +1268,12 @@ class CreditService
     private function payload(array $order, bool $withBalance = false): array
     {
         $status      = (string) $order['status'];
+        $reviewStatus = (string) ($order['review_status'] ?? '');
+        if ($reviewStatus === 'pending') {
+            $status = 'pending_review';
+        } elseif ($reviewStatus === 'rejected') {
+            $status = 'failed';
+        }
         $secondsLeft = $order['expires_at'] !== null ? strtotime((string) $order['expires_at']) - time() : null;
         if ($status === self::STATUS_PENDING && $secondsLeft !== null && $secondsLeft <= 0) {
             $status = 'expired';
@@ -1025,6 +1295,9 @@ class CreditService
             'admin_note'      => $order['admin_note'] ?? null,
             'customer_reported_at'    => $order['customer_reported_at'] ?? null,
             'customer_reported_count' => (int) ($order['customer_reported_count'] ?? 0),
+            'review_status'   => $reviewStatus !== '' ? $reviewStatus : null,
+            'review_requested_at' => $order['review_requested_at'] ?? null,
+            'review_resolved_at'  => $order['review_resolved_at'] ?? null,
             'transfer'        => $order['payment_method'] === 'bank' ? $this->gateway->instruction($order) : null,
         ];
 

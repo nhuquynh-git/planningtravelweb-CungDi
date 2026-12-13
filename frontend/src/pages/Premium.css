@@ -518,6 +518,48 @@
   font-weight: 800;
   white-space: nowrap;
 }
+
+.payment-chat {
+  max-width: 520px;
+  margin: 14px auto 0;
+  text-align: left;
+}
+.payment-chat-list {
+  max-height: 220px;
+  overflow: auto;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  border-radius: 12px;
+  background: #faf8f3;
+  padding: 10px;
+}
+.payment-chat-message {
+  max-width: 82%;
+  align-self: flex-start;
+  border: 1px solid #e8e1d4;
+  border-radius: 12px;
+  background: white;
+  padding: 8px 10px;
+}
+.payment-chat-message.is-admin {
+  align-self: flex-end;
+  border-color: #bddcd3;
+  background: #edf7f4;
+}
+.payment-chat-message p { margin: 3px 0 0; }
+.payment-chat-compose {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  gap: 8px;
+  margin-top: 8px;
+}
+.payment-chat-compose input {
+  width: 100%;
+  border: 1px solid #d9d2c4;
+  border-radius: 10px;
+  padding: 10px 12px;
+}
 .premium-history-status.is-pending { background: #fdf0d8; color: #8a5c0b; }
 .premium-history-status.is-success { background: #e8f5ef; color: #1b7a45; }
 .premium-history-status.is-failed { background: #fdeaea; color: #b42318; }

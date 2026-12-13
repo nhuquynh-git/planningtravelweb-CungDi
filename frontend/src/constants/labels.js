@@ -157,8 +157,9 @@ export const CREDIT_PACKAGE_LABELS = {
 
 export const CREDIT_ORDER_STATUS_LABELS = {
   pending: 'Chờ thanh toán',
+  pending_review: 'Chờ duyệt',
   success: 'Đã thanh toán',
-  failed: 'Không thành công',
+  failed: 'Hủy',
   expired: 'Hết hạn thanh toán',
   refunded: 'Đã hoàn tiền',
 };

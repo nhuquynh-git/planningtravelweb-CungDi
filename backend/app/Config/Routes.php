@@ -86,10 +86,15 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->post('plans/(:num)/upgrade', 'Api\Plan::upgrade/$1');
         $routes->get('credits/balance', 'Api\Credit::balance');
         $routes->get('credits/history', 'Api\Credit::history');
+        $routes->get('credits/orders', 'Api\Credit::orders');
+        $routes->get('credits/orders/active', 'Api\Credit::active');
         $routes->post('credits/purchase', 'Api\Credit::purchase');
         $routes->get('credits/orders/(:num)', 'Api\Credit::order/$1');
         $routes->post('credits/orders/(:num)/cancel', 'Api\Credit::cancel/$1');
         $routes->post('credits/orders/(:num)/claim', 'Api\Credit::claim/$1');
+        $routes->post('credits/orders/(:num)/report', 'Api\Credit::report/$1');
+        $routes->get('credits/orders/(:num)/messages', 'Api\Credit::messages/$1');
+        $routes->post('credits/orders/(:num)/messages', 'Api\Credit::messages/$1');
         $routes->get('plans/mine', 'Api\Plan::mine');
         $routes->post('plans/invite-preview', 'Api\Plan::previewInvite');
         $routes->post('plans/join', 'Api\Plan::requestToJoin');
@@ -144,6 +149,11 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->get('admin/credit-orders/(:num)', 'Api\AdminCredit::show/$1');
         $routes->post('admin/credit-orders/(:num)/confirm', 'Api\AdminCredit::confirm/$1');
         $routes->post('admin/credit-orders/(:num)/refund', 'Api\AdminCredit::refund/$1');
+        $routes->post('admin/credit-orders/(:num)/approve-review', 'Api\AdminCredit::approveReview/$1');
+        $routes->post('admin/credit-orders/(:num)/reject-review', 'Api\AdminCredit::rejectReview/$1');
+        $routes->post('admin/credits/grant-self', 'Api\AdminCredit::grantSelf');
+        $routes->get('admin/credit-orders/(:num)/messages', 'Api\AdminCredit::messages/$1');
+        $routes->post('admin/credit-orders/(:num)/messages', 'Api\AdminCredit::messages/$1');
     });
 
     // CORS Preflight

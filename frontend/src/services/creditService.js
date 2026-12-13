@@ -28,5 +28,30 @@ export const creditService = {
   /** Khách báo đã chuyển khoản; backend chỉ ghi nhận, không cộng lượt. */
   claimTransfer: (orderId) => unwrap(api.post(`/credits/orders/${orderId}/claim`, {})),
 
+  activeOrder: () => unwrap(api.get('/credits/orders/active')),
+  orderHistory: (page = 1, perPage = 20) => unwrap(api.get(`/credits/orders?page=${page}&per_page=${perPage}`)),
+  reportIssue: (orderId, description = '') => unwrap(api.post(`/credits/orders/${orderId}/report`, { description })),
+  messages: (orderId) => unwrap(api.get(`/credits/orders/${orderId}/messages`)),
+  sendMessage: (orderId, message) => unwrap(api.post(`/credits/orders/${orderId}/messages`, { message })),
+
   history: (page = 1, perPage = 20) => unwrap(api.get(`/credits/history?page=${page}&per_page=${perPage}`)),
+
+  adminOrders: (params = {}) => {
+    const query = new URLSearchParams(
+      Object.entries(params).filter(([, value]) => value !== '' && value !== null && value !== undefined),
+    ).toString();
+    return unwrap(api.get(`/admin/credit-orders${query ? `?${query}` : ''}`));
+  },
+  adminOrder: (orderId) => unwrap(api.get(`/admin/credit-orders/${orderId}`)),
+  approveReview: (orderId, receivedAmount, note = '') => unwrap(api.post(`/admin/credit-orders/${orderId}/approve-review`, {
+    received_amount: receivedAmount,
+    note,
+  })),
+  rejectReview: (orderId, note = '') => unwrap(api.post(`/admin/credit-orders/${orderId}/reject-review`, { note })),
+  grantAdminSelf: (packageName, note = '') => unwrap(api.post('/admin/credits/grant-self', {
+    package: packageName,
+    note,
+  })),
+  adminMessages: (orderId) => unwrap(api.get(`/admin/credit-orders/${orderId}/messages`)),
+  sendAdminMessage: (orderId, message) => unwrap(api.post(`/admin/credit-orders/${orderId}/messages`, { message })),
 };

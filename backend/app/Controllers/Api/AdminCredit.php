@@ -74,6 +74,69 @@ class AdminCredit extends BaseApiController
         });
     }
 
+    public function approveReview($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id): ResponseInterface {
+            $adminId = $this->adminId();
+            $body = $this->body();
+            return $this->success(
+                $this->credits->adminApproveReview(
+                    (int) $id,
+                    $adminId,
+                    (int) ($body['received_amount'] ?? 0),
+                    (string) ($body['note'] ?? '')
+                ),
+                'Đã duyệt và cộng lượt Premium'
+            );
+        });
+    }
+
+    public function rejectReview($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id): ResponseInterface {
+            $adminId = $this->adminId();
+            return $this->success(
+                $this->credits->adminRejectReview((int) $id, $adminId, (string) ($this->body()['note'] ?? '')),
+                'Đã không duyệt; đơn chuyển sang trạng thái Hủy'
+            );
+        });
+    }
+
+    public function grantSelf(): ResponseInterface
+    {
+        return $this->handle(function (): ResponseInterface {
+            $adminId = $this->adminId();
+            $body = $this->body();
+            return $this->success(
+                $this->credits->grantAdminSelf(
+                    $adminId,
+                    (string) ($body['package'] ?? ''),
+                    (string) ($body['note'] ?? '')
+                ),
+                'Đã cộng lượt cho tài khoản admin'
+            );
+        });
+    }
+
+    public function messages($id): ResponseInterface
+    {
+        if (strtolower($this->request->getMethod()) === 'post') {
+            return $this->handle(function () use ($id): ResponseInterface {
+                $adminId = $this->adminId();
+                $result = $this->credits->sendOrderMessage(
+                    (int) $id, $adminId, (string) ($this->body()['message'] ?? ''), true
+                );
+                return $this->success($result, 'Đã gửi tin nhắn');
+            });
+        }
+        return $this->handle(function () use ($id): ResponseInterface {
+            $adminId = $this->adminId();
+            return $this->success([
+                'messages' => $this->credits->orderMessages((int) $id, $adminId, true),
+            ]);
+        });
+    }
+
     private function adminId(): int
     {
         $user = $this->auth->getCurrentUser();

@@ -18,6 +18,7 @@ import MiniGames from './pages/MiniGames';
 import MiniGameDetail from './pages/MiniGameDetail';
 import Premium from './pages/Premium';
 import PremiumHistory from './pages/PremiumHistory';
+import AdminCredits from './pages/AdminCredits';
 import Notifications from './pages/Notifications';
 import './App.css';
 
@@ -84,6 +85,8 @@ function AppRoutes() {
         <Route path="/locations/:id" element={<LocationDetail />} />
         <Route path="/my-plans" element={<ProtectedRoute><MyPlans /></ProtectedRoute>} />
         <Route path="/admin/locations" element={<AdminRoute><AdminLocations /></AdminRoute>} />
+        <Route path="/admin/credit-orders" element={<AdminRoute><AdminCredits /></AdminRoute>} />
+        <Route path="/admin/credit-orders/:orderId" element={<AdminRoute><AdminCredits /></AdminRoute>} />
         <Route path="/plans/new" element={<ProtectedRoute><PlanCreate /></ProtectedRoute>} />
         <Route path="/plans/:id" element={<PlanDetail />} />
         <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />

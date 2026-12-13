@@ -95,9 +95,14 @@ export default function AppHeader() {
                     <Icon name="users" size={18} /> Hồ sơ
                   </button>
                   {user?.groups?.includes('admin') && (
-                    <button type="button" onClick={() => { setUserOpen(false); navigate('/admin/locations'); }}>
-                      <Icon name="check" size={18} /> Duyệt địa điểm
-                    </button>
+                    <>
+                      <button type="button" onClick={() => { setUserOpen(false); navigate('/admin/locations'); }}>
+                        <Icon name="check" size={18} /> Duyệt địa điểm
+                      </button>
+                      <button type="button" onClick={() => { setUserOpen(false); navigate('/admin/credit-orders'); }}>
+                        <Icon name="wallet" size={18} /> Đối soát lượt Premium
+                      </button>
+                    </>
                   )}
                   <button type="button" onClick={handleLogout}>
                     <Icon name="logout" size={18} /> Đăng xuất

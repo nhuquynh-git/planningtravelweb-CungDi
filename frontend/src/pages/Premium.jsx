@@ -122,6 +122,9 @@ export default function Premium() {
   const [copied, setCopied] = useState('');
   const [qrFailed, setQrFailed] = useState(false);
   const [feedback, setFeedback] = useState(null);
+  const [reporting, setReporting] = useState(false);
+  const [chatMessages, setChatMessages] = useState([]);
+  const [chatText, setChatText] = useState('');
 
   useEffect(() => {
     let active = true;
@@ -158,6 +161,31 @@ export default function Premium() {
       fetchCurrentUser();
     }
   }, [fetchCurrentUser]);
+
+  const loadChat = useCallback(async (orderId) => {
+    try {
+      const data = await creditService.messages(orderId);
+      setChatMessages(data.messages ?? []);
+    } catch {
+      setChatMessages([]);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (!isAuthenticated) return undefined;
+    creditService.activeOrder()
+      .then((data) => {
+        if (data.order) applyOrder(data.order);
+      })
+      .catch(() => {});
+    return undefined;
+  }, [isAuthenticated, applyOrder]);
+
+  useEffect(() => {
+    if (activeOrder?.review_status === 'pending') {
+      loadChat(activeOrder.order_id);
+    }
+  }, [activeOrder, loadChat]);
 
   const refreshOrder = useCallback(async (orderId) => {
     const data = await creditService.order(orderId);
@@ -232,6 +260,35 @@ export default function Premium() {
     }
   };
 
+  const reportPaidIssue = async () => {
+    if (!activeOrder) return;
+    setReporting(true);
+    setError('');
+    try {
+      const data = await creditService.reportIssue(activeOrder.order_id);
+      applyOrder(data);
+      setFeedback({
+        tone: 'warn',
+        text: 'Đơn đã chuyển sang chờ duyệt. Admin đã nhận thông báo và có thể chat trực tiếp với bạn.',
+      });
+    } catch (err) {
+      setFeedback({ tone: 'warn', text: err.message });
+    } finally {
+      setReporting(false);
+    }
+  };
+
+  const sendChat = async () => {
+    if (!activeOrder || !chatText.trim()) return;
+    try {
+      await creditService.sendMessage(activeOrder.order_id, chatText.trim());
+      setChatText('');
+      await loadChat(activeOrder.order_id);
+    } catch (err) {
+      setFeedback({ tone: 'warn', text: err.message });
+    }
+  };
+
   const copy = async (value, label) => {
     try {
       await navigator.clipboard.writeText(value);
@@ -275,6 +332,7 @@ export default function Premium() {
 
   const transfer = activeOrder?.transfer;
   const isPaid = activeOrder?.status === 'success';
+  const isPendingReview = activeOrder?.status === 'pending_review';
   const isClosed = activeOrder && ['expired', 'failed', 'refunded'].includes(activeOrder.status);
 
   return (
@@ -398,6 +456,41 @@ export default function Premium() {
                   Đơn #{activeOrder.order_id} đã được xác nhận. Bạn được cộng <strong>{activeOrder.credits} lượt</strong>.
                   Số dư hiện tại: <strong>{activeOrder.balance ?? credits} lượt</strong>.
                 </p>
+                {activeOrder.review_status === 'pending' ? (
+                  <>
+                    <p className="payment-feedback is-warn" role="status">
+                      Đơn đang chờ admin duyệt. Bạn có thể chat trực tiếp với admin.
+                    </p>
+                    <div className="payment-chat">
+                      <div className="payment-chat-list" aria-live="polite">
+                        {chatMessages.map((item) => (
+                          <div key={item.id} className={`payment-chat-message${item.is_admin ? ' is-admin' : ''}`}>
+                            <strong>{item.is_admin ? 'Admin' : 'Bạn'}</strong>
+                            <p>{item.message}</p>
+                          </div>
+                        ))}
+                      </div>
+                      <div className="payment-chat-compose">
+                        <input
+                          value={chatText}
+                          onChange={(event) => setChatText(event.target.value)}
+                          placeholder="Nhắn cho admin..."
+                          onKeyDown={(event) => { if (event.key === 'Enter') sendChat(); }}
+                        />
+                        <button type="button" className="btn btn-ghost" onClick={sendChat}>Gửi</button>
+                      </div>
+                    </div>
+                  </>
+                ) : (
+                  <button
+                    type="button"
+                    className="btn btn-ghost"
+                    onClick={reportPaidIssue}
+                    disabled={reporting}
+                  >
+                    {reporting ? 'Đang gửi báo lỗi...' : 'Báo lỗi đơn đã thanh toán'}
+                  </button>
+                )}
                 <div className="payment-actions">
                   <button
                     type="button"
@@ -422,6 +515,34 @@ export default function Premium() {
                   <button type="button" className="btn btn-ghost" onClick={() => setActiveOrder(null)}>
                     Đóng
                   </button>
+                </div>
+              </div>
+            ) : isPendingReview ? (
+              <div className="payment-success">
+                <span className="payment-success-icon"><Icon name="comment" size={26} /></span>
+                <h2 id="payment-title">Đơn đang chờ duyệt</h2>
+                <p>Đơn #{activeOrder.order_id} đã được gửi cho admin. Bạn có thể chat trực tiếp với admin tại đây.</p>
+                <div className="payment-chat">
+                  <div className="payment-chat-list" aria-live="polite">
+                    {chatMessages.map((item) => (
+                      <div key={item.id} className={`payment-chat-message${item.is_admin ? ' is-admin' : ''}`}>
+                        <strong>{item.is_admin ? 'Admin' : 'Bạn'}</strong>
+                        <p>{item.message}</p>
+                      </div>
+                    ))}
+                  </div>
+                  <div className="payment-chat-compose">
+                    <input
+                      value={chatText}
+                      onChange={(event) => setChatText(event.target.value)}
+                      placeholder="Nhắn cho admin..."
+                      onKeyDown={(event) => { if (event.key === 'Enter') sendChat(); }}
+                    />
+                    <button type="button" className="btn btn-ghost" onClick={sendChat}>Gửi</button>
+                  </div>
+                </div>
+                <div className="payment-actions">
+                  <button type="button" className="btn btn-ghost" onClick={() => setActiveOrder(null)}>Đóng</button>
                 </div>
               </div>
             ) : isClosed ? (

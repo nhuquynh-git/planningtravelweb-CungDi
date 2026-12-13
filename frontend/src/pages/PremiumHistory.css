@@ -148,3 +148,37 @@
   .credit-summary-actions { align-items: stretch; }
   .credit-balance-box { text-align: left; }
 }
+
+.credit-order-history { margin: 18px 0; }
+.credit-order-history-head { margin-bottom: 8px; }
+.credit-order-history h2 { margin: 0; font-size: 18px; }
+.credit-order-list { display: grid; gap: 8px; }
+.credit-order-card {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto auto auto;
+  align-items: center;
+  gap: 12px;
+  border: 1px solid var(--cd-border);
+  border-radius: 12px;
+  background: white;
+  padding: 12px 14px;
+}
+.credit-order-card > div { display: grid; gap: 3px; }
+.credit-order-card > div span { color: var(--cd-muted); font-size: 12px; }
+.credit-order-card time { color: var(--cd-muted); font-size: 12px; }
+.credit-order-status {
+  border-radius: 999px;
+  background: #eef5f6;
+  color: var(--cd-teal-dark);
+  padding: 5px 9px;
+  font-size: 11px;
+  font-weight: 800;
+}
+.credit-order-status.is-success { background: #e8f5ed; color: #246c45; }
+.credit-order-status.is-failed { background: #fbeaea; color: #a33a3a; }
+.credit-order-status.is-pending_review { background: #fff1c7; color: #7a5b12; }
+.credit-order-status.is-pending { background: #edf3ff; color: #385c9b; }
+@media (max-width: 680px) {
+  .credit-order-card { grid-template-columns: 1fr auto; }
+  .credit-order-card time { grid-column: 1 / -1; }
+}

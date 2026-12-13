@@ -1,0 +1,32 @@
+.admin-credits-page { max-width: 1180px; }
+.admin-credits-head { display:flex; align-items:flex-end; justify-content:space-between; gap:24px; margin-bottom:24px; }
+.admin-credits-eyebrow { color:#7c6b45; font-size:.78rem; font-weight:800; letter-spacing:.12em; }
+.admin-credits-head h1 { margin:6px 0 0; }
+.admin-grant-card { display:grid; grid-template-columns:minmax(180px,1fr) 160px auto; align-items:center; gap:10px; padding:14px; border:1px solid #eadfca; border-radius:14px; background:#fffdf8; }
+.admin-grant-card select, .admin-order-fields input, .admin-order-fields textarea, .admin-chat-compose input { width:100%; border:1px solid #d9d2c4; border-radius:10px; padding:10px 12px; background:white; color:#27231d; }
+.admin-credits-layout { display:grid; grid-template-columns:260px minmax(0,1fr); gap:16px; }
+.admin-order-list { display:flex; flex-direction:column; gap:8px; }
+.admin-order-item { border:1px solid #e8e1d4; border-radius:12px; background:white; padding:12px; text-align:left; display:flex; flex-direction:column; gap:5px; cursor:pointer; }
+.admin-order-item.is-selected { border-color:#9c7a3d; box-shadow:0 0 0 2px rgba(156,122,61,.12); }
+.admin-order-detail { border:1px solid #e8e1d4; border-radius:16px; background:white; padding:18px; }
+.admin-order-summary { display:flex; justify-content:space-between; gap:12px; border-bottom:1px solid #eee8dc; padding-bottom:14px; }
+.admin-order-summary h2, .admin-order-summary p { margin:0 0 4px; }
+.admin-review-status { height:max-content; border-radius:999px; background:#fff1c7; color:#7a5b12; padding:6px 10px; font-size:.82rem; font-weight:800; }
+.admin-order-fields { display:grid; grid-template-columns:220px 1fr; gap:12px; margin:16px 0; }
+.admin-order-fields label { display:grid; gap:6px; font-weight:700; }
+.admin-review-actions { display:flex; gap:8px; }
+.admin-chat { margin-top:18px; border-top:1px solid #eee8dc; padding-top:14px; }
+.admin-chat h3 { margin:0 0 10px; }
+.admin-chat-list { max-height:260px; overflow:auto; display:flex; flex-direction:column; gap:8px; background:#faf8f3; border-radius:12px; padding:10px; }
+.admin-chat-message { max-width:78%; align-self:flex-start; border-radius:12px; background:white; border:1px solid #e8e1d4; padding:8px 10px; }
+.admin-chat-message.is-admin { align-self:flex-end; background:#edf7f4; border-color:#bddcd3; }
+.admin-chat-message p { margin:4px 0; }
+.admin-chat-message time { color:#777; font-size:.75rem; }
+.admin-chat-compose { display:grid; grid-template-columns:minmax(0,1fr) auto; gap:8px; margin-top:10px; }
+@media (max-width: 800px) {
+  .admin-credits-head { align-items:stretch; flex-direction:column; }
+  .admin-grant-card { grid-template-columns:1fr; }
+  .admin-credits-layout { grid-template-columns:1fr; }
+  .admin-order-list { display:grid; grid-template-columns:repeat(2,minmax(0,1fr)); }
+  .admin-order-fields { grid-template-columns:1fr; }
+}

@@ -7,6 +7,7 @@ import { CREDIT_LEDGER_TYPES } from '../constants/enums';
 import {
   CREDIT_LEDGER_TYPE_LABELS,
   CREDIT_PACKAGE_LABELS,
+  CREDIT_ORDER_STATUS_LABELS,
   PAYMENT_METHOD_LABELS,
   formatVnd,
 } from '../constants/labels';
@@ -61,6 +62,8 @@ export default function PremiumHistory() {
   });
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const [orders, setOrders] = useState([]);
+  const [orderLoading, setOrderLoading] = useState(true);
 
   useEffect(() => {
     let active = true;
@@ -78,6 +81,15 @@ export default function PremiumHistory() {
       });
     return () => { active = false; };
   }, [page]);
+
+  useEffect(() => {
+    let active = true;
+    creditService.orderHistory(1, 20)
+      .then((result) => { if (active) setOrders(result.orders ?? []); })
+      .catch((err) => { if (active) setError(err.message); })
+      .finally(() => { if (active) setOrderLoading(false); });
+    return () => { active = false; };
+  }, []);
 
   const goToPage = (nextPage) => {
     setLoading(true);
@@ -112,6 +124,35 @@ export default function PremiumHistory() {
             <Icon name="plus" size={16} /> Mua thêm lượt
           </Link>
         </div>
+      </section>
+
+      <section className="credit-order-history" aria-labelledby="credit-order-history-title">
+        <div className="credit-order-history-head">
+          <h2 id="credit-order-history-title">Lịch sử đơn mua</h2>
+        </div>
+        {orderLoading ? (
+          <LoadingStatus label="Đang tải đơn mua..." />
+        ) : orders.length === 0 ? (
+          <EmptyState title="Chưa có đơn mua" message="Đơn mua bạn tạo sẽ xuất hiện tại đây." />
+        ) : (
+          <div className="credit-order-list">
+            {orders.map((order) => (
+              <article className="credit-order-card" key={order.order_id}>
+                <div>
+                  <strong>Đơn #{order.order_id}</strong>
+                  <span>{CREDIT_PACKAGE_LABELS[order.package] || order.package} · {formatVnd(order.amount)}</span>
+                </div>
+                <span className={`credit-order-status is-${order.status}`}>
+                  {CREDIT_ORDER_STATUS_LABELS[order.status] || order.status}
+                </span>
+                <time>{formatDateTime(order.created_at)}</time>
+                {order.status === 'pending' && (
+                  <Link className="btn btn-primary btn-sm" to="/premium">Tiếp tục thanh toán</Link>
+                )}
+              </article>
+            ))}
+          </div>
+        )}
       </section>
 
       {error && <div className="inline-error" role="alert">{error}</div>}

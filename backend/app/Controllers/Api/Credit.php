@@ -55,6 +55,24 @@ class Credit extends BaseApiController
         });
     }
 
+    /** GET /api/credits/orders - lịch sử đơn mua và trạng thái. */
+    public function orders(): ResponseInterface
+    {
+        return $this->handle(function (): ResponseInterface {
+            $page = max(1, (int) ($this->request->getGet('page') ?? 1));
+            $perPage = min(50, max(1, (int) ($this->request->getGet('per_page') ?? 20)));
+            return $this->success($this->service->orderHistory($this->uid(), $page, $perPage));
+        });
+    }
+
+    /** GET /api/credits/orders/active - khôi phục đơn chờ thanh toán sau reload. */
+    public function active(): ResponseInterface
+    {
+        return $this->handle(fn (): ResponseInterface =>
+            $this->success(['order' => $this->service->activeOrder($this->uid())])
+        );
+    }
+
     /** POST /api/credits/purchase - tạo đơn chờ thanh toán (không cộng lượt). */
     public function purchase(): ResponseInterface
     {
@@ -110,9 +128,40 @@ class Credit extends BaseApiController
         ));
     }
 
+    /** POST /api/credits/orders/{id}/report - báo đơn đã thanh toán nhưng lỗi lượt. */
+    public function report($id): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->reportPaidOrderIssue((int) $id, $this->uid(), (string) ($this->body()['description'] ?? '')),
+            'Đã gửi báo lỗi. Đơn đã chuyển sang chờ admin duyệt.'
+        ));
+    }
+
+    /** GET/POST chat trong đơn mua. */
+    public function messages($id): ResponseInterface
+    {
+        if ($this->request->getMethod() === 'post') {
+            return $this->handle(fn () => $this->success([
+                'messages' => $this->service->sendOrderMessage(
+                    (int) $id, $this->uid(), (string) ($this->body()['message'] ?? '')
+                )['messages'],
+            ], 'Đã gửi tin nhắn'));
+        }
+        return $this->handle(fn () => $this->success([
+            'messages' => $this->service->orderMessages((int) $id, $this->uid()),
+        ]));
+    }
+
     private function uid(): int
     {
         return (int) $this->currentUser()['id'];
+    }
+
+    /** @return array<string,mixed> */
+    private function body(): array
+    {
+        $body = $this->request->getJSON(true);
+        return is_array($body) ? $body : [];
     }
 
     /** @return array<string,mixed> */
