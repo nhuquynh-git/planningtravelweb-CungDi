@@ -326,6 +326,24 @@ export default function PlanDetail() {
   const syncPlanAfterExpenseChange = () => {
     planService.detail(id).then(setPlan).catch(() => {});
   };
+  const budgetTabSwitcher = (
+    <div className="segmented-control" role="tablist" aria-label="Chế độ xem chi phí">
+      <button
+        type="button" role="tab" aria-selected={budgetTab === 'estimated'}
+        className={budgetTab === 'estimated' ? 'is-active' : ''}
+        onClick={() => setBudgetTab('estimated')}
+      >
+        Dự tính
+      </button>
+      <button
+        type="button" role="tab" aria-selected={budgetTab === 'actual'}
+        className={budgetTab === 'actual' ? 'is-active' : ''}
+        onClick={() => setBudgetTab('actual')}
+      >
+        Thực tế
+      </button>
+    </div>
+  );
 
   return (
     <div className="page-shell detail-page plan-view">
@@ -593,65 +611,58 @@ export default function PlanDetail() {
       </section>
 
       <section className="detail-section" id="plan-cost">
-        <div className="plan-section-heading">
-          <div><span className="section-eyebrow">NGÂN SÁCH</span><h2>Chi phí</h2></div>
-          <div className="segmented-control" role="tablist" aria-label="Chế độ xem chi phí">
-            <button
-              type="button" role="tab" aria-selected={budgetTab === 'estimated'}
-              className={budgetTab === 'estimated' ? 'is-active' : ''}
-              onClick={() => setBudgetTab('estimated')}
-            >
-              Dự tính
-            </button>
-            <button
-              type="button" role="tab" aria-selected={budgetTab === 'actual'}
-              className={budgetTab === 'actual' ? 'is-active' : ''}
-              onClick={() => setBudgetTab('actual')}
-            >
-              Thực tế
-            </button>
-          </div>
+        <div className="plan-section-heading plan-budget-heading">
+          <h2>Bảng chi phí</h2>
         </div>
 
-        {budgetTab === 'estimated' ? (
-          <>
-            <p className="page-hint budget-hint">
-              Số liệu lấy từ chi phí dự tính khi thêm địa điểm. Muốn thay đổi, sửa mục “Chi phí dự tính” của địa điểm.
-            </p>
-            <div className="cost-table-wrap">
-              <table className="cost-table">
-                <thead><tr><th>STT</th><th>Địa điểm</th><th>Mục</th><th>Dự tính / người</th></tr></thead>
-                <tbody>
-                  {(cost?.items ?? []).length === 0 && <tr><td colSpan={4} className="cost-empty">Chưa có địa điểm nào.</td></tr>}
-                  {(cost?.items ?? []).map((item, index) => (
-                    <tr key={item.id}>
-                      <td>{index + 1}</td>
-                      <td>{item.location_name}</td>
-                      <td>{CATEGORY_LABELS[item.category] || item.category}</td>
-                      <td><strong>{formatVnd(item.estimated_cost ?? 0)}</strong></td>
-                    </tr>
-                  ))}
-                </tbody>
-                <tfoot>
-                  <tr><td colSpan={3}>Tổng dự tính mỗi người</td><td><strong>{formatVnd(cost?.estimated_total_cost ?? 0)}</strong></td></tr>
-                </tfoot>
-              </table>
-            </div>
-            <div className="cost-category-summary">
-              {CATEGORIES.filter((category) => categoryTotals[category] > 0).map((category) => (
-                <article key={category}><span>{CATEGORY_LABELS[category]}</span><strong>{formatVnd(categoryTotals[category])}</strong></article>
-              ))}
-            </div>
-          </>
-        ) : plan.can_view_actual_cost ? (
-          <ActualExpenseSection
-            planId={id}
-            reloadKey={expenseVersion}
-            onChanged={syncPlanAfterExpenseChange}
-          />
-        ) : (
-          <p className="plan-cost-note">Chi phí thực tế chỉ hiển thị cho trưởng nhóm và thành viên của plan Premium.</p>
-        )}
+        <div className="plan-budget-card">
+          {budgetTab === 'estimated' ? (
+            <>
+              <div className="budget-card-toolbar">
+                {budgetTabSwitcher}
+                <p className="page-hint budget-hint">
+                  Số liệu lấy từ chi phí dự tính khi thêm địa điểm. Muốn thay đổi, sửa mục “Chi phí dự tính” của địa điểm.
+                </p>
+              </div>
+              <div className="cost-table-wrap">
+                <table className="cost-table">
+                  <thead><tr><th>STT</th><th>Địa điểm</th><th>Mục</th><th>Dự tính / người</th></tr></thead>
+                  <tbody>
+                    {(cost?.items ?? []).length === 0 && <tr><td colSpan={4} className="cost-empty">Chưa có địa điểm nào.</td></tr>}
+                    {(cost?.items ?? []).map((item, index) => (
+                      <tr key={item.id}>
+                        <td>{index + 1}</td>
+                        <td>{item.location_name}</td>
+                        <td>{CATEGORY_LABELS[item.category] || item.category}</td>
+                        <td><strong>{formatVnd(item.estimated_cost ?? 0)}</strong></td>
+                      </tr>
+                    ))}
+                  </tbody>
+                  <tfoot>
+                    <tr><td colSpan={3}>Tổng dự tính mỗi người</td><td><strong>{formatVnd(cost?.estimated_total_cost ?? 0)}</strong></td></tr>
+                  </tfoot>
+                </table>
+              </div>
+              <div className="cost-category-summary">
+                {CATEGORIES.filter((category) => categoryTotals[category] > 0).map((category) => (
+                  <article key={category}><span>{CATEGORY_LABELS[category]}</span><strong>{formatVnd(categoryTotals[category])}</strong></article>
+                ))}
+              </div>
+            </>
+          ) : plan.can_view_actual_cost ? (
+            <ActualExpenseSection
+              planId={id}
+              reloadKey={expenseVersion}
+              onChanged={syncPlanAfterExpenseChange}
+              tabSwitcher={budgetTabSwitcher}
+            />
+          ) : (
+            <>
+              <div className="budget-card-toolbar">{budgetTabSwitcher}</div>
+              <p className="plan-cost-note">Chi phí thực tế chỉ hiển thị cho trưởng nhóm và thành viên của plan Premium.</p>
+            </>
+          )}
+        </div>
       </section>
 
       {plan.visibility === 'public'

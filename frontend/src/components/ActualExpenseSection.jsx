@@ -61,7 +61,7 @@ function formatStatusPill(share) {
   return EXPENSE_SHARE_STATUS_LABELS[share.status] || share.status;
 }
 
-export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged }) {
+export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged, tabSwitcher = null }) {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -123,16 +123,24 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged 
   };
 
   if (loading && !data) {
-    return <LoadingStatus label="Đang tải bảng chi phí thực tế..." />;
+    return (
+      <div className="actual-expense-panel">
+        {tabSwitcher && <div className="actual-expense-toolbar">{tabSwitcher}</div>}
+        <LoadingStatus label="Đang tải bảng chi phí thực tế..." />
+      </div>
+    );
   }
 
   if (error && !data) {
     return (
-      <div className="actual-expense-error-box">
-        <div className="inline-error">{error}</div>
-        <button type="button" className="btn btn-ghost btn-sm" onClick={() => load()}>
-          Thử lại
-        </button>
+      <div className="actual-expense-panel">
+        {tabSwitcher && <div className="actual-expense-toolbar">{tabSwitcher}</div>}
+        <div className="actual-expense-error-box">
+          <div className="inline-error">{error}</div>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => load()}>
+            Thử lại
+          </button>
+        </div>
       </div>
     );
   }
@@ -141,10 +149,13 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged 
 
   if (items.length === 0) {
     return (
-      <EmptyState
-        title="Chưa có địa điểm trong lịch trình"
-        message="Hãy thêm địa điểm vào các route để bảng chi phí thực tế tự động khởi tạo cho các thành viên."
-      />
+      <div className="actual-expense-panel">
+        {tabSwitcher && <div className="actual-expense-toolbar">{tabSwitcher}</div>}
+        <EmptyState
+          title="Chưa có địa điểm trong lịch trình"
+          message="Hãy thêm địa điểm vào các route để bảng chi phí thực tế tự động khởi tạo cho các thành viên."
+        />
+      </div>
     );
   }
 
@@ -154,26 +165,29 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged 
 
   return (
     <div className="actual-expense-panel">
-      {error && <div className="inline-error" role="alert">{error}</div>}
-
       <div className="actual-expense-toolbar">
-        <div className="actual-expense-legend" aria-label="Chú giải trạng thái đóng tiền">
-          {EXPENSE_SHARE_LEGEND_ORDER.map((status) => (
-            <span key={status} className={`expense-pill status-${status}`}>
-              {EXPENSE_SHARE_STATUS_LABELS[status]}
-            </span>
-          ))}
-        </div>
-        <div className="actual-expense-mode-hint">
-          {isLeader ? (
-            <span>Bấm vào ô để sửa tiền &amp; đổi trạng thái</span>
-          ) : (
-            <span className="actual-expense-readonly-badge">
-              <Icon name="eye" size={14} /> Chế độ chỉ xem
-            </span>
-          )}
+        {tabSwitcher && <div className="actual-expense-tabs">{tabSwitcher}</div>}
+        <div className="actual-expense-toolbar-right">
+          <div className="actual-expense-legend" aria-label="Chú giải trạng thái đóng tiền">
+            {EXPENSE_SHARE_LEGEND_ORDER.map((status) => (
+              <span key={status} className={`expense-pill status-${status}`}>
+                {EXPENSE_SHARE_STATUS_LABELS[status]}
+              </span>
+            ))}
+          </div>
+          <div className="actual-expense-mode-hint">
+            {isLeader ? (
+              <span>Bấm vào ô để đổi trạng thái</span>
+            ) : (
+              <span className="actual-expense-readonly-badge">
+                <Icon name="eye" size={14} /> Chế độ chỉ xem
+              </span>
+            )}
+          </div>
         </div>
       </div>
+
+      {error && <div className="inline-error" role="alert">{error}</div>}
 
       <div className="actual-expense-table-wrap">
         <table className="actual-expense-table">
