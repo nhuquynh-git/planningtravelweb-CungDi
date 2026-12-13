@@ -814,37 +814,6 @@ class CreditService
     }
 
     /**
-     * Hoàn 1 lượt khi admin ẩn plan Premium (SPEC §7.3).
-     * BẮT BUỘC gọi bên trong transaction của người gọi (PlanService::adminHide).
-     */
-    public function refundForHiddenPlan(int $userId, int $planId): int
-    {
-        $this->db->query(
-            'UPDATE users SET premium_credits = premium_credits + 1 WHERE id = ?',
-            [$userId]
-        );
-        if ($this->db->affectedRows() !== 1) {
-            throw new \RuntimeException('Không tìm thấy người dùng để hoàn lượt', 404);
-        }
-
-        $balance = $this->balance($userId);
-
-        $ledgerInserted = $this->db->table('credit_ledger')->insert([
-            'user_id'       => $userId,
-            'plan_id'       => $planId,
-            'type'          => 'refund',
-            'delta'         => 1,
-            'balance_after' => $balance,
-            'created_at'    => date('Y-m-d H:i:s'),
-        ]);
-        if (! $ledgerInserted) {
-            throw new \RuntimeException('Không thể ghi sổ hoàn lượt Premium', 500);
-        }
-
-        return $balance;
-    }
-
-    /**
      * Trừ 1 lượt có guard `premium_credits >= 1` và ghi sổ cái.
      * Không tự mở transaction: người gọi quản lý transaction bao ngoài.
      */

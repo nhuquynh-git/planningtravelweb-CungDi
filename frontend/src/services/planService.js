@@ -65,6 +65,8 @@ export const planService = {
   addRoute: (planId, payload) => unwrap(api.post(`/plans/${planId}/routes`, payload)),
   updateRoute: (routeId, payload) => unwrap(api.put(`/routes/${routeId}`, payload)),
   removeRoute: (routeId) => unwrap(api.delete(`/routes/${routeId}`)),
+  setRouteAnchor: (routeId, anchorItemId) => unwrap(api.put(`/routes/${routeId}/anchor`, { anchor_item_id: anchorItemId })),
+  recalculateRouteDistance: (routeId) => unwrap(api.post(`/routes/${routeId}/recalculate-distance`, {})),
 
   addItem: (routeId, payload) => unwrap(api.post(`/routes/${routeId}/items`, payload)),
   updateItem: (itemId, payload) => unwrap(api.put(`/route-items/${itemId}`, payload)),

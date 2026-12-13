@@ -14,6 +14,29 @@ import {
 import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
 import { locationImageUrl } from './locationUtils';
 
+function formatDistanceMeters(meters) {
+  const value = Number(meters);
+  if (!Number.isFinite(value) || value < 0) return '';
+  if (value < 1000) return `${Math.round(value)} m`;
+  return `${(value / 1000).toFixed(1).replace('.', ',')} km`;
+}
+
+function formatTotalDistanceKm(km) {
+  const value = Number(km);
+  if (!Number.isFinite(value) || value < 0) return '0 km';
+  if (value < 1) return `${Math.round(value * 1000)} m`;
+  return `${value.toFixed(1).replace('.', ',')} km`;
+}
+
+function formatDurationMinutes(minutes) {
+  const value = Math.round(Number(minutes));
+  if (!Number.isFinite(value) || value < 0) return '';
+  if (value < 60) return `${value} phút`;
+  const hours = Math.floor(value / 60);
+  const mins = value % 60;
+  return mins > 0 ? `${hours} giờ ${mins} phút` : `${hours} giờ`;
+}
+
 export default function PlanDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
@@ -253,10 +276,49 @@ export default function PlanDetail() {
     : '';
   const credits = user?.stats?.premium_credits;
   const isOutOfCredits = credits !== undefined && credits < 1;
+  const isPremiumPlan = (plan.plan_tier ?? 'standard') === 'premium';
   const canUpgrade = plan.can_edit
-    && (plan.plan_tier ?? 'standard') === 'standard'
+    && !isPremiumPlan
     && (plan.status ?? 'active') === 'active';
   const totalItemsCount = (plan.routes ?? []).reduce((sum, route) => sum + (route.items?.length ?? 0), 0);
+
+  const selectRouteAnchor = async (routeId, itemId) => {
+    setBusyAction(`anchor-${routeId}-${itemId}`);
+    try {
+      const result = await planService.setRouteAnchor(routeId, itemId);
+      setError('');
+      if (result?.distance?.has_error) {
+        setNotice('Đã cập nhật điểm mốc nhưng chưa tính được quãng đường cho một số địa điểm. Bạn có thể bấm Tính lại.');
+      } else {
+        setNotice('Đã cập nhật điểm mốc.');
+      }
+      await fetchData();
+    } catch (err) {
+      setError(err.message || 'Không thể cập nhật điểm mốc.');
+    } finally {
+      setBusyAction('');
+    }
+  };
+
+  const retryRouteDistance = async (routeId) => {
+    setBusyAction(`recalc-${routeId}`);
+    try {
+      const result = await planService.recalculateRouteDistance(routeId);
+      setError('');
+      if (result?.has_error) {
+        setNotice('Vẫn chưa tính được quãng đường cho một số địa điểm. Vui lòng thử lại sau.');
+      } else if (result?.needs_anchor) {
+        setNotice('Route chưa có điểm mốc. Hãy chọn một địa điểm làm điểm mốc trước.');
+      } else {
+        setNotice('Đã tính lại quãng đường và thời gian di chuyển.');
+      }
+      await fetchData();
+    } catch (err) {
+      setError(err.message || 'Không thể tính lại quãng đường lúc này.');
+    } finally {
+      setBusyAction('');
+    }
+  };
   const categoryTotals = (cost?.items ?? []).reduce((totals, item) => {
     totals[item.category] = (totals[item.category] || 0) + Number(item.estimated_cost || 0);
     return totals;
@@ -373,65 +435,154 @@ export default function PlanDetail() {
           {plan.can_edit && <p className="page-hint">Kéo thả hoặc dùng nút mũi tên để sắp xếp.</p>}
         </div>
         <div className="route-grid">
-          {plan.routes.map((route) => (
-            <article key={route.id} className="route-card">
-              <div className="route-head">
-                <div className="route-day-heading"><span>NGÀY {route.day_number || route.order_index}</span><strong>{route.name}</strong></div>
-                {plan.can_edit && (
-                  <span className="route-tools">
-                    <button type="button" className="icon-button" aria-label="Sửa route" onClick={() => setEditingRoute(route)}><Icon name="edit" size={16} /></button>
-                    <button type="button" className="icon-button" aria-label="Xóa route" onClick={() => setDeleting({ type: 'route', id: route.id })}><Icon name="trash" size={16} /></button>
-                  </span>
-                )}
-              </div>
-              <div className="route-items">
-                {route.items.length === 0 && <p className="route-empty">Chưa có địa điểm</p>}
-                {route.items.map((item, index) => (
-                  <div
-                    key={item.id}
-                    className={`route-item ${drag?.id === item.id ? 'is-dragging' : ''}`}
-                    draggable={plan.can_edit}
-                    onDragStart={() => setDrag({ id: item.id, routeId: route.id })}
-                    onDragOver={(e) => e.preventDefault()}
-                    onDrop={() => {
-                      if (!plan.can_edit || !drag || drag.routeId !== route.id) return;
-                      const ids = route.items.map((i) => i.id).filter((iid) => iid !== drag.id);
-                      ids.splice(index, 0, drag.id);
-                      run(() => planService.reorder(route.id, ids));
-                      setDrag(null);
-                    }}
-                  >
-                    <span className="route-thumb" aria-hidden="true">{CATEGORY_LABELS[item.category]?.slice(0, 1) || 'Đ'}</span>
-                    <div className="route-item-info">
-                      <strong>{item.location_name}</strong>
-                      <small><Icon name="pin" size={12} /> {CATEGORY_LABELS[item.category] || item.category} · {formatVnd(item.estimated_cost)} / người</small>
-                    </div>
-                    {plan.can_edit && (
-                      <span className="item-tools">
-                        {index > 0 && <button type="button" className="icon-button" aria-label="Di lên" onClick={() => {
-                          const ids = route.items.map((i) => i.id);
-                          [ids[index - 1], ids[index]] = [ids[index], ids[index - 1]];
-                          run(() => planService.reorder(route.id, ids));
-                        }}><Icon name="up" size={15} /></button>}
-                        {index < route.items.length - 1 && <button type="button" className="icon-button" aria-label="Di xuống" onClick={() => {
-                          const ids = route.items.map((i) => i.id);
-                          [ids[index + 1], ids[index]] = [ids[index], ids[index + 1]];
-                          run(() => planService.reorder(route.id, ids));
-                        }}><Icon name="down" size={15} /></button>}
-                        <button type="button" className="icon-button" aria-label="Sửa địa điểm" onClick={() => setEditingItem(item)}><Icon name="edit" size={15} /></button>
-                        <button type="button" className="icon-button" aria-label="Xóa địa điểm" onClick={() => setDeleting({ type: 'item', id: item.id })}><Icon name="trash" size={15} /></button>
+          {plan.routes.map((route) => {
+            const anchorId = Number(route.anchor_item_id || 0)
+              || Number(route.items.find((i) => Number(i.is_anchor) === 1)?.id || 0);
+            const hasAnchor = anchorId > 0 && route.items.some((i) => Number(i.id) === anchorId);
+            const hasMissingDistance = isPremiumPlan && hasAnchor && route.items.some(
+              (i) => Number(i.id) !== anchorId && (i.distance_from_anchor_m === null || i.distance_from_anchor_m === undefined),
+            );
+            const recalcBusy = busyAction === `recalc-${route.id}`;
+
+            return (
+              <article key={route.id} className="route-card">
+                <div className="route-head">
+                  <div className="route-day-heading"><span>NGÀY {route.day_number || route.order_index}</span><strong>{route.name}</strong></div>
+                  {plan.can_edit && (
+                    <span className="route-tools">
+                      <button type="button" className="icon-button" aria-label="Sửa route" onClick={() => setEditingRoute(route)}><Icon name="edit" size={16} /></button>
+                      <button type="button" className="icon-button" aria-label="Xóa route" onClick={() => setDeleting({ type: 'route', id: route.id })}><Icon name="trash" size={16} /></button>
+                    </span>
+                  )}
+                </div>
+
+                {isPremiumPlan && route.items.length > 0 && (
+                  hasAnchor ? (
+                    <div className={`route-distance-bar ${hasMissingDistance ? 'has-missing' : ''}`} aria-label="Tổng quãng đường và thời gian di chuyển từ điểm mốc">
+                      <span className="route-distance-summary">
+                        <Icon name="compass" size={13} />
+                        <span className="route-distance-label">Từ điểm mốc:</span>
+                        <strong className="nowrap">{formatTotalDistanceKm(route.total_distance ?? 0)}</strong>
+                        <span className="nowrap">· {formatDurationMinutes(route.total_duration_minutes ?? 0)}</span>
                       </span>
-                    )}
-                  </div>
-                ))}
-              </div>
-              {plan.can_edit && (
-                <button type="button" className="route-add" onClick={() => setPickerRoute(route)}>
-                  <Icon name="plus" size={16} /> Thêm địa điểm
-                </button>
-              )}
-            </article>
-          ))}
+                      {plan.can_edit && (
+                        <button
+                          type="button"
+                          className={`route-recalc-btn ${hasMissingDistance ? 'is-alert' : ''}`}
+                          onClick={() => retryRouteDistance(route.id)}
+                          disabled={recalcBusy}
+                        >
+                          {recalcBusy ? 'Đang tính...' : (hasMissingDistance ? 'Tính lại' : 'Cập nhật')}
+                        </button>
+                      )}
+                    </div>
+                  ) : (
+                    <div className="route-anchor-notice" role="status">
+                      <Icon name="pin" size={13} />
+                      <span>
+                        {plan.can_edit
+                          ? 'Chưa chọn điểm mốc. Hãy chọn 1 địa điểm làm điểm mốc để tính quãng đường.'
+                          : 'Chưa có điểm mốc cho route này.'}
+                      </span>
+                    </div>
+                  )
+                )}
+
+                <div className="route-items">
+                  {route.items.length === 0 && <p className="route-empty">Chưa có địa điểm</p>}
+                  {route.items.map((item, index) => {
+                    const isItemAnchor = hasAnchor && Number(item.id) === anchorId;
+                    const hasDistance = item.distance_from_anchor_m !== null && item.distance_from_anchor_m !== undefined
+                      && item.duration_from_anchor_min !== null && item.duration_from_anchor_min !== undefined;
+                    const anchorBusy = busyAction === `anchor-${route.id}-${item.id}`;
+
+                    return (
+                      <div
+                        key={item.id}
+                        className={`route-item ${drag?.id === item.id ? 'is-dragging' : ''} ${isItemAnchor ? 'is-anchor' : ''}`}
+                        draggable={plan.can_edit}
+                        onDragStart={() => setDrag({ id: item.id, routeId: route.id })}
+                        onDragOver={(e) => e.preventDefault()}
+                        onDrop={() => {
+                          if (!plan.can_edit || !drag || drag.routeId !== route.id) return;
+                          const ids = route.items.map((i) => i.id).filter((iid) => iid !== drag.id);
+                          ids.splice(index, 0, drag.id);
+                          run(() => planService.reorder(route.id, ids));
+                          setDrag(null);
+                        }}
+                      >
+                        <div className="route-item-main">
+                          <span className="route-thumb" aria-hidden="true">{CATEGORY_LABELS[item.category]?.slice(0, 1) || 'Đ'}</span>
+                          <div className="route-item-info">
+                            <div className="route-item-title-row">
+                              <strong title={item.location_name}>{item.location_name}</strong>
+                              {isItemAnchor && <span className="route-anchor-badge">Điểm mốc</span>}
+                            </div>
+                            <small className="route-item-meta">
+                              <Icon name="pin" size={12} />
+                              <span>{CATEGORY_LABELS[item.category] || item.category}</span>
+                              <span aria-hidden="true">·</span>
+                              <span className="nowrap">{formatVnd(item.estimated_cost)}/người</span>
+                            </small>
+                            {isPremiumPlan && !isItemAnchor && (
+                              hasDistance ? (
+                                <small className="route-item-distance">
+                                  <Icon name="compass" size={12} />
+                                  <span className="nowrap">{formatDistanceMeters(item.distance_from_anchor_m)}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="nowrap">{formatDurationMinutes(item.duration_from_anchor_min)}</span>
+                                  <span aria-hidden="true">·</span>
+                                  <span className="nowrap">{TRAVEL_MODE_LABELS[item.travel_mode] || item.travel_mode}</span>
+                                </small>
+                              ) : hasAnchor ? (
+                                <small className="route-item-distance is-missing">Chưa tính quãng đường</small>
+                              ) : null
+                            )}
+                          </div>
+                        </div>
+                        {plan.can_edit && (
+                          <div className="route-item-actions">
+                            <div>
+                              {!isItemAnchor && (
+                                <button
+                                  type="button"
+                                  className="route-anchor-btn"
+                                  disabled={anchorBusy}
+                                  onClick={() => selectRouteAnchor(route.id, item.id)}
+                                >
+                                  <Icon name="pin" size={12} />
+                                  {anchorBusy ? 'Đang đặt...' : 'Đặt làm mốc'}
+                                </button>
+                              )}
+                            </div>
+                            <span className="item-tools">
+                              {index > 0 && <button type="button" className="icon-button" aria-label="Di lên" onClick={() => {
+                                const ids = route.items.map((i) => i.id);
+                                [ids[index - 1], ids[index]] = [ids[index], ids[index - 1]];
+                                run(() => planService.reorder(route.id, ids));
+                              }}><Icon name="up" size={15} /></button>}
+                              {index < route.items.length - 1 && <button type="button" className="icon-button" aria-label="Di xuống" onClick={() => {
+                                const ids = route.items.map((i) => i.id);
+                                [ids[index + 1], ids[index]] = [ids[index], ids[index + 1]];
+                                run(() => planService.reorder(route.id, ids));
+                              }}><Icon name="down" size={15} /></button>}
+                              <button type="button" className="icon-button" aria-label="Sửa địa điểm" onClick={() => setEditingItem(item)}><Icon name="edit" size={15} /></button>
+                              <button type="button" className="icon-button" aria-label="Xóa địa điểm" onClick={() => setDeleting({ type: 'item', id: item.id })}><Icon name="trash" size={15} /></button>
+                            </span>
+                          </div>
+                        )}
+                      </div>
+                    );
+                  })}
+                </div>
+                {plan.can_edit && (
+                  <button type="button" className="route-add" onClick={() => setPickerRoute(route)}>
+                    <Icon name="plus" size={16} /> Thêm địa điểm
+                  </button>
+                )}
+              </article>
+            );
+          })}
           {plan.can_edit && (
             <button type="button" className="route-add-card" onClick={() => run(() => planService.addRoute(id, {}))}>
               <Icon name="plus" size={20} /> Thêm route
@@ -531,8 +682,14 @@ export default function PlanDetail() {
             <button type="button" className="btn btn-ghost" onClick={() => setDeleting(null)}>Hủy</button>
             <button type="button" className="btn btn-danger" onClick={() => run(async () => {
               if (deleting.type === 'plan') return removePlan();
-              if (deleting.type === 'route') await planService.removeRoute(deleting.id);
-              else await planService.removeItem(deleting.id);
+              if (deleting.type === 'route') {
+                await planService.removeRoute(deleting.id);
+              } else {
+                const res = await planService.removeItem(deleting.id);
+                if (res?.needs_anchor) {
+                  setNotice('Bạn vừa xóa điểm mốc. Vui lòng chọn một điểm mốc mới cho route để tính quãng đường.');
+                }
+              }
               setDeleting(null);
             })}>Xóa</button>
           </div>
