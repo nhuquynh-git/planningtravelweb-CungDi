@@ -1,16 +1,12 @@
-import { useCallback, useEffect, useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useEffect, useState } from 'react';
+import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icons';
 import { LoadingStatus } from '../components';
 import { useAuth } from '../contexts/AuthContext';
 import { creditService } from '../services/creditService';
 import { PAYMENT_METHODS } from '../constants/enums';
-import {
-  CREDIT_ORDER_STATUS_LABELS,
-  PAYMENT_METHOD_LABELS,
-  formatDateTime,
-  formatVnd,
-} from '../constants/labels';
+import { PAYMENT_METHOD_LABELS, formatVnd } from '../constants/labels';
+import { sanitizeReturnTo } from '../utils/planCreateDraft';
 import './Premium.css';
 
 const PACKAGE_UI = {
@@ -107,6 +103,9 @@ function CopyRow({ label, value, highlight = false, copied, onCopy }) {
 
 export default function Premium() {
   const navigate = useNavigate();
+  const [searchParams] = useSearchParams();
+  const returnTo = sanitizeReturnTo(searchParams.get('returnTo'));
+  const isUpgradeReturn = returnTo.includes('upgrade=1');
   const { user, isAuthenticated, fetchCurrentUser } = useAuth();
   const [packages, setPackages] = useState([]);
   const [enabledMethods, setEnabledMethods] = useState(['bank']);
@@ -298,6 +297,23 @@ export default function Premium() {
         )}
       </section>
 
+      {returnTo && (
+        <div className="premium-return-banner" role="region" aria-label="Quay lại màn trước">
+          <span>
+            {isUpgradeReturn
+              ? 'Bạn đang mua lượt để tiếp tục nâng cấp plan lên Premium. Sau khi mua xong, bạn sẽ quay lại đúng màn xác nhận nâng cấp.'
+              : 'Bạn đang mua lượt để tiếp tục tạo plan. Thông tin bạn đã nhập đang được giữ nguyên và sẽ khôi phục ngay sau khi mua xong.'}
+          </span>
+          <button
+            type="button"
+            className="btn btn-ghost btn-sm"
+            onClick={() => navigate(returnTo, { replace: true, state: { fromPremium: true, openUpgrade: isUpgradeReturn } })}
+          >
+            <Icon name="back" size={15} /> {isUpgradeReturn ? 'Quay lại plan' : 'Quay lại tạo plan'}
+          </button>
+        </div>
+      )}
+
       {error && <div className="inline-error premium-feedback">{error}</div>}
       {message && <div className="inline-success premium-feedback" role="status">{message}</div>}
 
@@ -383,8 +399,25 @@ export default function Premium() {
                   Số dư hiện tại: <strong>{activeOrder.balance ?? credits} lượt</strong>.
                 </p>
                 <div className="payment-actions">
-                  <button type="button" className="btn btn-primary" onClick={() => navigate('/plans/new')}>
-                    Tạo plan Premium
+                  <button
+                    type="button"
+                    className="btn btn-primary"
+                    onClick={() => {
+                      if (!returnTo) {
+                        navigate('/plans/new');
+                        return;
+                      }
+                      navigate(returnTo, {
+                        replace: true,
+                        state: {
+                          fromPremium: true,
+                          openUpgrade: isUpgradeReturn,
+                          creditPurchased: { credits: activeOrder.credits, balance: activeOrder.balance ?? credits },
+                        },
+                      });
+                    }}
+                  >
+                    {returnTo ? 'Tiếp tục nâng cấp plan' : 'Tạo plan Premium'}
                   </button>
                   <button type="button" className="btn btn-ghost" onClick={() => setActiveOrder(null)}>
                     Đóng

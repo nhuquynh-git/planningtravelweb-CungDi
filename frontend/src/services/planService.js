@@ -3,7 +3,12 @@ import { api } from './api';
 /** Lấy data từ envelope status/message/data của backend hiện tại. */
 const unwrap = async (request) => {
   const response = await request;
-  if (response.status !== 'success') throw new Error(response.message || `Yêu cầu thất bại (status=${response.status})`);
+  if (response.status !== 'success') {
+    const err = new Error(response.message || `Yêu cầu thất bại (status=${response.status})`);
+    err.errors = response.errors ?? null;
+    err.code = response.errors?.code ?? null;
+    throw err;
+  }
   return response.data;
 };
 
@@ -16,7 +21,12 @@ export const planService = {
     const query = queryString ? `?${queryString}` : '';
     return (await unwrap(api.get(`/plans${query}`))).plans ?? [];
   },
-  create: (payload) => unwrap(api.post('/plans', payload)),
+  create: (payload) => {
+    const headers = payload?.idempotency_key
+      ? { 'Idempotency-Key': String(payload.idempotency_key) }
+      : undefined;
+    return unwrap(api.post('/plans', payload, headers ? { headers } : {}));
+  },
   mine: () => unwrap(api.get('/plans/mine')),
   previewInvite: (inviteCode) => unwrap(api.post('/plans/invite-preview', { invite_code: inviteCode })),
   requestToJoin: (inviteCode) => unwrap(api.post('/plans/join', { invite_code: inviteCode })),
@@ -36,6 +46,10 @@ export const planService = {
     return unwrap(api.upload(`/plans/${id}/photo`, form));
   },
   cost: (id) => unwrap(api.get(`/plans/${id}/cost`)),
+  actualExpenses: (id) => unwrap(api.get(`/plans/${id}/expenses`)),
+  updateExpenseShare: (planId, shareId, payload) => unwrap(api.put(`/plans/${planId}/expenses/shares/${shareId}`, payload)),
+  updateItemActualCost: (planId, itemId, payload) => unwrap(api.put(`/plans/${planId}/expenses/items/${itemId}`, payload)),
+  splitItemEvenly: (planId, itemId, payload = {}) => unwrap(api.post(`/plans/${planId}/expenses/items/${itemId}/split-equal`, payload)),
   like: (id) => unwrap(api.post(`/plans/${id}/likes`, {})),
   unlike: (id) => unwrap(api.delete(`/plans/${id}/likes`)),
   save: (id) => unwrap(api.post(`/plans/${id}/saves`, {})),

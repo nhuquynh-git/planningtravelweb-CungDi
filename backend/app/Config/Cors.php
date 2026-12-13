@@ -42,6 +42,7 @@ class Cors extends BaseConfig
             'X-Requested-With',
             'Origin',
             'X-CSRF-Token',
+            'Idempotency-Key',
         ],
 
         'exposedHeaders' => [

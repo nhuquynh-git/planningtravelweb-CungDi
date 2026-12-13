@@ -76,19 +76,29 @@ class AlignPlansWithDesign extends Migration
 
     public function down(): void
     {
-        $this->db->query('ALTER TABLE plans DROP FOREIGN KEY fk_plans_copied_from');
-        foreach (['chk_plans_duration', 'chk_plans_visibility', 'chk_plans_status', 'chk_plans_type', 'chk_plans_date_range'] as $check) {
-            $this->db->query('ALTER TABLE plans DROP CHECK ' . $check);
+        // Rollback phải chịu lỗi: PHPUnit refresh chạy down() trên DB còn dữ liệu và
+        // các migration sau có thể đã tháo sẵn FK/CHECK/index. Chỉ tháo khi còn tồn tại.
+        $this->db->resetDataCache();
+
+        if ($this->constraintExists('plans', 'fk_plans_copied_from', 'FOREIGN KEY')) {
+            $this->db->query('ALTER TABLE plans DROP FOREIGN KEY fk_plans_copied_from');
         }
-        $this->db->query(
-            'ALTER TABLE plans
-             DROP INDEX idx_plans_copied_from,
-             DROP INDEX idx_plans_budget,
-             DROP INDEX idx_plans_destination,
-             DROP INDEX idx_plans_type,
-             DROP INDEX idx_plans_explore,
-             DROP INDEX uq_plans_invite_code'
-        );
+        foreach (['chk_plans_duration', 'chk_plans_visibility', 'chk_plans_status', 'chk_plans_type', 'chk_plans_date_range'] as $check) {
+            if ($this->constraintExists('plans', $check, 'CHECK')) {
+                $this->db->query('ALTER TABLE plans DROP CHECK ' . $check);
+            }
+        }
+
+        $indexes = [];
+        foreach (['idx_plans_copied_from', 'idx_plans_budget', 'idx_plans_destination', 'idx_plans_type', 'idx_plans_explore', 'uq_plans_invite_code'] as $index) {
+            if ($this->indexExists('plans', $index)) {
+                $indexes[] = 'DROP INDEX ' . $index;
+            }
+        }
+        if ($indexes !== []) {
+            $this->db->query('ALTER TABLE plans ' . implode(', ', $indexes));
+        }
+
         $this->forge->dropColumn('plans', [
             'invite_code', 'type', 'plan_photo_url', 'status', 'visibility', 'duration_days',
             'estimated_total_cost', 'actual_total_cost', 'est_cost_per_person_day',
@@ -97,7 +107,31 @@ class AlignPlansWithDesign extends Migration
         $this->db->query('UPDATE plans SET start_date = COALESCE(start_date, CURDATE())');
         $this->db->query('UPDATE plans SET end_date = COALESCE(end_date, start_date)');
         $this->db->query('ALTER TABLE plans MODIFY start_date DATE NOT NULL, MODIFY end_date DATE NOT NULL');
-        $this->db->query('ALTER TABLE plans ADD CONSTRAINT chk_plans_date_range CHECK (end_date >= start_date)');
+        if (! $this->constraintExists('plans', 'chk_plans_date_range', 'CHECK')) {
+            $this->db->query('ALTER TABLE plans ADD CONSTRAINT chk_plans_date_range CHECK (end_date >= start_date)');
+        }
+    }
+
+    private function constraintExists(string $table, string $name, string $type): bool
+    {
+        $row = $this->db->query(
+            'SELECT COUNT(*) AS found FROM information_schema.TABLE_CONSTRAINTS
+             WHERE CONSTRAINT_SCHEMA = DATABASE() AND TABLE_NAME = ? AND CONSTRAINT_NAME = ? AND CONSTRAINT_TYPE = ?',
+            [$table, $name, $type]
+        )->getRowArray();
+
+        return (int) ($row['found'] ?? 0) > 0;
+    }
+
+    private function indexExists(string $table, string $index): bool
+    {
+        $row = $this->db->query(
+            'SELECT COUNT(*) AS found FROM information_schema.STATISTICS
+             WHERE TABLE_SCHEMA = DATABASE() AND TABLE_NAME = ? AND INDEX_NAME = ?',
+            [$table, $index]
+        )->getRowArray();
+
+        return (int) ($row['found'] ?? 0) > 0;
     }
 
     /** Sinh mã mời dạng TRIP-9F2K cho các plan đã tồn tại. */

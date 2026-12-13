@@ -81,6 +81,21 @@
   font-weight: 800;
 }
 
+.premium-return-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin-top: 18px;
+  padding: 12px 16px;
+  border: 1px solid rgba(14, 107, 115, 0.25);
+  border-radius: var(--cd-radius);
+  background: #edf6f7;
+  color: var(--cd-ink);
+  font-size: 13px;
+  line-height: 1.5;
+}
 .premium-feedback { margin-top: 18px; }
 
 .premium-packages {

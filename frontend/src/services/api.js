@@ -58,7 +58,11 @@ async function request(endpoint, options = {}) {
             localStorage.removeItem(TOKEN_KEY);
             localStorage.removeItem('auth_user');
         }
-        throw new Error(data.message || `Yêu cầu thất bại (${response.status}) tại ${normalizedEndpoint}`);
+        const err = new Error(data.message || `Yêu cầu thất bại (${response.status}) tại ${normalizedEndpoint}`);
+        err.status = response.status;
+        err.errors = data.errors ?? null;
+        err.code = data.errors?.code ?? null;
+        throw err;
     }
 
     return data;
@@ -86,8 +90,9 @@ export const api = {
         return response.blob();
     },
 
-    post: (endpoint, body) =>
+    post: (endpoint, body, options = {}) =>
         request(endpoint, {
+            ...options,
             method: "POST",
             body: JSON.stringify(body),
         }),

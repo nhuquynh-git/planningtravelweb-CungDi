@@ -9,8 +9,8 @@ use App\Services\CreditService;
 use CodeIgniter\HTTP\ResponseInterface;
 
 /**
- * API lượt Premium: xem gói, tạo đơn chuyển khoản, theo dõi trạng thái đơn,
- * hủy đơn và lịch sử mua/dùng lượt.
+ * API lượt Premium: xem gói, số dư, tạo đơn chuyển khoản, theo dõi trạng thái
+ * đơn, hủy đơn, báo đã chuyển khoản và lịch sử mua/dùng lượt.
  *
  * Bấm mua KHÔNG cộng lượt ngay; lượt chỉ được cộng khi webhook ngân hàng
  * hoặc admin đối soát xác nhận (quy-trinh-thanh-toan.md).
@@ -35,16 +35,35 @@ class Credit extends BaseApiController
         ]);
     }
 
+    /** GET /api/credits/balance - số dư lượt Premium hiện tại của người dùng. */
+    public function balance(): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success([
+            'balance' => $this->service->balance($this->uid()),
+        ]));
+    }
+
+    /** GET /api/credits/history - số dư và lịch sử mua/dùng/hoàn lượt có phân trang. */
+    public function history(): ResponseInterface
+    {
+        return $this->handle(function (): ResponseInterface {
+            $userId  = $this->uid();
+            $page    = max(1, (int) ($this->request->getGet('page') ?? 1));
+            $perPage = min(50, max(1, (int) ($this->request->getGet('per_page') ?? 20)));
+
+            return $this->success($this->service->history($userId, $page, $perPage));
+        });
+    }
+
     /** POST /api/credits/purchase - tạo đơn chờ thanh toán (không cộng lượt). */
     public function purchase(): ResponseInterface
     {
         return $this->handle(function (): ResponseInterface {
-            $user = $this->currentUser();
-            $body = $this->request->getJSON(true) ?? [];
+            $body    = $this->request->getJSON(true) ?? [];
             $package = trim((string) ($body['package'] ?? ''));
             $method  = (string) ($body['payment_method'] ?? 'bank');
 
-            $result = $this->service->createOrder((int) $user['id'], $package, $method);
+            $result = $this->service->createOrder($this->uid(), $package, $method);
 
             return $this->success(
                 $result,
@@ -73,14 +92,10 @@ class Credit extends BaseApiController
     /** POST /api/credits/orders/{id}/cancel - hủy đơn đang chờ. */
     public function cancel($id): ResponseInterface
     {
-        return $this->handle(function () use ($id): ResponseInterface {
-            $user = $this->currentUser();
-
-            return $this->success(
-                $this->service->cancelOrder((int) $id, (int) $user['id']),
-                'Đã hủy đơn'
-            );
-        });
+        return $this->handle(fn () => $this->success(
+            $this->service->cancelOrder((int) $id, $this->uid()),
+            'Đã hủy đơn'
+        ));
     }
 
     /**
@@ -89,28 +104,15 @@ class Credit extends BaseApiController
      */
     public function claim($id): ResponseInterface
     {
-        return $this->handle(function () use ($id): ResponseInterface {
-            $user = $this->currentUser();
-
-            return $this->success(
-                $this->service->reportTransferClaim((int) $id, (int) $user['id']),
-                'Đã ghi nhận báo chuyển khoản. Hệ thống sẽ cộng lượt ngay khi nhận được tiền.'
-            );
-        });
+        return $this->handle(fn () => $this->success(
+            $this->service->reportTransferClaim((int) $id, $this->uid()),
+            'Đã ghi nhận báo chuyển khoản. Hệ thống sẽ cộng lượt ngay khi nhận được tiền.'
+        ));
     }
 
-    /** GET /api/credits/history - lịch sử mua và dùng lượt. */
-    public function history(): ResponseInterface
+    private function uid(): int
     {
-        return $this->handle(function (): ResponseInterface {
-            $user = $this->currentUser();
-
-            return $this->success($this->service->history(
-                (int) $user['id'],
-                (int) ($this->request->getGet('page') ?? 1),
-                (int) ($this->request->getGet('per_page') ?? 10)
-            ));
-        });
+        return (int) $this->currentUser()['id'];
     }
 
     /** @return array<string,mixed> */

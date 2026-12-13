@@ -7,7 +7,7 @@
 
 ## Trạng thái (cập nhật 30/11/2026)
 
-- **Schema đã hoàn tất**: 27 bảng SPEC; migration `2026-11-30-100000` → `100900` đã chạy success trên `travel_planner_db`. Migration `2026-12-06-100000_AddNotificationActionTypes` bổ sung `plan_hidden`/`credit_purchased` đã chạy success; `php spark check:schema` → **PASS 12/12**.
+- **Schema đã hoàn tất**: 27 bảng SPEC; migration `2026-11-30-100000` → `100900` đã chạy success trên `travel_planner_db`. Migration `2026-12-06-100000_AddNotificationActionTypes` bổ sung `plan_hidden`/`credit_purchased` và `2026-12-11-100000_AddCreateIdempotencyKeyToPlans` bổ sung `plans.create_idempotency_key` (`UNIQUE(owner_id, create_idempotency_key)` phục vụ US-22/SPEC §7.1) đã chạy success; `php spark check:schema` → **PASS 12/12**.
 - Kiểm tra: `docker compose exec -T php php spark check:schema` → **PASS 12/12**. `composer test` → **17/17 pass** (1 warning "no coverage driver" do cấu hình PHPUnit, không phải lỗi code).
 - Seed: `php spark db:seed AdminFromEnvSeeder` (bắt buộc `ADMIN_EMAIL/ADMIN_USERNAME/ADMIN_PASSWORD` trong `.env`), `php spark db:seed MiniGameSampleSeeder` (3 game mẫu + tag; **không seed plan**), `php spark db:seed LocationSampleSeeder` (8 địa điểm mẫu đã duyệt cho dev/demo, idempotent). Gói lượt nằm ở `app/Config/CreditPackages.php` (1/10/20 → 10.000/80.000/140.000đ).
 - **Deviation đã chấp thuận** (xem `docs/SPEC.md` §15): FK mới dùng `INT UNSIGNED` (id mới vẫn `BIGINT`); cột sinh dùng `VIRTUAL` (MySQL 8.4 chặn `STORED` trên FK); giữ enum legacy (`plans.type`, `plan_members.inactive`, `expense_shares.*`, `notifications.premium_expiring`); giữ bảng/cột ngoài SPEC theo AUDIT; `amount_owed=0` chưa đổi sang NULL.
