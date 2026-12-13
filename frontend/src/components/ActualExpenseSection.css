@@ -19,9 +19,23 @@
   gap: 10px 14px;
 }
 
+.actual-expense-tabs {
+  flex: 0 0 auto;
+}
+
+.actual-expense-toolbar-right {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px 12px;
+  margin-left: auto;
+}
+
 .actual-expense-legend {
   display: flex;
   flex-wrap: wrap;
+  align-items: center;
   gap: 6px;
 }
 
@@ -29,6 +43,7 @@
   color: var(--cd-muted);
   font-size: 12px;
   font-weight: 500;
+  white-space: nowrap;
 }
 
 .actual-expense-readonly-badge {
@@ -604,7 +619,21 @@
   margin-bottom: 12px;
 }
 
+.plan-budget-card .actual-expense-table-wrap,
+.plan-budget-card .expense-summary-card {
+  box-shadow: none;
+}
+
 @media (max-width: 820px) {
+  .actual-expense-toolbar-right {
+    margin-left: 0;
+    justify-content: flex-start;
+  }
+
+  .actual-expense-mode-hint {
+    white-space: normal;
+  }
+
   .actual-expense-summary-cards {
     grid-template-columns: 1fr;
   }

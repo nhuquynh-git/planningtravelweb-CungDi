@@ -359,9 +359,18 @@ input[type="file"]::file-selector-button { border: 1px solid var(--cd-border); b
 .cost-category-summary span { color: var(--cd-muted); font-size: 10px; }
 .cost-category-summary strong { font-size: 12px; }
 .segmented-control { display: inline-flex; gap: 5px; padding: 4px; border: 1px solid var(--cd-border); border-radius: var(--cd-radius); background: var(--cd-bg); }
-.segmented-control button { min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--cd-radius); background: transparent; color: var(--cd-muted); font-size: 12px; font-weight: 700; transition: background 160ms ease, color 160ms ease; }
+.segmented-control button { min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--cd-radius); background: transparent; color: var(--cd-muted); font-size: 12px; font-weight: 700; cursor: pointer; transition: background 160ms ease, color 160ms ease, box-shadow 160ms ease; }
 .segmented-control button:hover:not([aria-selected="true"]) { color: var(--cd-teal); }
 .segmented-control button[aria-selected="true"] { background: var(--cd-teal); color: #fff; }
+.plan-budget-heading { margin-bottom: 12px; }
+.plan-budget-heading h2 { margin-top: 0; }
+.plan-budget-card { background: var(--cd-card); border: 1px solid var(--cd-border); border-radius: 16px; padding: 18px 20px; box-shadow: var(--shadow-sm); }
+.plan-budget-card .segmented-control { gap: 4px; padding: 3px; border-radius: 10px; background: #eef4f5; border-color: #dce7e9; }
+.plan-budget-card .segmented-control button { min-height: 30px; padding: 0 13px; border-radius: 7px; font-size: 12px; }
+.plan-budget-card .segmented-control button[aria-selected="true"] { background: #fff; color: var(--cd-teal-dark); box-shadow: 0 1px 2px rgba(15, 23, 42, .08); }
+.budget-card-toolbar { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px 16px; margin-bottom: 14px; }
+.budget-card-toolbar .budget-hint { margin: 0; }
+.plan-budget-card .plan-cost-note { margin-top: 0; }
 .budget-hint { margin: 0 0 10px; }
 .cost-input { width: 130px; padding: 6px 9px; border: 1px solid var(--cd-border); border-radius: var(--cd-radius); background: #fff; color: var(--cd-ink); font: inherit; font-size: 13px; text-align: right; }
 .cost-input:focus { outline: none; border-color: var(--cd-teal); box-shadow: 0 0 0 3px rgba(14,107,115,.12); }
@@ -529,6 +538,7 @@ input[type="file"]::file-selector-button { border: 1px solid var(--cd-border); b
   .plan-quick-tabs { justify-content: flex-start; }
   .plan-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .plan-section-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
+  .plan-budget-card { padding: 14px; border-radius: 14px; }
   .plan-copy-button { width: 100%; margin-left: 0; }
   .plan-upgrade-button { width: 100%; }
   .btn-engagement, .plan-copy-button { min-height: 44px; }
