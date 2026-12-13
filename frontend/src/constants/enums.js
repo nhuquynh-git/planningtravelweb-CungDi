@@ -11,6 +11,7 @@ export const EXPENSE_SHARE_STATUSES = [
 ];
 export const CREDIT_PACKAGES = ['credits_1', 'credits_10', 'credits_20'];
 export const PAYMENT_METHODS = ['momo', 'bank', 'zalopay'];
+// Loại biến động trong credit_ledger (SPEC §3), dùng cho bộ lọc lịch sử lượt.
 export const CREDIT_LEDGER_TYPES = ['purchase', 'consume_create', 'consume_upgrade', 'refund', 'adjust'];
 
 // Thông báo: enum loại/nhóm/hành động theo backend NotificationService.

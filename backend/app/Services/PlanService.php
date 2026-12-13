@@ -800,7 +800,8 @@ class PlanService
             }
 
             $now = date('Y-m-d H:i:s');
-            (new ExpenseService())->handleMemberDeparture($planId, (int) $member['id'], $now);
+            // true = còn ô chi phí đã phát sinh nên giữ lại lịch sử (AC-CP-07).
+            $hasHistory = (new ExpenseService())->handleMemberDeparture($planId, (int) $member['id'], $now);
             $this->db->table('plan_members')->where('id', $member['id'])->where('status', 'active')->update([
                 'status'  => 'removed',
                 'left_at' => $now,
@@ -959,26 +960,8 @@ class PlanService
             return [];
         }
         $unsettledIds = (new ExpenseService())->unsettledMemberIdsAcrossPlans($memberIds);
-        foreach ($plans as &$plan) {
-            $plan['has_unsettled_costs'] = ($plan['plan_tier'] ?? 'standard') === 'premium'
-                && isset($unsettledIds[(int) $plan['membership_id']]);
-        }
 
-        $memberId = (int) $row['id'];
-        $summary = [
-            'id'           => $memberId,
-            'role'         => $row['role'],
-            'status'       => $row['status'],
-            'joined_at'    => $row['joined_at'],
-            'requested_at' => $row['requested_at'],
-            'left_at'      => $row['left_at'],
-        ];
-        if ($includeUnsettled && $row['status'] === 'active') {
-            $unsettledIds = $this->unsettledMemberIds([$memberId]);
-            $summary['has_unsettled_costs'] = isset($unsettledIds[$memberId]);
-        }
-
-        return $summary;
+        return $unsettledIds;
     }
 
     /** @return list<array<string,mixed>> */
