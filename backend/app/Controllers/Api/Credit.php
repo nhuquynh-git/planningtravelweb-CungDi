@@ -83,6 +83,22 @@ class Credit extends BaseApiController
         });
     }
 
+    /**
+     * POST /api/credits/orders/{id}/claim - khách báo đã chuyển khoản.
+     * Không cộng lượt; chỉ ghi nhận để admin đối soát khi webhook chưa về.
+     */
+    public function claim($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id): ResponseInterface {
+            $user = $this->currentUser();
+
+            return $this->success(
+                $this->service->reportTransferClaim((int) $id, (int) $user['id']),
+                'Đã ghi nhận báo chuyển khoản. Hệ thống sẽ cộng lượt ngay khi nhận được tiền.'
+            );
+        });
+    }
+
     /** GET /api/credits/history - lịch sử mua và dùng lượt. */
     public function history(): ResponseInterface
     {

@@ -140,6 +140,53 @@ final class CreditPaymentTest extends DatabaseTestCase
         $this->assertSame(0, $service->balance($userId));
     }
 
+    public function testCustomerClaimIsRecordedWithoutCrediting(): void
+    {
+        $userId  = $this->createUser();
+        $service = $this->service();
+        $order   = $service->createOrder($userId, 'credits_1', 'bank');
+
+        $result = $service->reportTransferClaim($order['order_id'], $userId);
+
+        $this->assertSame('pending', $result['status'], 'Báo chuyển khoản không tự cộng lượt');
+        $this->assertSame(0, $service->balance($userId));
+        $this->assertNotNull($result['customer_reported_at']);
+        $this->assertSame(1, $result['customer_reported_count']);
+
+        $second = $service->reportTransferClaim($order['order_id'], $userId);
+        $this->assertSame(2, $second['customer_reported_count']);
+        $this->assertSame(2, $this->db->table('credit_payment_logs')
+            ->where('order_id', $order['order_id'])
+            ->where('event', 'customer_claimed')
+            ->countAllResults());
+    }
+
+    public function testCustomerClaimRejectsOtherOwnerAndExpiredOrder(): void
+    {
+        $userId  = $this->createUser();
+        $service = $this->service();
+        $order   = $service->createOrder($userId, 'credits_1', 'bank');
+
+        try {
+            $service->reportTransferClaim($order['order_id'], $this->createUser());
+            $this->fail('Người khác không được báo chuyển khoản hộ');
+        } catch (\RuntimeException $e) {
+            $this->assertSame(403, $e->getCode());
+        }
+
+        $this->db->table('credit_orders')->where('id', $order['order_id'])
+            ->update(['expires_at' => date('Y-m-d H:i:s', time() - 60)]);
+
+        try {
+            $service->reportTransferClaim($order['order_id'], $userId);
+            $this->fail('Đơn quá hạn phải trả 409 thay vì im lặng');
+        } catch (\RuntimeException $e) {
+            $this->assertSame(409, $e->getCode());
+        }
+
+        $this->assertSame(0, $service->balance($userId));
+    }
+
     private function service(): CreditService
     {
         $config = config(Payment::class);

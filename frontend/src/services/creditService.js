@@ -20,5 +20,8 @@ export const creditService = {
 
   cancelOrder: (orderId) => unwrap(api.post(`/credits/orders/${orderId}/cancel`, {})),
 
+  /** Khách báo đã chuyển khoản; backend chỉ ghi nhận, không cộng lượt. */
+  claimTransfer: (orderId) => unwrap(api.post(`/credits/orders/${orderId}/claim`, {})),
+
   history: (page = 1, perPage = 10) => unwrap(api.get(`/credits/history?page=${page}&per_page=${perPage}`)),
 };

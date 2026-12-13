@@ -416,6 +416,22 @@
 .payment-countdown strong { color: var(--cd-teal); font-size: 16px; }
 .payment-countdown.is-expired strong { color: #c2410c; }
 
+.payment-feedback {
+  margin: 12px 0 0;
+  padding: 10px 12px;
+  border-radius: var(--cd-radius);
+  font-size: 11px;
+  line-height: 1.55;
+}
+.payment-feedback.is-info {
+  background: #e8f4f2;
+  color: #135e56;
+}
+.payment-feedback.is-warn {
+  background: #fdeaea;
+  color: #9b1c1c;
+}
+
 .payment-actions {
   display: flex;
   flex-wrap: wrap;

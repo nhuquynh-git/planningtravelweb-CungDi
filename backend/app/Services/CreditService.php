@@ -201,6 +201,60 @@ class CreditService
         return $this->payload($this->findOrder($orderId), true);
     }
 
+    /**
+     * Khách bấm "Tôi đã chuyển khoản" khi webhook chưa về.
+     *
+     * Chỉ ghi nhận báo cáo để admin đối soát sao kê: KHÔNG cộng lượt, KHÔNG tin
+     * lời khách và KHÔNG đổi status đơn. Đơn đã hết hạn/đã trả thì trả 409 kèm
+     * hướng dẫn để khách biết chuyện gì xảy ra thay vì im lặng.
+     *
+     * @return array<string,mixed>
+     */
+    public function reportTransferClaim(int $orderId, int $userId): array
+    {
+        $order = $this->findOrder($orderId);
+        if ((int) $order['user_id'] !== $userId) {
+            throw new \RuntimeException('Bạn không có quyền thao tác trên đơn này', 403);
+        }
+
+        $order = $this->expireIfNeeded($order);
+
+        if ($order['status'] === self::STATUS_SUCCESS) {
+            throw new \RuntimeException('Đơn đã được xác nhận thanh toán, lượt đã được cộng.', 409);
+        }
+        if ($order['status'] !== self::STATUS_PENDING) {
+            throw new \RuntimeException(
+                'Đơn đã hết hạn thanh toán. Nếu bạn đã chuyển tiền, đội ngũ sẽ đối soát sao kê và phản hồi trong 24 giờ.',
+                409
+            );
+        }
+
+        $count = (int) ($order['customer_reported_count'] ?? 0) + 1;
+        $this->db->table('credit_orders')
+            ->where('id', $orderId)
+            ->where('status', self::STATUS_PENDING)
+            ->update([
+                'customer_reported_at'    => date('Y-m-d H:i:s'),
+                'customer_reported_count' => $count,
+                'updated_at'              => date('Y-m-d H:i:s'),
+            ]);
+
+        if ($this->db->affectedRows() > 0) {
+            $this->logPayment(
+                $orderId,
+                'customer_claimed',
+                'pending',
+                null,
+                (string) $order['transaction_ref'],
+                (int) $order['amount_paid'],
+                'Khách báo đã chuyển khoản, chờ đối soát',
+                ['claim_count' => $count]
+            );
+        }
+
+        return $this->payload($this->findOrder($orderId), true);
+    }
+
     /** Lịch sử mua và dùng lượt của một người dùng. */
     public function history(int $userId, int $page, int $perPage): array
     {
@@ -914,6 +968,8 @@ class CreditService
             'seconds_left'    => $status === self::STATUS_PENDING ? max(0, (int) $secondsLeft) : 0,
             'paid_at'         => $order['paid_at'],
             'admin_note'      => $order['admin_note'] ?? null,
+            'customer_reported_at'    => $order['customer_reported_at'] ?? null,
+            'customer_reported_count' => (int) ($order['customer_reported_count'] ?? 0),
             'transfer'        => $order['payment_method'] === 'bank' ? $this->gateway->instruction($order) : null,
         ];
 

@@ -86,6 +86,7 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->get('credits/history', 'Api\Credit::history');
         $routes->get('credits/orders/(:num)', 'Api\Credit::order/$1');
         $routes->post('credits/orders/(:num)/cancel', 'Api\Credit::cancel/$1');
+        $routes->post('credits/orders/(:num)/claim', 'Api\Credit::claim/$1');
         $routes->get('plans/mine', 'Api\Plan::mine');
         $routes->post('plans/invite-preview', 'Api\Plan::previewInvite');
         $routes->post('plans/join', 'Api\Plan::requestToJoin');

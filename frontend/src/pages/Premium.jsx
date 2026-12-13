@@ -122,6 +122,7 @@ export default function Premium() {
   const [cancelling, setCancelling] = useState(false);
   const [copied, setCopied] = useState('');
   const [qrFailed, setQrFailed] = useState(false);
+  const [feedback, setFeedback] = useState(null);
 
   useEffect(() => {
     let active = true;
@@ -152,6 +153,7 @@ export default function Premium() {
     setTick(0);
     setQrFailed(false);
     if (data?.status === 'success') {
+      setFeedback(null);
       setBalance(data.balance ?? null);
       setMessage(`Đã nhận thanh toán. Bạn được cộng ${data.credits} lượt.`);
       fetchCurrentUser();
@@ -173,6 +175,7 @@ export default function Premium() {
   const buy = async (pkg) => {
     setMessage('');
     setError('');
+    setFeedback(null);
     if (!isAuthenticated) {
       navigate('/login');
       return;
@@ -193,12 +196,23 @@ export default function Premium() {
 
   const checkPayment = async () => {
     if (!activeOrder) return;
-    setError('');
     setChecking(true);
     try {
-      await refreshOrder(activeOrder.order_id);
+      const data = await creditService.claimTransfer(activeOrder.order_id);
+      applyOrder(data);
+      if (data.status !== 'success') {
+        const at = new Date().toLocaleTimeString('vi-VN', {
+          hour: '2-digit', minute: '2-digit', second: '2-digit',
+        });
+        setFeedback({
+          tone: 'info',
+          text: `Chưa nhận được tiền cho đơn #${data.order_id} (kiểm tra lúc ${at}). Đã ghi nhận bạn báo chuyển khoản — hệ thống tự cộng lượt ngay khi tiền về và vẫn kiểm tra mỗi 8 giây. Quá 15 phút mà chưa thấy, đơn sẽ chuyển đối soát thủ công trong 24 giờ.`,
+        });
+      }
     } catch (err) {
-      setError(err.message);
+      setFeedback({ tone: 'warn', text: err.message });
+      // Đơn có thể vừa hết hạn/đã thanh toán ở server: đồng bộ lại giao diện.
+      refreshOrder(activeOrder.order_id).catch(() => {});
     } finally {
       setChecking(false);
     }
@@ -206,14 +220,14 @@ export default function Premium() {
 
   const cancelPayment = async () => {
     if (!activeOrder) return;
-    setError('');
+    setFeedback(null);
     setCancelling(true);
     try {
       const data = await creditService.cancelOrder(activeOrder.order_id);
       applyOrder(data);
       setMessage('Đã hủy đơn. Bạn có thể tạo đơn mới.');
     } catch (err) {
-      setError(err.message);
+      setFeedback({ tone: 'warn', text: err.message });
     } finally {
       setCancelling(false);
     }
@@ -355,7 +369,7 @@ export default function Premium() {
               type="button"
               className="payment-close"
               aria-label="Đóng"
-              onClick={() => setActiveOrder(null)}
+              onClick={() => { setActiveOrder(null); setFeedback(null); }}
             >
               <Icon name="close" size={18} />
             </button>
@@ -450,6 +464,10 @@ export default function Premium() {
                     ? <>Còn <strong>{formatCountdown(secondsLeft)}</strong> để hoàn tất. Hệ thống tự xác nhận khi nhận được tiền.</>
                     : <>Đơn đã hết thời gian thanh toán. Bấm kiểm tra để cập nhật trạng thái.</>}
                 </div>
+
+                {feedback && (
+                  <p className={`payment-feedback is-${feedback.tone}`} role="status">{feedback.text}</p>
+                )}
 
                 <div className="payment-actions">
                   <button type="button" className="btn btn-primary" onClick={checkPayment} disabled={checking}>
