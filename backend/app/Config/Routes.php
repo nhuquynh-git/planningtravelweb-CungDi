@@ -111,6 +111,8 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->post('plans/(:num)/routes', 'Api\Plan::addRoute/$1');
         $routes->put('routes/(:num)', 'Api\Plan::updateRoute/$1');
         $routes->delete('routes/(:num)', 'Api\Plan::deleteRoute/$1');
+        $routes->put('routes/(:num)/anchor', 'Api\Plan::setAnchor/$1');
+        $routes->post('routes/(:num)/recalculate-distance', 'Api\Plan::recalculateDistance/$1');
 
         $routes->post('routes/(:num)/items', 'Api\Plan::addItem/$1');
         $routes->put('route-items/(:num)', 'Api\Plan::updateItem/$1');

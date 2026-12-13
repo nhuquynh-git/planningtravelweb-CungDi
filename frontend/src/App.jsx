@@ -17,8 +17,8 @@ import Profile from './pages/Profile';
 import MiniGames from './pages/MiniGames';
 import MiniGameDetail from './pages/MiniGameDetail';
 import Premium from './pages/Premium';
+import PremiumHistory from './pages/PremiumHistory';
 import Notifications from './pages/Notifications';
-import { PremiumHistory } from './pages/Placeholders';
 import './App.css';
 
 function LoadingScreen() {

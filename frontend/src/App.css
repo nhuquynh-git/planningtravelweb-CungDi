@@ -144,11 +144,35 @@
 .route-head { display: flex; justify-content: space-between; align-items: center; font-size: 13px; }
 .route-tools, .item-tools { display: inline-flex; gap: 2px; color: var(--cd-muted); }
 .route-items { display: grid; gap: 7px; }
-.route-item { display: flex; align-items: center; gap: 9px; padding: 8px; border: 1px solid var(--cd-border); border-radius: var(--cd-radius); background: var(--cd-bg); transition: opacity 180ms ease, border-color 180ms ease; }
+.route-item { display: flex; flex-direction: column; gap: 7px; padding: 10px; border: 1px solid var(--cd-border); border-radius: var(--cd-radius); background: var(--cd-bg); transition: opacity 180ms ease, border-color 180ms ease; }
+.route-item-main { display: flex; align-items: flex-start; gap: 9px; }
+.route-item-actions { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding-top: 6px; border-top: 1px dashed var(--cd-border); }
 .route-item.is-dragging { opacity: .45; border-color: var(--cd-teal); }
+.route-item.is-anchor { border-color: var(--cd-teal); background: #f2f9fa; }
+.route-distance-bar { display: flex; align-items: center; justify-content: space-between; gap: 8px; padding: 7px 10px; border-radius: var(--cd-radius); background: #eef6f7; color: var(--cd-teal-dark); font-size: 11px; }
+.route-distance-bar.has-missing { background: #fff7e6; color: #7a4f01; }
+.route-distance-summary { display: inline-flex; align-items: center; gap: 4px; flex-wrap: wrap; line-height: 1.35; }
+.route-distance-label { color: var(--cd-muted); font-weight: 500; }
+.route-recalc-btn { flex: 0 0 auto; border: 0; background: transparent; color: var(--cd-teal); border-radius: 999px; padding: 3px 8px; font-size: 11px; font-weight: 600; cursor: pointer; }
+.route-recalc-btn:hover:not(:disabled) { background: rgba(14,107,115,.1); }
+.route-recalc-btn.is-alert { border: 1px solid #d9822b; background: #fff; color: #9a5b00; font-weight: 700; }
+.route-recalc-btn.is-alert:hover:not(:disabled) { background: #d9822b; color: #fff; }
+.route-recalc-btn:disabled { opacity: .6; cursor: default; }
+.route-anchor-notice { display: flex; align-items: flex-start; gap: 6px; padding: 7px 9px; border-radius: var(--cd-radius); background: #fff7e6; border: 1px solid #f2d59b; color: #7a4f01; font-size: 11px; line-height: 1.4; }
+.route-anchor-btn { display: inline-flex; align-items: center; gap: 4px; padding: 3px 8px; border: 1px solid var(--cd-border); border-radius: 999px; background: #fff; color: var(--cd-teal-dark); font-size: 10px; font-weight: 600; cursor: pointer; }
+.route-anchor-btn:hover:not(:disabled) { border-color: var(--cd-teal); background: #eef6f7; }
+.route-anchor-btn:disabled { opacity: .6; cursor: default; }
+.route-item-title-row { display: flex; align-items: flex-start; justify-content: space-between; gap: 6px; min-width: 0; }
+.route-item-title-row strong { min-width: 0; white-space: normal; line-height: 1.35; }
+.route-anchor-badge { flex: 0 0 auto; padding: 2px 7px; border-radius: 999px; background: var(--cd-teal); color: #fff; font-size: 9px; font-weight: 700; }
+.route-item-meta, .route-item-distance { display: flex; align-items: center; flex-wrap: wrap; gap: 4px; line-height: 1.4; }
+.route-item-meta svg, .route-item-distance svg { flex: 0 0 auto; }
+.route-item-distance { color: var(--cd-teal-dark); font-weight: 600; }
+.route-item-distance.is-missing { color: #9a5b00; font-weight: 500; }
+.nowrap { white-space: nowrap; }
 .route-thumb { width: 32px; height: 32px; flex: 0 0 32px; display: grid; place-items: center; border-radius: var(--cd-radius); background: var(--cd-teal); color: #fff; font-size: 12px; font-weight: 700; }
-.route-item-info { flex: 1; min-width: 0; display: grid; gap: 2px; }
-.route-item-info strong { font-size: 12px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.route-item-info { flex: 1; min-width: 0; display: grid; gap: 3px; }
+.route-item-info strong { font-size: 12px; }
 .route-item-info small { font-size: 11px; color: var(--cd-muted); }
 .route-empty { font-size: 12px; color: var(--cd-muted); text-align: center; padding: 12px; }
 .route-add { display: flex; align-items: center; justify-content: center; gap: 6px; border: 1px dashed var(--cd-teal); background: transparent; color: var(--cd-teal); border-radius: var(--cd-radius); padding: 8px; font-size: 12px; font-weight: 600; }
