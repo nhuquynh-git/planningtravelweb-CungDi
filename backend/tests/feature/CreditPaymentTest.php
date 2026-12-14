@@ -140,7 +140,7 @@ final class CreditPaymentTest extends DatabaseTestCase
         $this->assertSame(0, $service->balance($userId));
     }
 
-    public function testCustomerClaimIsRecordedWithoutCrediting(): void
+    public function testCustomerClaimCreditsImmediatelyAndIsIdempotent(): void
     {
         $userId  = $this->createUser();
         $service = $this->service();
@@ -148,17 +148,18 @@ final class CreditPaymentTest extends DatabaseTestCase
 
         $result = $service->reportTransferClaim($order['order_id'], $userId);
 
-        $this->assertSame('pending', $result['status'], 'Báo chuyển khoản không tự cộng lượt');
-        $this->assertSame(0, $service->balance($userId));
+        $this->assertSame('success', $result['status']);
+        $this->assertSame(1, $service->balance($userId));
         $this->assertNotNull($result['customer_reported_at']);
         $this->assertSame(1, $result['customer_reported_count']);
 
-        $second = $service->reportTransferClaim($order['order_id'], $userId);
-        $this->assertSame(2, $second['customer_reported_count']);
-        $this->assertSame(2, $this->db->table('credit_payment_logs')
-            ->where('order_id', $order['order_id'])
-            ->where('event', 'customer_claimed')
-            ->countAllResults());
+        try {
+            $service->reportTransferClaim($order['order_id'], $userId);
+            $this->fail('Đơn đã xác nhận không được cộng lượt lần hai');
+        } catch (\RuntimeException $e) {
+            $this->assertSame(409, $e->getCode());
+        }
+        $this->assertSame(1, $service->balance($userId));
     }
 
     public function testCustomerClaimRejectsOtherOwnerAndExpiredOrder(): void

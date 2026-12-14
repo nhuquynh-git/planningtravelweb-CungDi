@@ -233,7 +233,7 @@ export default function Premium() {
         });
         setFeedback({
           tone: 'info',
-          text: `Chưa nhận được tiền cho đơn #${data.order_id} (kiểm tra lúc ${at}). Đã ghi nhận bạn báo chuyển khoản — hệ thống tự cộng lượt ngay khi tiền về và vẫn kiểm tra mỗi 8 giây. Quá 15 phút mà chưa thấy, đơn sẽ chuyển đối soát thủ công trong 24 giờ.`,
+          text: `Không thể xác nhận đơn #${data.order_id} lúc ${at}. Vui lòng tải lại trang và thử lại.`,
         });
       }
     } catch (err) {

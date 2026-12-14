@@ -523,12 +523,8 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
 
   const coversPreviewTotal = useMemo(() => {
     if (status !== 'covers_other') return 0;
-    const coveredSum = coveredShareIds.reduce((acc, cid) => {
-      const target = siblingShares.find((s) => s.id === cid);
-      return acc + Number(target?.amount_owed || 0);
-    }, 0);
-    return (owedNum ?? 0) + coveredSum;
-  }, [status, coveredShareIds, siblingShares, owedNum]);
+    return estimatedPerPerson * 2;
+  }, [status, estimatedPerPerson]);
 
   const submit = async (event) => {
     event.preventDefault();
