@@ -360,22 +360,6 @@ class Plan extends BaseApiController
         ], 'Đã sắp xếp lại'));
     }
 
-    /** PUT /api/routes/{id}/anchor - chọn điểm mốc cho route (chỉ Trưởng nhóm). */
-    public function setAnchor($routeId): ResponseInterface
-    {
-        return $this->handle(function () use ($routeId) {
-            $rawId = $this->body()['anchor_item_id'] ?? null;
-            if ((! is_int($rawId) && ! ctype_digit((string) $rawId)) || (int) $rawId < 1) {
-                throw new \RuntimeException('Thiếu điểm mốc hợp lệ', 422);
-            }
-
-            return $this->success(
-                $this->service->setRouteAnchor((int) $routeId, $this->uid(), (int) $rawId),
-                'Đã cập nhật điểm mốc'
-            );
-        });
-    }
-
     /** POST /api/routes/{id}/recalculate-distance - tính lại quãng đường cho route của plan Premium. */
     public function recalculateDistance($routeId): ResponseInterface
     {

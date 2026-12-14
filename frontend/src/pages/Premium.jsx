@@ -35,7 +35,7 @@ const PACKAGE_UI = {
 
 const FEATURES = [
   '1 lượt tạo plan Premium hoặc nâng cấp plan',
-  'Tính quãng đường & thời gian từ điểm mốc',
+  'Tính quãng đường & thời gian giữa các điểm liền kề',
   'Chi phí thực tế và trạng thái đóng tiền',
   'Trợ lý AI trong plan: 40 tin/plan, 15 tin/ngày',
   'Thành viên hưởng quyền lợi, không cần mua',
@@ -45,7 +45,7 @@ const FEATURES = [
 const COMPARISON = [
   ['Tạo plan, route, địa điểm, chi phí dự tính', true, true],
   ['Chi phí thực tế và trạng thái đóng tiền', false, true],
-  ['Tự tính quãng đường, thời gian từ điểm mốc', false, true],
+  ['Tự tính quãng đường, thời gian giữa các điểm liền kề', false, true],
   ['Trợ lý AI trong plan', '5 tin nhắn / plan', '40 tin / plan · 15 tin/ngày'],
   ['Link đặt phòng, vé, di chuyển', true, true],
   ['Xem plan mẫu, bình luận, mini game', true, true],

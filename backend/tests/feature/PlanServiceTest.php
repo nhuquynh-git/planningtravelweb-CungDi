@@ -408,8 +408,15 @@ final class PlanServiceTest extends DatabaseTestCase
         $this->assertNull($storedCopyItem['actual_cost']);
         $this->assertSame('Ghé buổi sáng', $copiedItem['note']);
         $this->assertSame(0, $copyPlan['interactions']['likes']);
-        $this->assertSame(1, (int) $copiedItem['is_anchor']);
-        $this->assertSame((int) $copiedItem['id'], (int) $copyPlan['routes'][0]['anchor_item_id']);
+
+        // Bản sao không chép điểm mốc (đã bỏ) và số liệu quãng đường cũ.
+        $storedCopyItem = $this->db->table('location_items')
+            ->select('is_anchor, distance_from_prev_m, duration_from_prev_min')
+            ->where('id', $copiedItem['id'])->get()->getRowArray();
+        $this->assertSame(0, (int) $storedCopyItem['is_anchor']);
+        $this->assertNull($storedCopyItem['distance_from_prev_m']);
+        $this->assertNull($storedCopyItem['duration_from_prev_min']);
+        $this->assertNull($copyPlan['routes'][0]['anchor_item_id']);
     }
 
     public function testCommentsArePaginatedThreadedAndReportable(): void
@@ -467,6 +474,11 @@ final class PlanServiceTest extends DatabaseTestCase
             'type' => 'resort',
             'visibility' => 'public',
         ]);
+        $createdPublicLocation = $this->createLocation('Địa điểm tổng dự tính');
+        $service->addItem((int) $createdPublic['routes'][0]['id'], $userId, [
+            'location_id' => $createdPublicLocation,
+            'estimated_cost' => 125000,
+        ]);
         $createdPrivate = $service->create($userId, [
             'title' => 'Plan riêng của tôi',
             'destination' => 'Vũng Tàu',
@@ -523,6 +535,7 @@ final class PlanServiceTest extends DatabaseTestCase
             $lists['created'],
             static fn ($row) => (int) $row['id'] === (int) $createdPublic['id']
         ))[0];
+        $this->assertSame(125000, (int) $createdPublicSummary['estimated_total_cost']);
         $createdPrivateSummary = array_values(array_filter(
             $lists['created'],
             static fn ($row) => (int) $row['id'] === (int) $createdPrivate['id']
