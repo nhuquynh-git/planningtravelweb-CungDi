@@ -35,6 +35,13 @@ export const TRAVEL_MODE_LABELS = {
   walking: 'Đi bộ',
 };
 
+// Cụm từ ghép sau "… phút đi …" (VD: "5 phút đi xe máy").
+export const TRAVEL_MODE_PHRASES = {
+  motorbike: 'xe máy',
+  car: 'ô tô',
+  walking: 'bộ',
+};
+
 export const MEMBER_ROLE_LABELS = {
   truong_nhom: 'Trưởng nhóm',
   thanh_vien: 'Thành viên',

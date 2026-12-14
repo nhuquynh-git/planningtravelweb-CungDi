@@ -1089,7 +1089,7 @@ class PlanService
         foreach ($routes as &$route) {
             $route['items'] = $this->db->table('location_items li')
                 ->select(
-                    ($canViewActualCost ? 'li.*' : 'li.id, li.route_id, li.location_id, li.category, li.order_index, li.is_anchor, li.estimated_cost, li.scheduled_time, li.note, li.travel_mode, li.distance_from_anchor_m, li.duration_from_anchor_min')
+                    ($canViewActualCost ? 'li.*' : 'li.id, li.route_id, li.location_id, li.category, li.order_index, li.estimated_cost, li.scheduled_time, li.note, li.travel_mode, li.distance_from_prev_m, li.duration_from_prev_min')
                     . ', l.name AS location_name, l.address, l.lat, l.lng, l.provider_place_id',
                     false
                 )
@@ -1104,8 +1104,8 @@ class PlanService
                 $route['total_distance']         = null;
                 $route['total_duration_minutes'] = null;
                 foreach ($route['items'] as &$routeItem) {
-                    $routeItem['distance_from_anchor_m']   = null;
-                    $routeItem['duration_from_anchor_min'] = null;
+                    $routeItem['distance_from_prev_m']   = null;
+                    $routeItem['duration_from_prev_min'] = null;
                 }
                 unset($routeItem);
             }
@@ -1294,41 +1294,23 @@ class PlanService
                 $sourceItems = $this->db->table('location_items')
                     ->where('route_id', $sourceRoute['id'])
                     ->orderBy('order_index', 'asc')->get()->getResultArray();
-                $anchorId = (int) ($sourceRoute['anchor_item_id'] ?? 0);
-                if ($anchorId === 0) {
-                    foreach ($sourceItems as $sourceItem) {
-                        if (! empty($sourceItem['is_anchor'])) {
-                            $anchorId = (int) $sourceItem['id'];
-                            break;
-                        }
-                    }
-                }
-                $itemIds = [];
                 foreach ($sourceItems as $sourceItem) {
-                    $newItemId = $this->items->insert([
+                    if (! $this->items->insert([
                         'route_id'       => $newRouteId,
                         'location_id'    => $sourceItem['location_id'],
                         'category'       => $sourceItem['category'],
                         'order_index'    => $sourceItem['order_index'],
-                        'is_anchor'      => ! empty($sourceItem['is_anchor']) || (int) $sourceItem['id'] === $anchorId,
                         'estimated_cost' => $sourceItem['estimated_cost'],
                         'actual_cost'    => null,
                         'scheduled_time' => $sourceItem['scheduled_time'] ?? null,
                         'note'           => $sourceItem['note'] ?? null,
                         'travel_mode'    => $sourceItem['travel_mode'] ?? 'motorbike',
-                        'distance_from_anchor_m' => null,
-                        'duration_from_anchor_min' => null,
+                        'distance_from_prev_m'   => null,
+                        'duration_from_prev_min' => null,
                         'created_at'     => $now,
-                    ], true);
-                    if (! $newItemId) {
+                    ])) {
                         throw new \RuntimeException('Không thể sao chép địa điểm', 500);
                     }
-                    $newItemId = (int) $newItemId;
-                    $itemIds[(int) $sourceItem['id']] = $newItemId;
-                }
-
-                if ($anchorId > 0 && isset($itemIds[$anchorId])) {
-                    $this->routes->update($newRouteId, ['anchor_item_id' => $itemIds[$anchorId]]);
                 }
             }
 
@@ -1702,20 +1684,15 @@ class PlanService
             ->select('id, owner_user_id, owner_id, title, plan_tier')
             ->where('id', $planId)->get()->getRowArray();
         $isPremium = $plan !== null && ($plan['plan_tier'] ?? 'standard') === 'premium';
-        $isAnchor  = ! empty($data['is_anchor']);
         $now = date('Y-m-d H:i:s');
 
         $this->db->transBegin();
         try {
-            if ($isAnchor) {
-                $this->db->table('location_items')->where('route_id', $routeId)->update(['is_anchor' => 0]);
-            }
             $id = $this->items->insert([
                 'route_id'       => $routeId,
                 'location_id'    => $locationId,
                 'category'       => $data['category'] ?? 'an_uong',
                 'order_index'    => (int) ($data['order_index'] ?? $this->nextOrder($routeId)),
-                'is_anchor'      => $isAnchor ? 1 : 0,
                 'estimated_cost' => (int) ($data['estimated_cost'] ?? 0),
                 'actual_cost'    => $actualCost,
                 'scheduled_time' => $data['scheduled_time'] ?? null,
@@ -1725,13 +1702,6 @@ class PlanService
             ], true);
             if (! $id) {
                 throw new \RuntimeException('Không thể thêm địa điểm vào route', 500);
-            }
-
-            if ($isAnchor) {
-                $this->db->table('routes')->where('id', $routeId)->update([
-                    'anchor_item_id' => (int) $id,
-                    'updated_at'     => $now,
-                ]);
             }
 
             if ($isPremium) {
@@ -1782,11 +1752,7 @@ class PlanService
             $data['actual_cost'] = ExpenseCalculator::parseNonNegativeInt($data['actual_cost'], 'Chi phí thực tế', true);
         }
 
-        $now              = date('Y-m-d H:i:s');
-        $wasAnchor        = ! empty($item['is_anchor']) || (int) ($route['anchor_item_id'] ?? 0) === $itemId;
-        $hasAnchorField   = array_key_exists('is_anchor', $data);
-        $wantsAnchor      = $hasAnchorField ? ! empty($data['is_anchor']) : $wasAnchor;
-
+        $now  = date('Y-m-d H:i:s');
         $patch = [];
         foreach ([
             'category', 'order_index', 'estimated_cost', 'actual_cost',
@@ -1796,34 +1762,10 @@ class PlanService
                 $patch[$field] = $data[$field];
             }
         }
-        if ($hasAnchorField) {
-            $patch['is_anchor'] = $wantsAnchor ? 1 : 0;
-        }
 
-        $this->db->transBegin();
-        try {
-            if ($hasAnchorField && $wantsAnchor) {
-                $this->db->table('location_items')->where('route_id', $routeId)->update(['is_anchor' => 0]);
-                $this->db->table('routes')->where('id', $routeId)->update([
-                    'anchor_item_id' => $itemId,
-                    'updated_at'     => $now,
-                ]);
-            } elseif ($hasAnchorField && ! $wantsAnchor && $wasAnchor) {
-                $this->db->table('routes')->where('id', $routeId)->update([
-                    'anchor_item_id' => null,
-                    'updated_at'     => $now,
-                ]);
-            }
-
-            if ($patch !== []) {
-                $patch['updated_at'] = $now;
-                $this->db->table('location_items')->where('id', $itemId)->update($patch);
-            }
-
-            $this->db->transCommit();
-        } catch (\Throwable $e) {
-            $this->db->transRollback();
-            throw $e;
+        if ($patch !== []) {
+            $patch['updated_at'] = $now;
+            $this->db->table('location_items')->where('id', $itemId)->update($patch);
         }
 
         $plan = $this->db->table('plans')
@@ -1832,8 +1774,7 @@ class PlanService
         $isPremium = $plan !== null && ($plan['plan_tier'] ?? 'standard') === 'premium';
 
         if ($isPremium) {
-            $distanceInputsChanged = ($hasAnchorField && $wantsAnchor !== $wasAnchor)
-                || (array_key_exists('travel_mode', $data) && (string) $data['travel_mode'] !== (string) ($item['travel_mode'] ?? 'motorbike'))
+            $distanceInputsChanged = (array_key_exists('travel_mode', $data) && (string) $data['travel_mode'] !== (string) ($item['travel_mode'] ?? 'motorbike'))
                 || (array_key_exists('order_index', $data) && (int) $data['order_index'] !== (int) ($item['order_index'] ?? 0));
             if ($distanceInputsChanged) {
                 $this->recalculateSingleRoute($routeId);
@@ -1850,7 +1791,11 @@ class PlanService
         return $this->items->find($itemId) ?? [];
     }
 
-    /** @return array{reassigned_anchor:bool,deleted_anchor:bool,needs_anchor:bool} */
+    /**
+     * Xóa địa điểm khỏi route. Plan Premium tự tính lại các chặng liền kề còn lại.
+     *
+     * @return array{route_id:int,items_left:int,distance:array<string,mixed>|null}
+     */
     public function deleteItem(int $itemId, int $userId): array
     {
         $item = $this->items->find($itemId);
@@ -1861,44 +1806,23 @@ class PlanService
         $route     = $this->routes->find($routeId);
         $planId    = (int) $route['plan_id'];
         $this->assertOwner($planId, $userId);
-        $wasAnchor = ! empty($item['is_anchor']) || (int) ($route['anchor_item_id'] ?? 0) === $itemId;
-        $now       = date('Y-m-d H:i:s');
 
         $this->items->delete($itemId);
 
         $remainingCount = (int) $this->db->table('location_items')->where('route_id', $routeId)->countAllResults();
 
-        // SPEC §6: Xóa điểm mốc -> bắt chọn mốc mới (không tự chọn mốc thay TN), xóa số liệu quãng đường cũ.
-        if ($wasAnchor) {
-            $this->db->table('routes')->where('id', $routeId)->update([
-                'anchor_item_id'         => null,
-                'total_distance'         => 0,
-                'total_duration_minutes' => 0,
-                'updated_at'             => $now,
-            ]);
-            if ($remainingCount > 0) {
-                $this->db->table('location_items')->where('route_id', $routeId)->update([
-                    'is_anchor'                => 0,
-                    'distance_from_anchor_m'   => null,
-                    'duration_from_anchor_min' => null,
-                    'updated_at'               => $now,
-                ]);
-            }
-        }
-
         $plan = $this->db->table('plans')->select('plan_tier')->where('id', $planId)->get()->getRowArray();
         $isPremium = ($plan['plan_tier'] ?? 'standard') === 'premium';
+        $distance = null;
         if ($isPremium) {
             (new ExpenseService())->recalculatePlanActualTotal($planId);
-            if (! $wasAnchor) {
-                $this->recalculateSingleRoute($routeId);
-            }
+            $distance = $this->recalculateSingleRoute($routeId);
         }
 
         return [
-            'reassigned_anchor' => false,
-            'deleted_anchor'    => $wasAnchor,
-            'needs_anchor'      => $wasAnchor && $remainingCount > 0,
+            'route_id'   => $routeId,
+            'items_left' => $remainingCount,
+            'distance'   => $distance,
         ];
     }
 
@@ -1926,62 +1850,6 @@ class PlanService
 
         return $this->db->table('location_items')->where('route_id', $routeId)
             ->orderBy('order_index', 'asc')->get()->getResultArray();
-    }
-
-    /**
-     * Chọn điểm mốc cho một route (chỉ Trưởng nhóm). Nếu plan là Premium thì tự tính lại quãng đường qua OSRM.
-     *
-     * @return array<string,mixed>
-     */
-    public function setRouteAnchor(int $routeId, int $userId, int $itemId): array
-    {
-        $route = $this->routes->find($routeId);
-        if ($route === null) {
-            throw new \RuntimeException('Không tìm thấy route', 404);
-        }
-        $planId = (int) $route['plan_id'];
-        $this->assertOwner($planId, $userId);
-
-        $item = $this->db->table('location_items')
-            ->where('id', $itemId)
-            ->where('route_id', $routeId)
-            ->get()->getRowArray();
-        if ($item === null) {
-            throw new \RuntimeException('Không tìm thấy địa điểm trong route', 404);
-        }
-
-        $now = date('Y-m-d H:i:s');
-        $this->db->transBegin();
-        try {
-            $this->db->table('location_items')->where('route_id', $routeId)->update([
-                'is_anchor'  => 0,
-                'updated_at' => $now,
-            ]);
-            $this->db->table('location_items')->where('id', $itemId)->update([
-                'is_anchor'  => 1,
-                'updated_at' => $now,
-            ]);
-            $this->db->table('routes')->where('id', $routeId)->update([
-                'anchor_item_id' => $itemId,
-                'updated_at'     => $now,
-            ]);
-            $this->db->transCommit();
-        } catch (\Throwable $e) {
-            $this->db->transRollback();
-            throw $e;
-        }
-
-        $plan = $this->db->table('plans')->select('plan_tier')->where('id', $planId)->get()->getRowArray();
-        $distance = null;
-        if (($plan['plan_tier'] ?? 'standard') === 'premium') {
-            $distance = $this->recalculateSingleRoute($routeId);
-        }
-
-        return [
-            'route_id'       => $routeId,
-            'anchor_item_id' => $itemId,
-            'distance'       => $distance,
-        ];
     }
 
     /**
@@ -2049,30 +1917,18 @@ class PlanService
     // ---------------------------------------------------------------- helpers
 
     /**
-     * Tính lại quãng đường & thời gian từ điểm mốc cho các route sau khi nâng cấp Premium (SPEC §7.2, AC-UP-04/09).
-     * Chạy ngoài transaction: lỗi tính toán chỉ được ghi nhận trong kết quả trả về, không làm hỏng nâng cấp.
-     *
-     * @return array{
-     *   status:string,
-     *   calculated_routes:int,
-     *   routes_without_anchor:list<array{id:int,name:string,day_number:int}>,
-     *   failed_routes:list<array{id:int,name:string,day_number:int,reason:string}>,
-     *   needs_anchor_prompt:bool,
-     *   has_error:bool
-     * }
-     */
-    /**
-     * Tính lại quãng đường & thời gian di chuyển cho 1 route từ điểm mốc qua OSRM.
-     * Lỗi từng địa điểm sẽ đặt distance/duration về NULL để UI báo "Chưa tính quãng đường" và cho tính lại.
+     * Tính lại quãng đường & thời gian di chuyển cho 1 route qua OSRM.
+     * Mỗi địa điểm lưu chặng từ địa điểm liền trước tới nó (US-18):
+     * địa điểm đầu route là điểm bắt đầu nên distance/duration = NULL.
+     * Lỗi từng chặng sẽ đặt distance/duration của điểm đích về NULL để UI báo
+     * "Chưa tính quãng đường" và cho tính lại; tổng route = tổng các chặng tính được.
      *
      * @return array{
      *   route_id:int,
-     *   anchor_item_id:int|null,
      *   total_distance:float,
      *   total_duration_minutes:int,
-     *   calculated_items:int,
+     *   calculated_segments:int,
      *   failed_items:list<array{item_id:int,reason:string}>,
-     *   needs_anchor:bool,
      *   has_error:bool
      * }
      */
@@ -2082,27 +1938,25 @@ class PlanService
         if ($route === null) {
             return [
                 'route_id'               => $routeId,
-                'anchor_item_id'         => null,
                 'total_distance'         => 0.0,
                 'total_duration_minutes' => 0,
-                'calculated_items'       => 0,
+                'calculated_segments'    => 0,
                 'failed_items'           => [],
-                'needs_anchor'           => false,
                 'has_error'              => false,
             ];
         }
 
         $now   = date('Y-m-d H:i:s');
         $items = $this->db->table('location_items li')
-            ->select('li.id, li.is_anchor, li.travel_mode, li.order_index, l.lat, l.lng')
+            ->select('li.id, li.travel_mode, li.order_index, l.lat, l.lng')
             ->join('locations l', 'l.id = li.location_id')
             ->where('li.route_id', $routeId)
             ->orderBy('li.order_index', 'asc')
+            ->orderBy('li.id', 'asc')
             ->get()->getResultArray();
 
         if ($items === []) {
             $this->db->table('routes')->where('id', $routeId)->update([
-                'anchor_item_id'         => null,
                 'total_distance'         => 0,
                 'total_duration_minutes' => 0,
                 'updated_at'             => $now,
@@ -2110,81 +1964,45 @@ class PlanService
 
             return [
                 'route_id'               => $routeId,
-                'anchor_item_id'         => null,
                 'total_distance'         => 0.0,
                 'total_duration_minutes' => 0,
-                'calculated_items'       => 0,
+                'calculated_segments'    => 0,
                 'failed_items'           => [],
-                'needs_anchor'           => false,
                 'has_error'              => false,
             ];
         }
 
-        $anchor = $this->resolveRouteAnchor($route, $items);
-        if ($anchor === null) {
-            $this->db->table('routes')->where('id', $routeId)->update([
-                'anchor_item_id'         => null,
-                'total_distance'         => 0,
-                'total_duration_minutes' => 0,
-                'updated_at'             => $now,
-            ]);
-            $this->db->table('location_items')->where('route_id', $routeId)->update([
-                'distance_from_anchor_m'   => null,
-                'duration_from_anchor_min' => null,
-                'updated_at'               => $now,
-            ]);
+        // Điểm đầu route không có chặng trước: xóa số liệu cũ nếu nó vừa được dời lên đầu.
+        $this->db->table('location_items')->where('id', (int) $items[0]['id'])->update([
+            'distance_from_prev_m'   => null,
+            'duration_from_prev_min' => null,
+            'updated_at'             => $now,
+        ]);
 
-            return [
-                'route_id'               => $routeId,
-                'anchor_item_id'         => null,
-                'total_distance'         => 0.0,
-                'total_duration_minutes' => 0,
-                'calculated_items'       => 0,
-                'failed_items'           => [],
-                'needs_anchor'           => true,
-                'has_error'              => false,
-            ];
-        }
+        $totalMeters        = 0;
+        $totalMinutes       = 0;
+        $calculatedSegments = 0;
+        $failedItems        = [];
 
-        $anchorId = (int) $anchor['id'];
-        if ((int) ($route['anchor_item_id'] ?? 0) !== $anchorId) {
-            $this->db->table('routes')->where('id', $routeId)->update([
-                'anchor_item_id' => $anchorId,
-                'updated_at'     => $now,
-            ]);
-        }
-
-        $totalMeters     = 0;
-        $totalMinutes    = 0;
-        $calculatedItems = 0;
-        $failedItems     = [];
-
-        foreach ($items as $item) {
-            $itemId = (int) $item['id'];
-            if ($itemId === $anchorId) {
-                $this->db->table('location_items')->where('id', $itemId)->update([
-                    'distance_from_anchor_m'   => 0,
-                    'duration_from_anchor_min' => 0,
-                    'updated_at'               => $now,
-                ]);
-                $calculatedItems++;
-                continue;
-            }
+        for ($index = 1, $count = count($items); $index < $count; $index++) {
+            $from   = $items[$index - 1];
+            $to     = $items[$index];
+            $itemId = (int) $to['id'];
 
             try {
-                $segment = $this->calculateSegmentDistance($anchor, $item, $route);
+                $segment = $this->calculateSegmentDistance($from, $to, $route);
                 $distM   = max(0, (int) ($segment['distance_m'] ?? 0));
                 $durMin  = max(0, (int) ($segment['duration_min'] ?? 0));
 
                 $this->db->table('location_items')->where('id', $itemId)->update([
-                    'distance_from_anchor_m'   => $distM,
-                    'duration_from_anchor_min' => $durMin,
-                    'updated_at'               => $now,
+                    'distance_from_prev_m'   => $distM,
+                    'duration_from_prev_min' => $durMin,
+                    'updated_at'             => $now,
                 ]);
 
                 $totalMeters  += $distM;
                 $totalMinutes += $durMin;
-                $calculatedItems++;
+                $calculatedSegments++;
             } catch (\Throwable $e) {
                 log_message('warning', sprintf(
                     'Không tính được quãng đường cho route=%d item=%d: %s',
@@ -2193,9 +2011,9 @@ class PlanService
                     $e->getMessage()
                 ));
                 $this->db->table('location_items')->where('id', $itemId)->update([
-                    'distance_from_anchor_m'   => null,
-                    'duration_from_anchor_min' => null,
-                    'updated_at'               => $now,
+                    'distance_from_prev_m'   => null,
+                    'duration_from_prev_min' => null,
+                    'updated_at'             => $now,
                 ]);
                 $failedItems[] = [
                     'item_id' => $itemId,
@@ -2213,25 +2031,22 @@ class PlanService
 
         return [
             'route_id'               => $routeId,
-            'anchor_item_id'         => $anchorId,
             'total_distance'         => $totalDistanceKm,
             'total_duration_minutes' => $totalMinutes,
-            'calculated_items'       => $calculatedItems,
+            'calculated_segments'    => $calculatedSegments,
             'failed_items'           => $failedItems,
-            'needs_anchor'           => false,
             'has_error'              => $failedItems !== [],
         ];
     }
 
     /**
-     * Tính lại quãng đường cho toàn bộ route của plan sau khi nâng cấp Premium.
+     * Tính lại quãng đường cho toàn bộ route của plan sau khi nâng cấp Premium (SPEC §7.2, AC-UP-04/09).
+     * Chạy ngoài transaction: lỗi tính toán chỉ được ghi nhận trong kết quả trả về, không làm hỏng nâng cấp.
      *
      * @return array{
      *   status:string,
      *   calculated_routes:int,
-     *   routes_without_anchor:list<array{id:int,name:string,day_number:int}>,
      *   failed_routes:list<array{id:int,name:string,day_number:int,reason:string}>,
-     *   needs_anchor_prompt:bool,
      *   has_error:bool
      * }
      */
@@ -2240,10 +2055,9 @@ class PlanService
         $routes = $this->routes->where('plan_id', $planId)
             ->orderBy('day_number', 'asc')->orderBy('order_index', 'asc')->findAll();
 
-        $calculatedRoutes    = 0;
-        $routesWithItems     = 0;
-        $routesWithoutAnchor = [];
-        $failedRoutes        = [];
+        $calculatedRoutes = 0;
+        $routesWithItems  = 0;
+        $failedRoutes     = [];
 
         foreach ($routes as $route) {
             $routeId   = (int) $route['id'];
@@ -2260,10 +2074,6 @@ class PlanService
             $routesWithItems++;
 
             $result = $this->recalculateSingleRoute($routeId);
-            if ($result['needs_anchor']) {
-                $routesWithoutAnchor[] = $routeMeta;
-                continue;
-            }
             if ($result['has_error']) {
                 $failedRoutes[] = $routeMeta + [
                     'reason' => (string) ($result['failed_items'][0]['reason'] ?? 'Không thể tính quãng đường'),
@@ -2277,59 +2087,31 @@ class PlanService
             $status = 'no_routes';
         } elseif ($failedRoutes !== []) {
             $status = $calculatedRoutes > 0 ? 'partial_failed' : 'failed';
-        } elseif ($routesWithoutAnchor !== []) {
-            $status = $calculatedRoutes > 0 ? 'partial_needs_anchor' : 'needs_anchor';
         } else {
             $status = 'calculated';
         }
 
         return [
-            'status'                => $status,
-            'calculated_routes'     => $calculatedRoutes,
-            'routes_without_anchor' => $routesWithoutAnchor,
-            'failed_routes'         => $failedRoutes,
-            'needs_anchor_prompt'   => $routesWithoutAnchor !== [],
-            'has_error'             => $failedRoutes !== [],
+            'status'            => $status,
+            'calculated_routes' => $calculatedRoutes,
+            'failed_routes'     => $failedRoutes,
+            'has_error'         => $failedRoutes !== [],
         ];
     }
 
     /**
-     * @param array<string,mixed> $route
-     * @param list<array<string,mixed>> $items
-     * @return array<string,mixed>|null
-     */
-    private function resolveRouteAnchor(array $route, array $items): ?array
-    {
-        $anchorId = (int) ($route['anchor_item_id'] ?? 0);
-        if ($anchorId > 0) {
-            foreach ($items as $item) {
-                if ((int) $item['id'] === $anchorId) {
-                    return $item;
-                }
-            }
-        }
-
-        foreach ($items as $item) {
-            if (! empty($item['is_anchor'])) {
-                return $item;
-            }
-        }
-
-        return null;
-    }
-
-    /**
-     * Tính khoảng cách/thời gian từ điểm mốc tới 1 địa điểm qua OSRM (OpenStreetMap).
+     * Tính khoảng cách/thời gian của chặng từ địa điểm liền trước tới địa điểm hiện tại qua OSRM (OpenStreetMap).
+     * Phương tiện của chặng là travel_mode của địa điểm đích.
      *
-     * @param array<string,mixed> $anchor
-     * @param array<string,mixed> $item
+     * @param array<string,mixed> $from
+     * @param array<string,mixed> $to
      * @param array<string,mixed> $route
      * @return array{distance_m:int,duration_min:int}
      */
-    private function calculateSegmentDistance(array $anchor, array $item, array $route): array
+    private function calculateSegmentDistance(array $from, array $to, array $route): array
     {
         if ($this->distanceCalculator !== null) {
-            $custom = ($this->distanceCalculator)($anchor, $item, $route);
+            $custom = ($this->distanceCalculator)($from, $to, $route);
             if (! is_array($custom) || ! isset($custom['distance_m'], $custom['duration_min'])) {
                 throw new \RuntimeException('Dữ liệu quãng đường trả về không hợp lệ');
             }
@@ -2340,7 +2122,7 @@ class PlanService
             ];
         }
 
-        return $this->osrm->calculate($anchor, $item);
+        return $this->osrm->calculate($from, $to);
     }
 
     /** Chuẩn hóa/validate idempotency_key phía client gửi khi tạo plan (8–64 ký tự). */

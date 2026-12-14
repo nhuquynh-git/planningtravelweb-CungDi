@@ -99,7 +99,7 @@ frontend/src/
 
 - Bảng: số nhiều `snake_case` (`users`, `plans`, `plan_members`, `ai_messages`). Cột: `snake_case`.
 - Giá trị enum: **dùng đúng** SPEC §3 ở DB, API và React; không tự đổi tên/thêm giá trị.
-- Từ điển Việt–Anh (SPEC §3): Trưởng nhóm=`truong_nhom`, Thành viên=`thanh_vien`, lượt=`credit`, điểm mốc=`anchor`, ô chi phí=`expense share`, plan mẫu=`public plan`/`sample plan`, plan nháp=`AI draft`.
+- Từ điển Việt–Anh (SPEC §3): Trưởng nhóm=`truong_nhom`, Thành viên=`thanh_vien`, lượt=`credit`, chặng liền kề=`segment`, ô chi phí=`expense share`, plan mẫu=`public plan`/`sample plan`, plan nháp=`AI draft`.
 - Comment/tài liệu tiếng Việt; identifier tiếng Anh.
 
 ---
@@ -225,7 +225,7 @@ Frontend: dùng **một** file hằng số dùng chung `frontend/src/constants/e
 | Plan mẫu | 04–06 | plans, plan_likes, plan_saves, plan_comments, plan_shares |
 | Plan/route | 07–12 | plans, routes, location_items, locations, location_reviews |
 | Chi phí | 13–17 | location_items, expense_shares |
-| Quãng đường | 18 | routes.anchor_item_id, location_items.*_from_anchor_* |
+| Quãng đường | 18 | location_items.distance_from_prev_m, duration_from_prev_min |
 | Mini game | 19 | mini_games, mini_game_tags, affiliate_links |
 | Lượt Premium | 20–23 | credit_orders, credit_ledger, users.premium_credits, plans.* |
 | AI | 24–26 (27 để sau) | ai_* |

@@ -26,25 +26,26 @@ class OsrmDistanceService
     }
 
     /**
-     * Tính quãng đường (mét) và thời gian (phút) từ điểm mốc tới địa điểm đích.
+     * Tính quãng đường (mét) và thời gian (phút) của chặng từ địa điểm liền trước ($from)
+     * tới địa điểm hiện tại ($to). Phương tiện lấy theo travel_mode của điểm đích.
      *
-     * @param array<string,mixed> $anchor
-     * @param array<string,mixed> $item
+     * @param array<string,mixed> $from
+     * @param array<string,mixed> $to
      * @return array{distance_m:int,duration_min:int}
      */
-    public function calculate(array $anchor, array $item): array
+    public function calculate(array $from, array $to): array
     {
-        if (! isset($anchor['lat'], $anchor['lng'], $item['lat'], $item['lng'])
-            || ! is_numeric($anchor['lat']) || ! is_numeric($anchor['lng'])
-            || ! is_numeric($item['lat']) || ! is_numeric($item['lng'])) {
+        if (! isset($from['lat'], $from['lng'], $to['lat'], $to['lng'])
+            || ! is_numeric($from['lat']) || ! is_numeric($from['lng'])
+            || ! is_numeric($to['lat']) || ! is_numeric($to['lng'])) {
             throw new \RuntimeException('Thiếu tọa độ địa điểm để tính quãng đường', 422);
         }
 
-        $fromLat = (float) $anchor['lat'];
-        $fromLng = (float) $anchor['lng'];
-        $toLat   = (float) $item['lat'];
-        $toLng   = (float) $item['lng'];
-        $mode    = $this->normalizeTravelMode((string) ($item['travel_mode'] ?? 'motorbike'));
+        $fromLat = (float) $from['lat'];
+        $fromLng = (float) $from['lng'];
+        $toLat   = (float) $to['lat'];
+        $toLng   = (float) $to['lng'];
+        $mode    = $this->normalizeTravelMode((string) ($to['travel_mode'] ?? 'motorbike'));
 
         if (abs($fromLat - $toLat) < 1e-6 && abs($fromLng - $toLng) < 1e-6) {
             return ['distance_m' => 0, 'duration_min' => 0];

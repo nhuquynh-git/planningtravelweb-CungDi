@@ -259,8 +259,15 @@ final class PlanServiceTest extends DatabaseTestCase
         $this->assertNull($storedCopyItem['actual_cost']);
         $this->assertSame('Ghé buổi sáng', $copiedItem['note']);
         $this->assertSame(0, $copyPlan['interactions']['likes']);
-        $this->assertSame(1, (int) $copiedItem['is_anchor']);
-        $this->assertSame((int) $copiedItem['id'], (int) $copyPlan['routes'][0]['anchor_item_id']);
+
+        // Bản sao không chép điểm mốc (đã bỏ) và số liệu quãng đường cũ.
+        $storedCopyItem = $this->db->table('location_items')
+            ->select('is_anchor, distance_from_prev_m, duration_from_prev_min')
+            ->where('id', $copiedItem['id'])->get()->getRowArray();
+        $this->assertSame(0, (int) $storedCopyItem['is_anchor']);
+        $this->assertNull($storedCopyItem['distance_from_prev_m']);
+        $this->assertNull($storedCopyItem['duration_from_prev_min']);
+        $this->assertNull($copyPlan['routes'][0]['anchor_item_id']);
     }
 
     public function testCommentsArePaginatedThreadedAndReportable(): void
