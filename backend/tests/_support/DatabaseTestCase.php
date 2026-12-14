@@ -23,6 +23,7 @@ abstract class DatabaseTestCase extends CIUnitTestCase
     protected function setUp(): void
     {
         $this->assertIsolatedTestDatabase();
+        $this->clearCityMigrationData();
         parent::setUp();
     }
 
@@ -46,5 +47,23 @@ abstract class DatabaseTestCase extends CIUnitTestCase
     protected function assertIsolatedTestDatabase(): void
     {
         DatabaseIsolation::assertSafe(config(Database::class));
+    }
+
+    private function clearCityMigrationData(): void
+    {
+        $db = Database::connect('tests');
+        if ($db->tableExists('location_items') && $db->fieldExists('city_geoname_id', 'location_items')) {
+            $db->table('location_items')
+                ->where('city_geoname_id IS NOT NULL', null, false)
+                ->update(['city_geoname_id' => null]);
+        }
+        if ($db->tableExists('plans') && $db->fieldExists('destination_city_id', 'plans')) {
+            $db->table('plans')
+                ->where('destination_city_id IS NOT NULL', null, false)
+                ->update(['destination_city_id' => null]);
+        }
+        if ($db->tableExists('cities')) {
+            $db->table('cities')->emptyTable();
+        }
     }
 }

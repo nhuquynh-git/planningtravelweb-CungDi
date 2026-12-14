@@ -5,6 +5,7 @@ export const CATEGORIES = ['di_chuyen', 'noi_o', 'an_uong', 'ca_phe', 'vui_choi'
 export const TRAVEL_MODES = ['motorbike', 'car', 'walking'];
 export const MEMBER_ROLES = ['truong_nhom', 'thanh_vien'];
 export const PLAN_MEMBER_STATUSES = ['pending', 'active', 'left', 'removed', 'rejected', 'cancelled'];
+export const LOCATION_REVIEW_STATUSES = ['visible', 'hidden', 'deleted', 'pending', 'rejected'];
 export const PLAN_TIERS = ['standard', 'premium'];
 export const EXPENSE_SHARE_STATUSES = [
   'unpaid', 'paid', 'covers_other', 'covered', 'advanced', 'short', 'waived',
@@ -20,6 +21,8 @@ export const NOTIFICATION_TYPES = [
   'plan_like', 'plan_comment', 'comment_reply', 'join_request', 'join_accepted',
   'join_rejected', 'member_removed', 'member_left', 'cost_updated',
   'saved_plan_unavailable', 'plan_upgraded', 'plan_deleted', 'credit_refunded',
-  'plan_updated', 'plan_hidden', 'credit_purchased',
+  'plan_updated', 'plan_hidden', 'credit_purchased', 'location_submission_pending',
+  'location_submission_approved', 'location_submission_rejected', 'location_review_pending',
+  'location_review_approved', 'location_review_rejected',
 ];
-export const NOTIFICATION_ACTIONS = ['join_request', 'open_plan', 'view_cost', 'unsave', 'open_premium'];
+export const NOTIFICATION_ACTIONS = ['join_request', 'open_plan', 'view_cost', 'unsave', 'open_premium', 'open_moderation'];

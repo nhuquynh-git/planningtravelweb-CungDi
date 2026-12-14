@@ -2,8 +2,10 @@ import { useEffect, useRef, useState } from 'react';
 import { useLocation, useNavigate } from 'react-router-dom';
 import Icon from '../components/Icons';
 import { Modal } from '../components';
+import CityPicker from '../components/CityPicker';
 import { useAuth } from '../contexts/AuthContext';
 import { planService } from '../services/planService';
+import { cityLabel, cityService } from '../services/cityService';
 import { PLAN_TIERS, PLAN_TYPES, VISIBILITIES } from '../constants/enums';
 import { PLAN_TIER_LABELS, PLAN_TYPE_LABELS, VISIBILITY_LABELS } from '../constants/labels';
 import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
@@ -37,6 +39,7 @@ export default function PlanCreate() {
   // Khôi phục nháp ngay ở khởi tạo state (tránh gọi setState trong useEffect và an toàn với StrictMode).
   const [initialDraft] = useState(() => loadPlanCreateDraft(user?.id));
   const [form, setForm] = useState(() => initialDraft?.form ?? EMPTY_PLAN_FORM);
+  const [selectedCity, setSelectedCity] = useState(null);
   const [photoReminder, setPhotoReminder] = useState(() => Boolean(initialDraft?.hadPhoto));
   const [notice, setNotice] = useState(() => {
     const purchased = location.state?.creditPurchased;
@@ -63,6 +66,15 @@ export default function PlanCreate() {
     fetchCurrentUser();
   }, [fetchCurrentUser]);
 
+  useEffect(() => {
+    if (!form.destination_city_id) return;
+    let active = true;
+    cityService.get(form.destination_city_id)
+      .then((city) => { if (active) setSelectedCity(city); })
+      .catch((err) => { if (active) setError(err.message); });
+    return () => { active = false; };
+  }, [form.destination_city_id]);
+
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
   const isOutOfCredits = credits !== undefined && credits < 1;
@@ -78,6 +90,23 @@ export default function PlanCreate() {
       return next;
     });
     if (error) setError('');
+  };
+
+  const selectCity = (city) => {
+    idempotencyKeyRef.current = generateIdempotencyKey();
+    setSelectedCity(city);
+    setForm((previous) => ({
+      ...previous,
+      destination: city ? cityLabel(city) : '',
+      destination_city_id: city ? String(city.id) : '',
+    }));
+    setFieldErrors((previous) => {
+      if (!previous.destination) return previous;
+      const next = { ...previous };
+      delete next.destination;
+      return next;
+    });
+    setError('');
   };
 
   const choosePhoto = (event) => {
@@ -217,17 +246,16 @@ export default function PlanCreate() {
           {fieldErrors.title && <small className="field-error" role="alert">{fieldErrors.title}</small>}
         </label>
 
-        <label className="field">
+        <div className="field">
           <span>Điểm đến *</span>
-          <input
-            className={fieldErrors.destination ? 'is-invalid' : ''}
-            aria-invalid={Boolean(fieldErrors.destination)}
-            value={form.destination}
-            onChange={(e) => set('destination', e.target.value)}
-            placeholder="Ví dụ: Phú Quốc, Kiên Giang"
+          <CityPicker
+            selectedCity={selectedCity}
+            defaultValue={form.destination}
+            onSelect={selectCity}
+            error={fieldErrors.destination}
+            required
           />
-          {fieldErrors.destination && <small className="field-error" role="alert">{fieldErrors.destination}</small>}
-        </label>
+        </div>
 
         <fieldset className="chip-field">
           <legend>Loại hình du lịch *</legend>

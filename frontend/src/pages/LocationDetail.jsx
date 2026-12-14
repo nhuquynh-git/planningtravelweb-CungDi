@@ -143,9 +143,6 @@ export default function LocationDetail() {
             <div><dt>Tọa độ</dt><dd>{location.lat}, {location.lng}</dd></div>
             <div><dt>Nguồn vị trí</dt><dd>{location.provider === 'manual' ? 'Người gửi cung cấp' : 'OpenStreetMap'}</dd></div>
           </dl>
-          <a className="btn btn-ghost" href={mapUrl} target="_blank" rel="noreferrer">
-            <Icon name="pin" size={16} /> Mở bản đồ
-          </a>
         </div>
       </section>
 
@@ -357,6 +354,12 @@ function ReviewForm({ locationId, review, onSaved, isAuthenticated }) {
     <form className="location-review-form" onSubmit={save}>
       <strong>{review ? 'Cập nhật đánh giá của bạn' : 'Viết đánh giá của bạn'}</strong>
       {review?.status === 'hidden' && <p className="location-form-error">Đánh giá của bạn đang bị ẩn để admin xem xét. Cập nhật nội dung không tự công khai lại.</p>}
+      {review?.status === 'pending' && <p className="inline-success" role="status">Đánh giá có ảnh đang chờ admin duyệt. Nội dung và ảnh chưa xuất hiện công khai.</p>}
+      {review?.status === 'rejected' && (
+        <p className="location-form-error" role="status">
+          Đánh giá có ảnh bị từ chối{review.rejection_reason ? `: ${review.rejection_reason}` : '.'} Chỉnh nội dung rồi gửi lại để admin xem xét.
+        </p>
+      )}
       <div className="location-star-picker" role="group" aria-label="Chọn số sao">
         {[1, 2, 3, 4, 5].map((value) => (
           <button type="button" key={value} aria-label={`${value} sao`} aria-pressed={rating === value} onClick={() => setRating(value)}>
@@ -366,6 +369,12 @@ function ReviewForm({ locationId, review, onSaved, isAuthenticated }) {
       </div>
       <label className="sr-only" htmlFor="location-review-comment">Nội dung đánh giá</label>
       <textarea id="location-review-comment" rows="3" maxLength="2000" value={comment} onChange={(event) => setComment(event.target.value)} placeholder="Chia sẻ trải nghiệm của bạn về địa điểm này..." />
+      {Number(review?.has_pending_photo) === 1 && (
+        <div className="location-review-pending-photo">
+          <span>Ảnh đang chờ duyệt, hiện chỉ bạn và admin xem được.</span>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRemovePhoto(true)}>Gỡ ảnh chờ duyệt</button>
+        </div>
+      )}
       {review?.photo_url && !removePhoto && !preview && (
         <div className="location-review-current-photo">
           <img src={locationImageUrl(review.photo_url)} alt="Ảnh hiện tại trong đánh giá của bạn" />
@@ -374,13 +383,15 @@ function ReviewForm({ locationId, review, onSaved, isAuthenticated }) {
       )}
       <div className="location-review-form-footer">
         <label className="location-upload-button">
-          <Icon name="image" size={17} /> {review?.photo_url && !removePhoto ? 'Đổi ảnh' : 'Thêm ảnh'}
+          <Icon name="image" size={17} /> {(review?.photo_url || Number(review?.has_pending_photo) === 1) && !removePhoto ? 'Đổi ảnh' : 'Thêm ảnh'}
           <input type="file" accept={PHOTO_ACCEPT} onChange={choosePhoto} />
         </label>
         <small>Tối đa 1 ảnh, JPG/PNG/WebP, 5 MB</small>
         {preview && <img className="location-review-preview" src={preview} alt="Xem trước ảnh đánh giá" />}
-        {removePhoto && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRemovePhoto(false)}>Giữ ảnh hiện tại</button>}
-        <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Đang lưu...' : review ? 'Cập nhật đánh giá' : 'Gửi đánh giá'}</button>
+        {removePhoto && <button type="button" className="btn btn-ghost btn-sm" onClick={() => setRemovePhoto(false)}>Giữ ảnh</button>}
+        <button type="submit" className="btn btn-primary" disabled={busy}>
+          {busy ? 'Đang lưu...' : review?.status === 'rejected' ? 'Gửi lại để duyệt' : review ? 'Cập nhật đánh giá' : 'Gửi đánh giá'}
+        </button>
       </div>
       {error && <p className="location-form-error" role="alert">{error}</p>}
     </form>

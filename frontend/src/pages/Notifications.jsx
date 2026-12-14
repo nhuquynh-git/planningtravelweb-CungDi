@@ -157,6 +157,16 @@ function NotificationCard({ notification, busy, acted, onMarkRead, onAction }) {
                 Xem Premium
               </button>
             )}
+            {notification.action === 'open_moderation' && (
+              <button
+                type="button"
+                className="notif-btn"
+                disabled={busy === actionKey}
+                onClick={() => onAction(notification, 'open_moderation')}
+              >
+                Mở kiểm duyệt
+              </button>
+            )}
           </div>
         )}
       </div>
@@ -240,6 +250,10 @@ export default function Notifications() {
         navigate(notification.data?.order_review
           ? `/admin/credit-orders/${notification.data.order_id}`
           : '/premium');
+        return;
+      } else if (action === 'open_moderation') {
+        await markRead(notification);
+        navigate(notification.data?.moderation_path || '/admin/locations');
         return;
       }
 

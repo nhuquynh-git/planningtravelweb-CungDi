@@ -25,6 +25,8 @@ class NotificationService
         'system'      => [
             'saved_plan_unavailable', 'credit_refunded', 'credit_purchased',
             'plan_hidden', 'plan_updated',
+            'location_submission_pending', 'location_submission_approved', 'location_submission_rejected',
+            'location_review_pending', 'location_review_approved', 'location_review_rejected',
         ],
     ];
 
@@ -45,6 +47,12 @@ class NotificationService
         'credit_purchased'      => 'system',
         'plan_hidden'           => 'system',
         'plan_updated'          => 'system',
+        'location_submission_pending' => 'system',
+        'location_submission_approved' => 'system',
+        'location_submission_rejected' => 'system',
+        'location_review_pending' => 'system',
+        'location_review_approved' => 'system',
+        'location_review_rejected' => 'system',
     ];
 
     private const ACTION_BY_TYPE = [
@@ -56,6 +64,8 @@ class NotificationService
         'cost_updated'          => 'view_cost',
         'saved_plan_unavailable'=> 'unsave',
         'credit_purchased'      => 'open_premium',
+        'location_submission_pending' => 'open_moderation',
+        'location_review_pending' => 'open_moderation',
     ];
 
     private $db;
@@ -356,6 +366,86 @@ class NotificationService
         }
     }
 
+    public function notifyLocationSubmissionPending(
+        int $submissionId,
+        int $locationId,
+        int $submitterId,
+        string $locationName
+    ): void {
+        $this->notifyAdmins(
+            $submitterId,
+            'location_submission_pending',
+            [
+                'submission_id' => $submissionId,
+                'location_id' => $locationId,
+                'location_name' => $locationName,
+                'moderation_path' => '/admin/locations?tab=submissions',
+            ],
+            'location_submission_pending:' . $submissionId
+        );
+    }
+
+    public function notifyLocationReviewPending(
+        int $reviewId,
+        int $locationId,
+        int $reviewerId,
+        string $locationName,
+        string $comment
+    ): void {
+        $this->notifyAdmins(
+            $reviewerId,
+            'location_review_pending',
+            [
+                'review_id' => $reviewId,
+                'location_id' => $locationId,
+                'location_name' => $locationName,
+                'comment_excerpt' => mb_substr($comment, 0, 240),
+                'moderation_path' => '/admin/locations?tab=reviews',
+            ],
+            'location_review_pending:' . $reviewId
+        );
+    }
+
+    public function notifyLocationSubmissionResult(
+        int $recipientId,
+        int $locationId,
+        string $locationName,
+        bool $approved,
+        string $reason = ''
+    ): void {
+        $type = $approved ? 'location_submission_approved' : 'location_submission_rejected';
+        $this->push($recipientId, [
+            'actor_id' => null,
+            'type' => $type,
+            'data' => [
+                'location_id' => $locationId,
+                'location_name' => $locationName,
+                'reason' => $reason,
+            ],
+            'group_key' => $type . ':' . $locationId . ':' . date('YmdHis'),
+        ]);
+    }
+
+    public function notifyLocationReviewResult(
+        int $recipientId,
+        int $locationId,
+        string $locationName,
+        bool $approved,
+        string $reason = ''
+    ): void {
+        $type = $approved ? 'location_review_approved' : 'location_review_rejected';
+        $this->push($recipientId, [
+            'actor_id' => null,
+            'type' => $type,
+            'data' => [
+                'location_id' => $locationId,
+                'location_name' => $locationName,
+                'reason' => $reason,
+            ],
+            'group_key' => $type . ':' . $locationId . ':' . date('YmdHis'),
+        ]);
+    }
+
     /**
      * Hoàn tiền một đơn mua lượt: dùng lại type `credit_refunded` (không thêm enum),
      * phân biệt bằng cờ `order_refund` trong `data`.
@@ -600,8 +690,30 @@ class NotificationService
                 : 'Bạn đã mua thành công ' . (int) ($data['credits'] ?? 0) . ' lượt Premium.',
             'plan_hidden' => 'Plan ' . $planTitle . ' đã bị ẩn bởi quản trị viên.',
             'plan_updated' => 'Plan ' . $planTitle . ' vừa được cập nhật.',
+            'location_submission_pending' => $actor . ' đề xuất địa điểm mới: ' . ($data['location_name'] ?? 'địa điểm mới'),
+            'location_review_pending' => $actor . ' gửi đánh giá có ảnh tại ' . ($data['location_name'] ?? 'địa điểm') . ' cần duyệt.',
+            'location_submission_approved' => 'Đề xuất địa điểm ' . ($data['location_name'] ?? '') . ' đã được duyệt.',
+            'location_submission_rejected' => 'Đề xuất địa điểm ' . ($data['location_name'] ?? '') . ' bị từ chối.'
+                . (! empty($data['reason']) ? ' Lý do: ' . $data['reason'] : ''),
+            'location_review_approved' => 'Đánh giá có ảnh của bạn tại ' . ($data['location_name'] ?? 'địa điểm') . ' đã được duyệt.',
+            'location_review_rejected' => 'Đánh giá có ảnh của bạn tại ' . ($data['location_name'] ?? 'địa điểm') . ' bị từ chối.'
+                . (! empty($data['reason']) ? ' Lý do: ' . $data['reason'] : ''),
             default => 'Bạn có thông báo mới.',
         };
+    }
+
+    /** @param array<string,mixed> $data */
+    private function notifyAdmins(int $actorId, string $type, array $data, string $groupKey): void
+    {
+        $admins = $this->db->table('users')->select('id')->where('role', 'admin')->get()->getResultArray();
+        foreach ($admins as $admin) {
+            $this->push((int) $admin['id'], [
+                'actor_id' => $actorId,
+                'type' => $type,
+                'data' => $data,
+                'group_key' => $groupKey,
+            ]);
+        }
     }
 
     /** @param array<string,mixed> $row */

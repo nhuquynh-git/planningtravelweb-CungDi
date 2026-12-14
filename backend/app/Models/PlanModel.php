@@ -17,7 +17,7 @@ class PlanModel extends Model
     protected $allowedFields    = [
         'owner_user_id', 'owner_id', 'invite_code', 'title',
         'destination_source_kind', 'destination_source_key', 'destination_source_reference',
-        'destination_name', 'destination', 'description',
+        'destination_name', 'destination', 'destination_city_id', 'description',
         'plan_tier', 'type', 'plan_photo_url', 'status', 'visibility',
         'estimated_total_cost', 'actual_total_cost', 'start_date', 'end_date', 'duration_days',
         'upgraded_at', 'copied_from_plan_id', 'credit_refunded_at',

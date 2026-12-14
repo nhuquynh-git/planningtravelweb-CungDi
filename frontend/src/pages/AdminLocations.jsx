@@ -1,57 +1,82 @@
-import { useEffect, useState } from 'react';
-import { Link } from 'react-router-dom';
+import { useCallback, useEffect, useState } from 'react';
+import { Link, useSearchParams } from 'react-router-dom';
 import { EmptyState, LoadingStatus, Modal } from '../components';
 import SubmissionPhoto from '../components/SubmissionPhoto';
 import Icon from '../components/Icons';
 import { adminLocationService } from '../services/adminLocationService';
 import { locationImageUrl, locationTypeLabel } from './locationUtils';
+import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
 import './Locations.css';
 
 export default function AdminLocations() {
+  const [searchParams, setSearchParams] = useSearchParams();
+  const requestedTab = searchParams.get('tab');
   const [activeTab, setActiveTab] = useState('submissions');
   const [submissions, setSubmissions] = useState([]);
+  const [reviews, setReviews] = useState([]);
   const [reports, setReports] = useState([]);
   const [loaded, setLoaded] = useState(false);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
   const [rejecting, setRejecting] = useState(null);
   const [reason, setReason] = useState('');
+  const [editing, setEditing] = useState(null);
+  const [editForm, setEditForm] = useState({ proposed_name: '', proposed_address: '', description: '' });
+  const [photo, setPhoto] = useState(null);
   const loading = !loaded;
 
-  const load = async () => {
+  const load = useCallback(async () => {
     try {
-      const [submissionData, reportData] = await Promise.all([
+      const [submissionData, reviewData, reportData] = await Promise.all([
         adminLocationService.submissions(),
+        adminLocationService.pendingReviews(),
         adminLocationService.reports(),
       ]);
       setSubmissions(submissionData.submissions ?? []);
+      setReviews(reviewData.reviews ?? []);
       setReports(reportData.reports ?? []);
     } catch (err) {
       setError(err.message);
     } finally {
       setLoaded(true);
     }
-  };
-
-  useEffect(() => {
-    let active = true;
-    Promise.all([adminLocationService.submissions(), adminLocationService.reports()])
-      .then(([submissionData, reportData]) => {
-        if (active) {
-          setSubmissions(submissionData.submissions ?? []);
-          setReports(reportData.reports ?? []);
-        }
-      })
-      .catch((err) => { if (active) setError(err.message); })
-      .finally(() => { if (active) setLoaded(true); });
-    return () => { active = false; };
   }, []);
 
-  const approve = async (id) => {
-    setBusy(`approve-${id}`);
+  useEffect(() => {
+    load();
+  }, [load]);
+
+  useEffect(() => {
+    if (['submissions', 'reviews', 'reports'].includes(requestedTab)) setActiveTab(requestedTab);
+  }, [requestedTab]);
+
+  const changeTab = (tab) => {
+    setActiveTab(tab);
+    setSearchParams({ tab }, { replace: true });
+  };
+
+  const openEditor = (item) => {
+    setEditing(item);
+    setEditForm({
+      proposed_name: item.proposed_name || '',
+      proposed_address: item.address || '',
+      description: item.description || '',
+    });
+    setPhoto(null);
+  };
+
+  const approve = async (event) => {
+    event.preventDefault();
+    if (!editing) return;
+    setBusy(`approve-${editing.submission_id}`);
     setError('');
+    setNotice('');
     try {
-      await adminLocationService.approve(id);
+      await adminLocationService.approve(editing.submission_id, editForm, photo);
+      setNotice('Địa điểm đã được cập nhật và công khai.');
+      setEditing(null);
+      setPhoto(null);
       await load();
     } catch (err) {
       setError(err.message);
@@ -63,10 +88,18 @@ export default function AdminLocations() {
   const reject = async (event) => {
     event.preventDefault();
     if (!rejecting) return;
-    setBusy(`reject-${rejecting.submission_id}`);
+    const { kind, item } = rejecting;
+    const id = kind === 'submission' ? item.submission_id : item.review_id;
+    setBusy(`reject-${id}`);
     setError('');
+    setNotice('');
     try {
-      await adminLocationService.reject(rejecting.submission_id, reason.trim());
+      if (kind === 'submission') {
+        await adminLocationService.reject(id, reason.trim());
+      } else {
+        await adminLocationService.rejectReview(id, reason.trim());
+      }
+      setNotice(kind === 'submission' ? 'Đã từ chối đề xuất địa điểm.' : 'Đã từ chối đánh giá có ảnh.');
       setRejecting(null);
       setReason('');
       await load();
@@ -77,11 +110,40 @@ export default function AdminLocations() {
     }
   };
 
+  const moderateReview = async (item) => {
+    setBusy(`approve-${item.review_id}`);
+    setError('');
+    setNotice('');
+    try {
+      await adminLocationService.approveReview(item.review_id);
+      setNotice('Đã duyệt đánh giá và công khai ảnh.');
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const choosePhoto = (event) => {
+    const file = event.target.files?.[0] ?? null;
+    try {
+      validatePhoto(file);
+      setPhoto(file);
+      setError('');
+    } catch (err) {
+      event.target.value = '';
+      setError(err.message);
+    }
+  };
+
   const resolveReport = async (reportId, action) => {
     setBusy(`${action}-${reportId}`);
     setError('');
+    setNotice('');
     try {
       await adminLocationService.resolveReport(reportId, action);
+      setNotice(action === 'hide' ? 'Đã ẩn đánh giá.' : 'Đã bỏ qua báo cáo.');
       await load();
     } catch (err) {
       setError(err.message);
@@ -102,15 +164,19 @@ export default function AdminLocations() {
       </header>
 
       <div className="locations-tabs admin-location-tabs" role="tablist" aria-label="Hàng đợi kiểm duyệt">
-        <button type="button" role="tab" aria-selected={activeTab === 'submissions'} onClick={() => setActiveTab('submissions')}>
+        <button type="button" role="tab" aria-selected={activeTab === 'submissions'} onClick={() => changeTab('submissions')}>
           Đề xuất địa điểm <span>{submissions.length}</span>
         </button>
-        <button type="button" role="tab" aria-selected={activeTab === 'reports'} onClick={() => setActiveTab('reports')}>
+        <button type="button" role="tab" aria-selected={activeTab === 'reviews'} onClick={() => changeTab('reviews')}>
+          Đánh giá có ảnh <span>{reviews.length}</span>
+        </button>
+        <button type="button" role="tab" aria-selected={activeTab === 'reports'} onClick={() => changeTab('reports')}>
           Báo cáo đánh giá <span>{reports.length}</span>
         </button>
       </div>
 
       {error && <div className="inline-error" role="alert">{error}</div>}
+      {notice && <div className="inline-success" role="status">{notice}</div>}
       {loading ? <LoadingStatus label="Đang tải hàng đợi..." /> : activeTab === 'submissions' ? (
         submissions.length === 0 ? <EmptyState title="Không có đề xuất chờ duyệt" message="Đề xuất mới sẽ xuất hiện tại đây." /> : (
           <div className="admin-location-list">
@@ -133,10 +199,35 @@ export default function AdminLocations() {
                   <SubmissionPhoto submissionId={item.submission_id} className="admin-submission-photo" alt={`Ảnh được đề xuất cho ${item.proposed_name}`} />
                 )}
                 <div className="admin-location-actions">
-                  <button type="button" className="btn btn-primary" disabled={busy !== ''} onClick={() => approve(item.submission_id)}>
-                    <Icon name="check" size={16} /> {busy === `approve-${item.submission_id}` ? 'Đang duyệt...' : 'Duyệt công khai'}
+                  <button type="button" className="btn btn-primary" disabled={busy !== ''} onClick={() => openEditor(item)}>
+                    <Icon name="edit" size={16} /> Chi tiết &amp; chỉnh sửa
                   </button>
-                  <button type="button" className="btn btn-danger-ghost" disabled={busy !== ''} onClick={() => { setRejecting(item); setReason(''); }}>
+                  <button type="button" className="btn btn-danger-ghost" disabled={busy !== ''} onClick={() => { setRejecting({ kind: 'submission', item }); setReason(''); }}>
+                    Từ chối
+                  </button>
+                </div>
+              </article>
+            ))}
+          </div>
+        )
+      ) : activeTab === 'reviews' ? (
+        reviews.length === 0 ? <EmptyState title="Không có đánh giá có ảnh chờ duyệt" message="Đánh giá kèm ảnh sẽ xuất hiện tại đây trước khi được công khai." /> : (
+          <div className="admin-location-list">
+            {reviews.map((item) => (
+              <article key={item.review_id} className="admin-location-card admin-review-report">
+                <div className="admin-location-content">
+                  <span className="location-detail-type">{item.rating} sao · Ảnh chờ duyệt</span>
+                  <h2><Link to={`/locations/${item.location_id}`}>{item.location_name}</Link></h2>
+                  <p><strong>{item.reviewer_name || 'Người dùng'}</strong></p>
+                  {item.comment && <p>{item.comment}</p>}
+                  <small>{new Date(item.created_at).toLocaleString('vi-VN')}</small>
+                  <SubmissionPhoto reviewId={item.review_id} className="admin-report-photo" alt={`Ảnh đánh giá của ${item.reviewer_name || 'người dùng'}`} />
+                </div>
+                <div className="admin-location-actions">
+                  <button type="button" className="btn btn-primary" disabled={busy !== ''} onClick={() => moderateReview(item)}>
+                    <Icon name="check" size={16} /> {busy === `approve-${item.review_id}` ? 'Đang duyệt...' : 'Duyệt đánh giá'}
+                  </button>
+                  <button type="button" className="btn btn-danger-ghost" disabled={busy !== ''} onClick={() => { setRejecting({ kind: 'review', item }); setReason(''); }}>
                     Từ chối
                   </button>
                 </div>
@@ -171,13 +262,46 @@ export default function AdminLocations() {
         )
       )}
 
+      {editing && (
+        <Modal title={`Chỉnh sửa đề xuất: ${editing.proposed_name}`} onClose={() => setEditing(null)} wide>
+          <form onSubmit={approve}>
+            {editing.provider === 'osm' && <p className="page-hint">Tên gốc trên OpenStreetMap: {editing.osm_name}</p>}
+            <label className="field"><span>Tên địa điểm *</span>
+              <input required maxLength={150} value={editForm.proposed_name} onChange={(event) => setEditForm((prev) => ({ ...prev, proposed_name: event.target.value }))} />
+            </label>
+            <label className="field"><span>Địa chỉ</span>
+              <input maxLength={500} value={editForm.proposed_address} onChange={(event) => setEditForm((prev) => ({ ...prev, proposed_address: event.target.value }))} />
+            </label>
+            <label className="field"><span>Mô tả</span>
+              <textarea rows="4" maxLength={2000} value={editForm.description} onChange={(event) => setEditForm((prev) => ({ ...prev, description: event.target.value }))} />
+            </label>
+            {editing.has_initial_photo && (
+              <SubmissionPhoto submissionId={editing.submission_id} className="admin-submission-photo" alt={`Ảnh hiện tại cho ${editing.proposed_name}`} />
+            )}
+            <label className="field"><span>Thay ảnh (không bắt buộc)</span>
+              <input type="file" accept={PHOTO_ACCEPT} onChange={choosePhoto} />
+            </label>
+            {photo && <p className="page-hint">Ảnh mới: {photo.name}</p>}
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setEditing(null)}>Hủy</button>
+              <button type="submit" className="btn btn-primary" disabled={busy !== ''}>
+                <Icon name="check" size={16} /> {busy === `approve-${editing.submission_id}` ? 'Đang duyệt...' : 'Lưu chỉnh sửa & duyệt'}
+              </button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
       {rejecting && (
-        <Modal title={`Từ chối: ${rejecting.proposed_name}`} onClose={() => setRejecting(null)}>
+        <Modal
+          title={`Từ chối: ${rejecting.kind === 'submission' ? rejecting.item.proposed_name : rejecting.item.location_name}`}
+          onClose={() => setRejecting(null)}
+        >
           <form onSubmit={reject}>
-            <label className="field"><span>Lý do từ chối *</span><textarea rows="4" maxLength="1000" required value={reason} onChange={(event) => setReason(event.target.value)} /></label>
+            <label className="field"><span>Lý do từ chối (không bắt buộc)</span><textarea rows="4" maxLength="1000" value={reason} onChange={(event) => setReason(event.target.value)} /></label>
             <div className="modal-actions">
               <button type="button" className="btn btn-ghost" onClick={() => setRejecting(null)}>Hủy</button>
-              <button type="submit" className="btn btn-danger-ghost" disabled={busy !== ''}>{busy ? 'Đang xử lý...' : 'Từ chối đề xuất'}</button>
+              <button type="submit" className="btn btn-danger-ghost" disabled={busy !== ''}>{busy ? 'Đang xử lý...' : 'Xác nhận từ chối'}</button>
             </div>
           </form>
         </Modal>
