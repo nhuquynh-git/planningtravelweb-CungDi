@@ -411,6 +411,7 @@ export default function PlanDetail() {
     totals[item.category] = (totals[item.category] || 0) + Number(item.estimated_cost || 0);
     return totals;
   }, {});
+  const activeMemberCount = Math.max(1, Number(plan.active_member_count) || 1);
   const syncPlanAfterExpenseChange = () => {
     planService.detail(id).then(setPlan).catch(() => {});
   };
@@ -661,20 +662,25 @@ export default function PlanDetail() {
               </div>
               <div className="cost-table-wrap">
                 <table className="cost-table">
-                  <thead><tr><th>STT</th><th>Địa điểm</th><th>Mục</th><th>Dự tính / người</th></tr></thead>
+                  <thead><tr><th>STT</th><th>Địa điểm</th><th>Mục</th><th>Cả nhóm</th><th>Mỗi người</th></tr></thead>
                   <tbody>
-                    {(cost?.items ?? []).length === 0 && <tr><td colSpan={4} className="cost-empty">Chưa có địa điểm nào.</td></tr>}
+                    {(cost?.items ?? []).length === 0 && <tr><td colSpan={5} className="cost-empty">Chưa có địa điểm nào.</td></tr>}
                     {(cost?.items ?? []).map((item, index) => (
                       <tr key={item.id}>
                         <td>{index + 1}</td>
                         <td>{item.location_name}</td>
                         <td>{CATEGORY_LABELS[item.category] || item.category}</td>
+                        <td><strong>{formatVnd((item.estimated_cost ?? 0) * activeMemberCount)}</strong></td>
                         <td><strong>{formatVnd(item.estimated_cost ?? 0)}</strong></td>
                       </tr>
                     ))}
                   </tbody>
                   <tfoot>
-                    <tr><td colSpan={3}>Tổng dự tính mỗi người</td><td><strong>{formatVnd(cost?.estimated_total_cost ?? 0)}</strong></td></tr>
+                    <tr>
+                      <td colSpan={3}>Tổng dự tính</td>
+                      <td><strong>{formatVnd((cost?.estimated_total_cost ?? 0) * activeMemberCount)}</strong></td>
+                      <td><strong>{formatVnd(cost?.estimated_total_cost ?? 0)}</strong></td>
+                    </tr>
                   </tfoot>
                 </table>
               </div>
@@ -713,7 +719,13 @@ export default function PlanDetail() {
         />
       )}
       {editingItem && (
-        <ItemEditor item={editingItem} onClose={() => setEditingItem(null)} onSaved={() => { setEditingItem(null); fetchData(); }} setError={setError} />
+        <ItemEditor
+          item={editingItem}
+          memberCount={plan.active_member_count ?? 1}
+          onClose={() => setEditingItem(null)}
+          onSaved={() => { setEditingItem(null); fetchData(); }}
+          setError={setError}
+        />
       )}
       {editingRoute && (
         <RouteEditor route={editingRoute} onClose={() => setEditingRoute(null)} onSaved={() => { setEditingRoute(null); fetchData(); }} setError={setError} />
@@ -1273,20 +1285,17 @@ function LocationPicker({ route, onClose, onAdded }) {
   );
 }
 
-function ItemEditor({ item, onClose, onSaved, setError }) {
+function ItemEditor({ item, memberCount, onClose, onSaved, setError }) {
   const [form, setForm] = useState({
     category: item.category, travel_mode: item.travel_mode,
     estimated_cost: item.estimated_cost === null || item.estimated_cost === undefined ? '' : String(item.estimated_cost),
-    actual_cost: item.actual_cost === null || item.actual_cost === undefined ? '' : String(item.actual_cost),
     note: item.note || '',
   });
+  const memberTotal = Math.max(1, Number(memberCount) || 1);
+  const estimatedPerPerson = form.estimated_cost === '' ? 0 : Number(form.estimated_cost);
   const save = async () => {
     try {
-      await planService.updateItem(item.id, {
-        ...form,
-        estimated_cost: form.estimated_cost === '' ? 0 : Number(form.estimated_cost),
-        actual_cost: form.actual_cost === '' ? null : Number(form.actual_cost),
-      });
+      await planService.updateItem(item.id, { ...form, estimated_cost: estimatedPerPerson });
       onSaved();
     } catch (err) { setError(err.message); }
   };
@@ -1303,9 +1312,10 @@ function ItemEditor({ item, onClose, onSaved, setError }) {
       <label className="field"><span>Chi phí dự tính / người</span>
         <input type="text" inputMode="numeric" autoComplete="off" placeholder="0" value={form.estimated_cost} onChange={(e) => setForm({ ...form, estimated_cost: e.target.value.replace(/[^\d]/g, '') })} />
       </label>
-      <label className="field"><span>Chi phí thực tế cả nhóm (Premium)</span>
-        <input type="text" inputMode="numeric" autoComplete="off" placeholder="0" value={form.actual_cost} onChange={(e) => setForm({ ...form, actual_cost: e.target.value.replace(/[^\d]/g, '') })} />
-      </label>
+      <div className="field">
+        <span>Chi phí dự tính cả nhóm ({memberTotal} người)</span>
+        <div className="field-static">{formatVnd(estimatedPerPerson * memberTotal)}</div>
+      </div>
       <label className="field"><span>Ghi chú</span><textarea rows="2" value={form.note} onChange={(e) => setForm({ ...form, note: e.target.value })} /></label>
       <div className="modal-actions"><button type="button" className="btn btn-ghost" onClick={onClose}>Hủy</button><button type="button" className="btn btn-primary" onClick={save}>Lưu</button></div>
     </Modal>

@@ -325,6 +325,11 @@ final class PlanServiceTest extends DatabaseTestCase
             'type' => 'resort',
             'visibility' => 'public',
         ]);
+        $createdPublicLocation = $this->createLocation('Địa điểm tổng dự tính');
+        $service->addItem((int) $createdPublic['routes'][0]['id'], $userId, [
+            'location_id' => $createdPublicLocation,
+            'estimated_cost' => 125000,
+        ]);
         $createdPrivate = $service->create($userId, [
             'title' => 'Plan riêng của tôi',
             'destination' => 'Vũng Tàu',
@@ -381,6 +386,7 @@ final class PlanServiceTest extends DatabaseTestCase
             $lists['created'],
             static fn ($row) => (int) $row['id'] === (int) $createdPublic['id']
         ))[0];
+        $this->assertSame(125000, (int) $createdPublicSummary['estimated_total_cost']);
         $createdPrivateSummary = array_values(array_filter(
             $lists['created'],
             static fn ($row) => (int) $row['id'] === (int) $createdPrivate['id']

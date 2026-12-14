@@ -525,7 +525,7 @@ export default function MyPlans() {
 function AccountPlanCard({ plan, showStats, children }) {
   return (
     <article className="account-plan-card">
-      <PlanCard plan={plan} showStats={showStats} />
+      <PlanCard plan={plan} showStats={showStats} budgetMode="estimated" />
       <div className="account-plan-footer">{children}</div>
     </article>
   );

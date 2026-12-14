@@ -9,6 +9,7 @@ import {
   MEMBER_ROLE_LABELS,
   formatVnd,
 } from '../constants/labels';
+import { getExpenseShareDisplayStatus } from './expenseUtils';
 import './ActualExpenseSection.css';
 
 const AVATAR_TONES = ['amber', 'sky', 'violet', 'emerald', 'orange', 'teal'];
@@ -33,7 +34,7 @@ function parseNonNegativeInput(raw, { allowEmpty = false, label = 'Số tiền' 
   return { ok: true, value: num };
 }
 
-function formatCellAmount(share) {
+function formatCellAmount(share, item) {
   if (!share) return '—';
   switch (share.status) {
     case 'waived':
@@ -47,18 +48,21 @@ function formatCellAmount(share) {
       return formatVnd(share.amount_owed ?? 0);
     case 'unpaid':
     default:
-      return share.amount_owed === null || share.amount_owed === undefined
-        ? 'Chưa nhập'
-        : formatVnd(share.amount_owed);
+      // Ô còn trống: tạm hiển thị theo chi phí dự tính / người của địa điểm.
+      if (share.amount_owed === null || share.amount_owed === undefined) {
+        return formatVnd(item?.estimated_cost ?? 0);
+      }
+      return formatVnd(share.amount_owed);
   }
 }
 
 function formatStatusPill(share) {
   if (!share) return '';
-  if (share.status === 'short' && Number(share.outstanding || 0) > 0) {
+  const status = getExpenseShareDisplayStatus(share);
+  if (status === 'short' && Number(share.outstanding || 0) > 0) {
     return `${EXPENSE_SHARE_STATUS_LABELS.short} ${formatVnd(share.outstanding)}`;
   }
-  return EXPENSE_SHARE_STATUS_LABELS[share.status] || share.status;
+  return EXPENSE_SHARE_STATUS_LABELS[status] || status;
 }
 
 export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged, tabSwitcher = null }) {
@@ -246,12 +250,16 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
                       return <td key={item.id} className="col-share-cell is-empty">—</td>;
                     }
 
-                    const amountText = formatCellAmount(share);
+                    const amountText = formatCellAmount(share, item);
                     const pillText = formatStatusPill(share);
+                    const displayStatus = getExpenseShareDisplayStatus(share);
                     const isUnentered = share.status === 'unpaid' && share.amount_owed === null;
                     const canEditCell = isLeader && !isFormer && share.can_edit !== false;
 
                     let tooltip = '';
+                    if (isUnentered) {
+                      tooltip = `Tạm tính theo chi phí dự tính: ${formatVnd(item.estimated_cost ?? 0)}/người`;
+                    }
                     if (share.status === 'covered' && share.covered_by_share_id) {
                       const parentShare = shareById.get(share.covered_by_share_id);
                       const payer = parentShare ? memberById.get(parentShare.plan_member_id) : null;
@@ -275,7 +283,7 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
                         <span className={`expense-cell-amount ${isUnentered ? 'is-unentered' : ''}`}>
                           {amountText}
                         </span>
-                        <span className={`expense-pill status-${share.status}`}>
+                        <span className={`expense-pill status-${displayStatus}`}>
                           {pillText}
                         </span>
                       </>
@@ -441,10 +449,20 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
 }
 
 function ShareEditorModal({ planId, share, member, item, siblingShares, memberById, onClose, onSaved }) {
+  const estimatedPerPerson = Number(item?.estimated_cost ?? 0);
   const [status, setStatus] = useState(share.status);
-  const [amountOwed, setAmountOwed] = useState(
-    share.amount_owed === null || share.amount_owed === undefined ? '' : String(share.amount_owed),
-  );
+  const [amountOwed, setAmountOwed] = useState(() => {
+    if (share.status === 'covers_other' || share.status === 'covered') {
+      return share.amount_owed === null || share.amount_owed === undefined
+        ? ''
+        : String(share.amount_owed);
+    }
+    // Ô trống: điền sẵn theo chi phí dự tính / người để trưởng nhóm chỉ cần xác nhận.
+    if (share.amount_owed === null || share.amount_owed === undefined) {
+      return estimatedPerPerson > 0 ? String(estimatedPerPerson) : '';
+    }
+    return String(share.amount_owed);
+  });
   const [amountPaid, setAmountPaid] = useState(String(share.amount_paid ?? 0));
   const [coveredShareIds, setCoveredShareIds] = useState(share.covered_share_ids ?? []);
   const [coveredByShareId, setCoveredByShareId] = useState(
@@ -485,6 +503,9 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
   };
 
   const handleStatusChange = (nextStatus) => {
+    if (status !== nextStatus && (nextStatus === 'covers_other' || nextStatus === 'covered')) {
+      setAmountOwed('');
+    }
     setStatus(nextStatus);
     setFormError('');
     if (nextStatus === 'waived') {
@@ -520,7 +541,7 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
       payload.amount_paid = 0;
     } else {
       const parsedOwed = parseNonNegativeInput(amountOwed, {
-        allowEmpty: status === 'unpaid',
+        allowEmpty: status === 'unpaid' || status === 'covers_other' || status === 'covered',
         label: 'Số tiền phải đóng',
       });
       if (!parsedOwed.ok) {
@@ -608,7 +629,7 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
           </div>
         </fieldset>
 
-        {status !== 'waived' ? (
+        {status !== 'waived' && status !== 'covers_other' && status !== 'covered' ? (
           <label className="field">
             <span>Phần phải đóng (VND)</span>
             <input

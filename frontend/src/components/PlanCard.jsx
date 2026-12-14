@@ -3,7 +3,7 @@ import Icon from './Icons';
 import { PLAN_TYPE_LABELS, formatVnd } from '../constants/labels';
 import { getPlanDurationDays } from '../pages/homeUtils';
 
-export default function PlanCard({ plan, showStats = true, interactive = true }) {
+export default function PlanCard({ plan, showStats = true, interactive = true, budgetMode = 'default' }) {
   const stats = plan.interactions ?? {};
   const apiOrigin = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001/api').replace(/\/api\/?$/, '');
   const photo = plan.plan_photo_url
@@ -22,8 +22,15 @@ export default function PlanCard({ plan, showStats = true, interactive = true })
     && plan.estimated_total_cost !== undefined
     && Number.isFinite(totalBudget)
     && totalBudget > 0;
-  const budget = hasPerPersonBudget ? perPersonBudget : totalBudget;
-  const budgetLabel = hasPerPersonBudget ? 'Ngân sách/người/ngày' : 'Tổng dự toán';
+  const estimatedGroupTotal = totalBudget * (hasMemberCount ? Math.max(1, memberCount) : 1);
+  const showEstimatedTotal = budgetMode === 'estimated';
+  const budget = showEstimatedTotal
+    ? estimatedGroupTotal
+    : (hasPerPersonBudget ? perPersonBudget : totalBudget);
+  const budgetLabel = showEstimatedTotal
+    ? 'Tổng dự tính'
+    : (hasPerPersonBudget ? 'Ngân sách/người/ngày' : 'Tổng dự toán');
+  const hasBudget = showEstimatedTotal ? hasTotalBudget : (hasPerPersonBudget || hasTotalBudget);
 
   const interactionStats = [
     { key: 'likes', icon: 'heart', label: 'lượt thích' },
@@ -52,7 +59,7 @@ export default function PlanCard({ plan, showStats = true, interactive = true })
           </span>
           <span className="plan-card-budget">
             <small>{budgetLabel}</small>
-            <strong>{hasPerPersonBudget || hasTotalBudget ? formatVnd(budget) : 'Chưa cập nhật'}</strong>
+            <strong>{hasBudget ? formatVnd(budget) : 'Chưa cập nhật'}</strong>
           </span>
         </div>
         {showStats && (

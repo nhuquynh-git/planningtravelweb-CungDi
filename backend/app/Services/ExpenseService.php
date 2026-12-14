@@ -419,7 +419,7 @@ class ExpenseService
 
             // Đảm bảo location_item và plan_member thực sự khớp plan_id.
             $item = $this->db->query(
-                'SELECT li.id, li.actual_cost, r.plan_id
+                'SELECT li.id, li.actual_cost, li.estimated_cost, r.plan_id
                  FROM location_items li
                  INNER JOIN routes r ON r.id = li.route_id
                  WHERE li.id = ? AND r.plan_id = ? FOR UPDATE',
@@ -567,10 +567,6 @@ class ExpenseService
                     'covered_by_plan_member_id' => null,
                 ], $now);
             } elseif ($nextStatus === 'covers_other') {
-                if ($amountOwed === null) {
-                    throw new \RuntimeException('Vui lòng nhập số tiền phần của người bao trước khi chọn Bao', 422);
-                }
-
                 $targetIds = $this->resolveCoveredShareIds($shareId, $data, $siblings);
                 if ($targetIds === []) {
                     throw new \RuntimeException('Trạng thái Bao bắt buộc chọn ít nhất 1 thành viên được bao trong cùng địa điểm', 422);
@@ -600,11 +596,6 @@ class ExpenseService
                     if ($targetStatus === 'covers_other') {
                         throw new \RuntimeException('Không thể bao thành viên đang bao người khác ở địa điểm này', 422);
                     }
-                    if ($target['amount_owed'] === null) {
-                        throw new \RuntimeException('Thành viên được bao cần có số tiền phải đóng trước khi chọn Bao', 422);
-                    }
-                    $coveredTotal += max(0, (int) $target['amount_owed']);
-
                     $targetOldParent = $target['covered_by_share_id'] !== null ? (int) $target['covered_by_share_id'] : null;
                     if ($targetOldParent !== null && $targetOldParent !== $shareId) {
                         if (($siblings[$targetOldParent]['member_status'] ?? 'active') !== 'active') {
@@ -636,7 +627,7 @@ class ExpenseService
                 foreach ($targetIds as $targetId) {
                     $targetRow = $siblings[$targetId];
                     $this->writeShareRow($targetId, [
-                        'amount_owed'               => (int) $targetRow['amount_owed'],
+                        'amount_owed'               => 0,
                         'amount_paid'               => 0,
                         'status'                    => 'covered',
                         'paid_at'                   => null,
@@ -647,17 +638,13 @@ class ExpenseService
 
                 $this->writeShareRow($shareId, [
                     'amount_owed'               => $amountOwed,
-                    'amount_paid'               => $amountOwed + $coveredTotal,
+                    'amount_paid'               => ($amountOwed ?? 0) + $coveredTotal,
                     'status'                    => 'covers_other',
                     'paid_at'                   => $oldPaidAt ?: $now,
                     'covered_by_share_id'       => null,
                     'covered_by_plan_member_id' => null,
                 ], $now);
             } elseif ($nextStatus === 'covered') {
-                if ($amountOwed === null) {
-                    throw new \RuntimeException('Vui lòng nhập số tiền phải đóng của thành viên được bao', 422);
-                }
-
                 $rawParent = array_key_exists('covered_by_share_id', $data)
                     ? $data['covered_by_share_id']
                     : $oldParentId;
@@ -680,10 +667,6 @@ class ExpenseService
                 if ($parentStatus === 'covered') {
                     throw new \RuntimeException('Không thể chọn thành viên đang Được bao làm người bao', 422);
                 }
-                if ($parentRow['amount_owed'] === null) {
-                    throw new \RuntimeException('Người bao cần có số tiền phải đóng trước khi liên kết', 422);
-                }
-
                 // Nếu ô hiện tại trước đó là covers_other, gỡ các ô con của nó về unpaid.
                 $this->releaseCoveredChildren($shareId, $siblings, $now);
 
@@ -692,13 +675,21 @@ class ExpenseService
                 }
 
                 $this->writeShareRow($shareId, [
-                    'amount_owed'               => $amountOwed,
+                    'amount_owed'               => 0,
                     'amount_paid'               => 0,
                     'status'                    => 'covered',
                     'paid_at'                   => null,
                     'covered_by_share_id'       => $parentShareId,
                     'covered_by_plan_member_id' => (int) $parentRow['plan_member_id'],
                 ], $now);
+
+                $estimatedCost = max(0, (int) ($item['estimated_cost'] ?? 0));
+                $this->db->table('expense_shares')
+                    ->where('id', $parentShareId)
+                    ->update([
+                        'amount_owed' => $estimatedCost * 2,
+                        'updated_at'  => $now,
+                    ]);
 
                 // Tự động chuyển ô đích sang covers_other và tính lại amount_paid.
                 $parentsToSync[$parentShareId] = true;

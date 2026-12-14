@@ -68,6 +68,11 @@
 .field-error { color: var(--cd-danger); font-size: 12px; font-weight: 600; }
 .field-reminder { color: #7a5600; font-size: 12px; line-height: 1.45; }
 .field textarea { resize: vertical; }
+.field-static {
+  padding: 10px 12px; border: 1px dashed rgba(14,107,115,.3); border-radius: 9px;
+  background: rgba(14,107,115,.06); color: var(--cd-ink);
+  font-size: 14px; font-weight: 700; font-variant-numeric: tabular-nums;
+}
 .two-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 14px; }
 .check-line { display: inline-flex; align-items: center; gap: 8px; font-size: 13px; margin-bottom: 14px; }
 
