@@ -101,7 +101,7 @@ class CheckSchema extends BaseCommand
             'plan_comments'          => ['id','plan_id','user_id','parent_comment_id','content','status','created_at','updated_at'],
             'plan_shares'            => ['id','plan_id','user_id','channel','created_at'],
             'routes'                 => ['id','plan_id','name','order_index','day_number','anchor_item_id','total_distance','total_duration_minutes','created_at'],
-            'location_items'         => ['id','route_id','location_id','category','order_index','estimated_cost','actual_cost','scheduled_time','note','travel_mode','distance_from_anchor_m','duration_from_anchor_min','created_at'],
+            'location_items'         => ['id','route_id','location_id','category','order_index','estimated_cost','actual_cost','scheduled_time','note','travel_mode','distance_from_anchor_m','duration_from_anchor_min','distance_from_prev_m','duration_from_prev_min','created_at'],
             'locations'              => ['id','provider','provider_place_id','coords_cached_at','lat','lng','name','address','description','created_at'],
             'location_reviews'       => ['id','user_id','location_id','rating','comment','photo_url','created_at','updated_at'],
             'affiliate_links'        => ['id','location_id','mini_game_id','provider','link_type','title','image_url','price','url','active','created_at'],

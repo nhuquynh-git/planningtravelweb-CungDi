@@ -92,13 +92,12 @@ final class PlanUpgradePremiumTest extends DatabaseTestCase
         $planService->approveMemberRequest($planId, (int) $leftMember['id'], $owner['id']);
         $planService->leavePlan($planId, $leftUser);
 
-        // Route 1: có 2 địa điểm và đã chọn điểm mốc.
+        // Route 1: có 2 địa điểm liền kề (không còn khái niệm điểm mốc).
         $loc1 = $this->createLocation('Hồ Xuân Hương', 11.940419, 108.458313);
         $loc2 = $this->createLocation('Thung Lũng Tình Yêu', 11.976542, 108.448905);
         $item1 = $planService->addItem($route1Id, $owner['id'], [
             'location_id'    => $loc1,
             'estimated_cost' => 100000,
-            'is_anchor'      => 1,
             'travel_mode'    => 'motorbike',
         ]);
         $item2 = $planService->addItem($route1Id, $owner['id'], [
@@ -107,7 +106,7 @@ final class PlanUpgradePremiumTest extends DatabaseTestCase
             'travel_mode'    => 'motorbike',
         ]);
 
-        // Route 2: có 1 địa điểm nhưng CHƯA chọn điểm mốc -> phải gợi ý chọn mốc (AC-UP-04).
+        // Route 2: có 1 địa điểm -> không có chặng nào để tính.
         $loc3 = $this->createLocation('Chợ Đêm Đà Lạt', 11.942802, 108.436995);
         $planService->addItem($route2Id, $owner['id'], [
             'location_id'    => $loc3,
@@ -159,20 +158,21 @@ final class PlanUpgradePremiumTest extends DatabaseTestCase
             $this->assertNotSame((int) $leftMember['id'], (int) $share['plan_member_id']);
         }
 
-        // AC-UP-04: Route 1 đã tính quãng đường từ điểm mốc; Route 2 được gợi ý chọn mốc.
+        // AC-UP-04: nâng cấp xong tự tính quãng đường giữa hai địa điểm liền kề của Route 1;
+        // Route 2 chỉ có 1 địa điểm nên không có chặng nào.
         $item1Row = $this->db->table('location_items')->where('id', $item1['id'])->get()->getRowArray();
         $item2Row = $this->db->table('location_items')->where('id', $item2['id'])->get()->getRowArray();
         $route1Row = $this->db->table('routes')->where('id', $route1Id)->get()->getRowArray();
-        $this->assertSame((int) $item1['id'], (int) $route1Row['anchor_item_id']);
-        $this->assertSame(0, (int) $item1Row['distance_from_anchor_m']);
-        $this->assertGreaterThan(0, (int) $item2Row['distance_from_anchor_m']);
-        $this->assertGreaterThan(0, (int) $item2Row['duration_from_anchor_min']);
+        $this->assertNull($item1Row['distance_from_prev_m']);
+        $this->assertNull($item1Row['duration_from_prev_min']);
+        $this->assertGreaterThan(0, (int) $item2Row['distance_from_prev_m']);
+        $this->assertGreaterThan(0, (int) $item2Row['duration_from_prev_min']);
         $this->assertGreaterThan(0.0, (float) $route1Row['total_distance']);
 
-        $this->assertTrue($data['distance_summary']['needs_anchor_prompt']);
         $this->assertFalse($data['distance_summary']['has_error']);
-        $this->assertCount(1, $data['distance_summary']['routes_without_anchor']);
-        $this->assertSame($route2Id, (int) $data['distance_summary']['routes_without_anchor'][0]['id']);
+        $this->assertSame('calculated', $data['distance_summary']['status']);
+        $this->assertSame(2, (int) $data['distance_summary']['calculated_routes']);
+        $this->assertArrayNotHasKey('needs_anchor_prompt', $data['distance_summary']);
 
         // AC-UP-05: chỉ thành viên active (khác TN) nhận thông báo plan_upgraded.
         $notifs = $this->db->table('notifications')
@@ -203,10 +203,10 @@ final class PlanUpgradePremiumTest extends DatabaseTestCase
         ]);
         $planId  = (int) $plan['id'];
         $routeId = (int) $plan['routes'][0]['id'];
-        $loc1    = $this->createLocation('Điểm mốc A', 10.34599, 107.08426);
+        $loc1    = $this->createLocation('Điểm bắt đầu A', 10.34599, 107.08426);
         $loc2    = $this->createLocation('Điểm đến B', 10.35512, 107.09541);
 
-        $planService->addItem($routeId, $ownerId, ['location_id' => $loc1, 'is_anchor' => 1]);
+        $planService->addItem($routeId, $ownerId, ['location_id' => $loc1]);
         $planService->addItem($routeId, $ownerId, ['location_id' => $loc2]);
 
         // AC-UP-09: lỗi tính quãng đường sau commit KHÔNG hoàn tác nâng cấp.

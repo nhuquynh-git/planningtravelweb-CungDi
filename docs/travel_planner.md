@@ -29,7 +29,7 @@ Web cho phép: tạo plan du lịch (nhiều route, mỗi route nhiều địa �
 2. Mua lượt gói 1/10/20. Tạo plan Premium = 1 lượt; nâng cấp Standard→Premium = 1 lượt; nâng cấp một chiều, không hạ cấp.
 3. Lượt không hết hạn, không chuyển nhượng, không hoàn (trừ: lỗi hệ thống, giao dịch bị hoàn tiền, admin ẩn plan Premium → hoàn 1 lượt, mỗi plan tối đa 1 lần; khôi phục plan không trừ lại).
 4. TN tự xóa plan Premium → KHÔNG hoàn lượt.
-5. Sao chép plan mẫu → luôn tạo plan **Standard, private**, không tốn lượt, người sao chép là TN. Sao chép: route, địa điểm, ghi chú, chi phí dự tính, điểm mốc. KHÔNG sao chép: thành viên, chi phí thực tế, ô chi phí, số liệu quãng đường, thích/lưu/bình luận.
+5. Sao chép plan mẫu → luôn tạo plan **Standard, private**, không tốn lượt, người sao chép là TN. Sao chép: route, địa điểm, ghi chú, chi phí dự tính. KHÔNG sao chép: thành viên, chi phí thực tế, ô chi phí, số liệu quãng đường, thích/lưu/bình luận.
 6. Tham gia plan chỉ bằng mã mời + TN duyệt. Plan private không tìm được bằng ID.
 7. Người ngoài (kể cả Khách) xem được quãng đường & thời gian của plan Premium **public**. Không xem được chi phí thực tế, bảng chi phí, danh sách thành viên.
 8. Thành viên active của plan Premium xem được bảng chi phí của TẤT CẢ thành viên; chỉ TN sửa. Web chỉ ghi sổ, không giữ/chuyển tiền giữa thành viên.
@@ -85,7 +85,7 @@ Web cho phép: tạo plan du lịch (nhiều route, mỗi route nhiều địa �
 | ai_drafts.status | `draft`, `saved`, `discarded` |
 | ai_usage_daily.kind | `draft`, `assistant` |
 
-Quy ước tên Việt–Anh: Trưởng nhóm=`truong_nhom`, Thành viên=`thanh_vien`, lượt=credit, điểm mốc=anchor, ô chi phí=expense share, plan mẫu=public plan/sample plan, plan nháp=AI draft.
+Quy ước tên Việt–Anh: Trưởng nhóm=`truong_nhom`, Thành viên=`thanh_vien`, lượt=credit, chặng liền kề=segment, ô chi phí=expense share, plan mẫu=public plan/sample plan, plan nháp=AI draft.
 
 ---
 
@@ -107,8 +107,8 @@ Tất cả bảng có `created_at`; bảng sửa được có thêm `updated_at`
 - **plan_likes**, **plan_saves**: id; user_id FK; plan_id FK; created_at. UNIQUE(user_id, plan_id).
 - **plan_comments**: id; plan_id FK; user_id FK; parent_comment_id FK NULL; content; status DEFAULT 'visible'; created_at; updated_at.
 - **plan_shares**: id; plan_id FK; user_id FK NULL (khách); channel; created_at.
-- **routes**: id; plan_id FK; name; order_index; **day_number** TINYINT [ĐÃ THÊM]; anchor_item_id FK NULL → location_items (điểm mốc; FK thêm sau khi có bảng location_items, ON DELETE SET NULL); total_distance; total_duration_minutes.
-- **location_items**: id; route_id FK; location_id FK; category; order_index; estimated_cost BIGINT (theo đầu người); actual_cost BIGINT NULL (tổng chi thực tế cho CẢ NHÓM); scheduled_time NULL; note; travel_mode DEFAULT 'motorbike'; distance_from_anchor_m INT NULL; duration_from_anchor_min INT NULL.
+- **routes**: id; plan_id FK; name; order_index; **day_number** TINYINT [ĐÃ THÊM]; anchor_item_id FK NULL → location_items (cột cũ, **không dùng từ 14/12/2026** — quãng đường nay tính giữa 2 địa điểm liền kề); total_distance; total_duration_minutes.
+- **location_items**: id; route_id FK; location_id FK; category; order_index; estimated_cost BIGINT (theo đầu người); actual_cost BIGINT NULL (tổng chi thực tế cho CẢ NHÓM); scheduled_time NULL; note; travel_mode DEFAULT 'motorbike'; distance_from_prev_m INT NULL (chặng từ địa điểm liền trước; NULL ở địa điểm đầu route); duration_from_prev_min INT NULL. Cột cũ `distance_from_anchor_m`/`duration_from_anchor_min` giữ lại trong DB nhưng không dùng.
 - **locations**: id; provider DEFAULT 'osm'; provider_place_id; provider_class; provider_type; coords_cached_at; lat; lng; name; address; description; initial_photo_url NULL; cover_review_id FK NULL → location_reviews (ảnh bìa do admin chọn từ đánh giá công khai). UNIQUE(provider, provider_place_id).
 - **location_submissions** [ĐÃ THÊM]: id; location_id FK UNIQUE; submitted_by_user_id FK; proposed_name; proposed_address NULL; description NULL; initial_photo_key NULL (ảnh riêng tư trong `writable` khi chờ duyệt); status (`pending|approved|rejected`); reviewed_by_user_id FK NULL; reviewed_at NULL; rejection_reason NULL; created_at; updated_at. Chỉ `approved` mới cập nhật tên/địa chỉ/mô tả/ảnh vào `locations` và xuất hiện trong danh bạ; người gửi xem được trạng thái/lý do đề xuất của mình.
 - **location_reviews**: id; user_id FK; location_id FK; rating TINYINT CHECK 1..5; comment; photo_url NULL (tối đa 1 ảnh); status (`visible|hidden|deleted`); created_at; updated_at [ĐÃ THÊM]. UNIQUE(user_id, location_id). Đánh giá/ảnh công khai ngay; người dùng có thể báo cáo, admin có thể ẩn.
@@ -161,7 +161,7 @@ plans(visibility, status, destination), plans(owner_id), plan_members(plan_id, s
 - Admin ẩn plan (`hidden_by_admin`): biến khỏi khám phá, người đã lưu thấy "không còn khả dụng", dữ liệu giữ nguyên, TN + thành viên vẫn truy cập. Premium → hoàn 1 lượt (xem §7).
 - Xóa plan = xóa mềm (`status=deleted`); thông báo thành viên và người đang chờ duyệt; Premium không hoàn lượt (cảnh báo khi xác nhận).
 - Plan Standard: chỉ chi phí dự tính; không tính/không hiển thị quãng đường. Plan Premium: thêm quãng đường, chi phí thực tế, bảng chi phí từng thành viên, trạng thái đóng tiền, hạn mức AI cao.
-- Mỗi route tối đa 1 điểm mốc. Quãng đường/thời gian tính từ mốc tới từng điểm còn lại (chỉ Premium). Đổi thứ tự/phương tiện/thêm/xóa điểm → tính lại. Xóa điểm mốc → bắt chọn mốc mới. Google Maps lỗi → vẫn lưu, hiện "chưa tính quãng đường", cho tính lại.
+- Không dùng điểm mốc: quãng đường/thời gian tính giữa 2 địa điểm liền kề (1→2, 2→3…; chỉ Premium), phương tiện lấy theo `travel_mode` của điểm đích; địa điểm đầu route là "Điểm bắt đầu", không có chặng. Thêm/xóa/đổi thứ tự/đổi phương tiện → tính lại toàn route. OSRM lỗi → vẫn lưu, hiện "chưa tính quãng đường", cho tính lại.
 
 ### Thành viên & mã mời
 - Mỗi plan có ID và mã mời cố định; chỉ TN xem/chia sẻ mã.
@@ -196,7 +196,7 @@ plans(visibility, status, destination), plans(owner_id), plan_members(plan_id, s
 Mọi thay đổi `users.premium_credits` PHẢI đi qua **một service duy nhất** `CreditService` và PHẢI ghi `credit_ledger` (kèm `balance_after`). Cấm UPDATE trực tiếp số dư ở nơi khác.
 
 1. **Trừ lượt (tạo Premium / nâng cấp)**: trong 1 transaction: `UPDATE users SET premium_credits = premium_credits - 1 WHERE id=? AND premium_credits >= 1`; nếu affected_rows=0 → từ chối "hết lượt". Rồi tạo/đổi plan, ghi ledger (`consume_create`/`consume_upgrade`, gắn plan_id). Lỗi bất kỳ → rollback toàn bộ (không trừ lượt, không có plan). Bấm nhiều lần/hai tab: chỉ 1 plan, chỉ trừ 1 lượt, số dư không âm. Dùng idempotency key phía client cho nút "Tạo".
-2. **Nâng cấp Standard→Premium** (chỉ TN, plan `active`, chưa Premium): trong 1 transaction: trừ 1 lượt, ghi ledger, `plan_tier='premium'`, `upgraded_at=NOW()`, tạo ô chi phí trống (`unpaid`, amount_owed NULL) cho mọi thành viên active × mọi địa điểm (m×n ô). Sau transaction: tính quãng đường nếu có điểm mốc (nếu chưa có mốc → gợi ý chọn); Google Maps lỗi KHÔNG hoàn tác nâng cấp. Gửi thông báo `plan_upgraded` cho thành viên active. Plan đã Premium → "Plan đã là Premium", không trừ lượt. Nếu `ai_messages_used` đã có thì giữ nguyên (hạn mức tổng 40).
+2. **Nâng cấp Standard→Premium** (chỉ TN, plan `active`, chưa Premium): trong 1 transaction: trừ 1 lượt, ghi ledger, `plan_tier='premium'`, `upgraded_at=NOW()`, tạo ô chi phí trống (`unpaid`, amount_owed NULL) cho mọi thành viên active × mọi địa điểm (m×n ô). Sau transaction: tính quãng đường giữa các địa điểm liền kề của mọi route; OSRM lỗi KHÔNG hoàn tác nâng cấp. Gửi thông báo `plan_upgraded` cho thành viên active. Plan đã Premium → "Plan đã là Premium", không trừ lượt. Nếu `ai_messages_used` đã có thì giữ nguyên (hạn mức tổng 40).
 3. **Hoàn lượt khi admin ẩn plan Premium**: trong 1 transaction: đặt `plans.status='hidden_by_admin'`; `UPDATE plans SET credit_refunded_at=NOW() WHERE id=? AND credit_refunded_at IS NULL`; nếu affected=1 → +1 lượt, ledger `refund` gắn plan, thông báo `credit_refunded`. Ẩn lại/khôi phục rồi ẩn lại KHÔNG hoàn lần hai. Plan Standard bị ẩn: không hoàn.
 4. **Webhook thanh toán**: kiểm tra chữ ký/HMAC + số tiền khớp đơn + `transaction_ref`. Idempotent: `UPDATE credit_orders SET status='success' WHERE transaction_ref=? AND status='pending'`; chỉ khi affected=1 mới cộng lượt + ghi ledger `purchase`. Gọi lặp → không cộng lần hai. Sai chữ ký/số tiền → từ chối, ghi log. Cổng chậm → đơn giữ `pending`, UI hiện "Đang xử lý", có job đối soát. Người dùng đóng trình duyệt giữa chừng vẫn được cộng nếu cổng báo thành công. Giao dịch bị hoàn tiền → đơn `refunded` + ledger `adjust`/trừ lượt tương ứng (số dư không âm).
 5. **Duyệt thành viên Premium**: trong transaction đổi `active` + tạo ô chi phí trống cho thành viên mới ở mọi địa điểm. **Thêm địa điểm vào Premium**: tạo ô trống cho mọi thành viên active.
@@ -252,7 +252,7 @@ Mọi thay đổi `users.premium_credits` PHẢI đi qua **một service duy nh�
 - Like/lưu dùng `POST|DELETE /api/plans/{id}/likes` và `POST|DELETE /api/plans/{id}/saves`; `POST /api/plans/{id}/shares` chỉ ghi nhận tổng lượt share, không lưu kênh. Các thao tác cộng đồng chỉ áp dụng cho plan public.
 - `GET /api/plans/mine` trả các nhóm `created`, `joined`, `pending`, `saved`; trường `plans` gộp `created` + `joined` để tương thích client cũ. Số tương tác chỉ có ở plan public đang active. Saved plan đã private/ẩn/xóa mềm được đánh dấu không khả dụng và vẫn có thể bỏ lưu.
 - Xin tham gia bằng mã: `POST /api/plans/invite-preview` trả preview giới hạn; `POST /api/plans/join` tạo/cập nhật yêu cầu `pending`; `DELETE /api/plans/{id}/join-request` hủy yêu cầu; `DELETE /api/plans/{id}/membership` rời plan. Chủ plan duyệt/từ chối bằng `POST /api/plans/{id}/members/{member_id}/approve|reject`. Duyệt thành viên Premium tạo các ô chi phí còn thiếu trong cùng transaction.
-- `POST /api/plans/{id}/copy` sao chép plan public thành plan Standard/private; chỉ sao chép lịch trình, địa điểm, ghi chú, chi phí dự tính và điểm mốc, không sao chép thành viên, chi phí thực tế hay tương tác.
+- `POST /api/plans/{id}/copy` sao chép plan public thành plan Standard/private; chỉ sao chép lịch trình, địa điểm, ghi chú, chi phí dự tính, không sao chép thành viên, chi phí thực tế hay tương tác.
 - `GET /api/credits/packages` trả gói lượt Premium (giá đọc từ `Config\CreditPackages`, không hard-code). `POST /api/credits/purchase` mua lượt: giai đoạn này thanh toán mock, tạo `credit_orders` success + cộng `users.premium_credits` + ghi `credit_ledger` trong một transaction. `POST /api/plans` nhận `plan_tier` (`standard|premium`); tạo Premium trừ 1 lượt trong cùng transaction với plan, hết lượt trả 409 kèm thông báo thiếu lượt. `POST /api/plans/{id}/upgrade` nâng cấp plan Standard lên Premium: chỉ trưởng nhóm, trừ 1 lượt (`consume_upgrade`), ghi `upgraded_at`, tạo ô chi phí trống cho thành viên active, gửi thông báo `plan_upgraded` — tất cả trong một transaction; plan đã Premium trả 409. Màn lịch sử mua/dùng lượt để giai đoạn sau.
 - `POST /api/locations/suggestions` nhận multipart đề xuất. Vị trí OSM gửi `location_source=osm` + `location_id`; vị trí chưa có trong OSM gửi `location_source=manual` + `lat`, `lng`, `address` tùy chọn. Tọa độ phải là số thập phân WGS84 trong phạm vi hợp lệ; địa chỉ/tên/mô tả/ảnh do người gửi cung cấp được giữ riêng tư tới khi admin duyệt.
 - Validation ở backend (Validation của CI), React chỉ validate bổ trợ. Quyền kiểm tra ở backend qua filter/middleware + policy theo plan.
@@ -266,7 +266,7 @@ Mọi thay đổi `users.premium_credits` PHẢI đi qua **một service duy nh�
 | Plan mẫu | 04–06 | plans, plan_likes, plan_saves, plan_comments, plan_shares |
 | Plan/route | 07–12 | plans, routes, location_items, locations, location_reviews |
 | Chi phí | 13–17 | location_items, expense_shares |
-| Quãng đường | 18 | routes.anchor_item_id, location_items.*_from_anchor_* |
+| Quãng đường | 18 | location_items.distance_from_prev_m, duration_from_prev_min |
 | Mini game | 19 | mini_games, mini_game_tags, affiliate_links |
 | Lượt Premium | 20–23 | credit_orders, credit_ledger, users.premium_credits, plans.* |
 | AI | 24–26 (27 để sau) | ai_* |

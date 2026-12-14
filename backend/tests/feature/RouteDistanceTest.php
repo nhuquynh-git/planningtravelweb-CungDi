@@ -10,11 +10,11 @@ use CodeIgniter\Test\FeatureTestTrait;
 use Tests\Support\DatabaseTestCase;
 
 /**
- * Kiểm thử US-18 (Tính quãng đường và thời gian di chuyển từ điểm mốc qua OSRM):
- * - Chọn/đổi điểm mốc, tự tính lại khi thêm/sửa/đổi phương tiện/sắp xếp, xóa mốc bắt chọn lại.
+ * Kiểm thử US-18 (Tính quãng đường và thời gian di chuyển giữa hai địa điểm liền kề qua OSRM):
+ * - Tự tính lại khi thêm/xóa/đổi phương tiện/sắp xếp; địa điểm đầu route không có chặng trước.
  * - Lỗi OSRM không rollback thao tác lưu item và cho phép tính lại qua endpoint.
  * - Hiển thị quãng đường trên plan Premium (kể cả Khách xem plan public); ẩn trên plan Standard.
- * - Phân quyền: chỉ Trưởng nhóm mới được đổi điểm mốc và tính lại quãng đường.
+ * - Phân quyền: chỉ Trưởng nhóm mới được tính lại quãng đường/sắp xếp địa điểm.
  */
 final class RouteDistanceTest extends DatabaseTestCase
 {
@@ -47,7 +47,7 @@ final class RouteDistanceTest extends DatabaseTestCase
         parent::tearDown();
     }
 
-    public function testPremiumRouteAnchorTravelModeDeleteAndPublicVisibility(): void
+    public function testPremiumRouteSegmentsTravelModeReorderDeleteAndPublicVisibility(): void
     {
         $credits = new CreditService();
         $plans   = new PlanService($credits);
@@ -71,7 +71,6 @@ final class RouteDistanceTest extends DatabaseTestCase
 
         $item1 = $plans->addItem($routeId, $owner['id'], [
             'location_id' => $loc1,
-            'is_anchor'   => true,
             'travel_mode' => 'motorbike',
         ]);
         $item2 = $plans->addItem($routeId, $owner['id'], [
@@ -83,20 +82,29 @@ final class RouteDistanceTest extends DatabaseTestCase
             'travel_mode' => 'motorbike',
         ]);
 
-        // Kiểm tra đồng bộ routes.anchor_item_id và tính quãng đường tự động.
+        // Điểm đầu route là điểm bắt đầu: không có chặng trước. Điểm sau có chặng từ điểm liền trước.
+        $item1Row = $this->db->table('location_items')->where('id', $item1['id'])->get()->getRowArray();
+        $item2Row = $this->db->table('location_items')->where('id', $item2['id'])->get()->getRowArray();
+        $item3Row = $this->db->table('location_items')->where('id', $item3['id'])->get()->getRowArray();
+        $this->assertNull($item1Row['distance_from_prev_m']);
+        $this->assertNull($item1Row['duration_from_prev_min']);
+        $this->assertGreaterThan(0, (int) $item2Row['distance_from_prev_m']);
+        $this->assertGreaterThan(0, (int) $item3Row['distance_from_prev_m']);
+
+        // Tổng route = tổng các chặng.
         $routeRow = $this->db->table('routes')->where('id', $routeId)->get()->getRowArray();
-        $this->assertSame((int) $item1['id'], (int) $routeRow['anchor_item_id']);
-        $this->assertGreaterThan(0.0, (float) $routeRow['total_distance']);
-        $this->assertGreaterThan(0, (int) $routeRow['total_duration_minutes']);
+        $expectedMeters = (int) $item2Row['distance_from_prev_m'] + (int) $item3Row['distance_from_prev_m'];
+        $this->assertEqualsWithDelta(round($expectedMeters / 1000, 2), (float) $routeRow['total_distance'], 0.01);
+        $this->assertSame(
+            (int) $item2Row['duration_from_prev_min'] + (int) $item3Row['duration_from_prev_min'],
+            (int) $routeRow['total_duration_minutes']
+        );
 
-        $item2Car = $this->db->table('location_items')->where('id', $item2['id'])->get()->getRowArray();
-        $this->assertGreaterThan(0, (int) $item2Car['distance_from_anchor_m']);
-        $carMinutes = (int) $item2Car['duration_from_anchor_min'];
-
-        // Đổi phương tiện sang đi bộ -> thời gian tăng rõ rệt.
+        // Đổi phương tiện của điểm đích sang đi bộ -> thời gian tăng rõ rệt.
+        $carMinutes = (int) $item2Row['duration_from_prev_min'];
         $plans->updateItem((int) $item2['id'], $owner['id'], ['travel_mode' => 'walking']);
         $item2Walk = $this->db->table('location_items')->where('id', $item2['id'])->get()->getRowArray();
-        $this->assertGreaterThan($carMinutes, (int) $item2Walk['duration_from_anchor_min']);
+        $this->assertGreaterThan($carMinutes, (int) $item2Walk['duration_from_prev_min']);
 
         // Khách chưa đăng nhập xem plan Premium public phải thấy được quãng đường & thời gian.
         auth('tokens')->logout();
@@ -105,35 +113,44 @@ final class RouteDistanceTest extends DatabaseTestCase
         $guestBody = json_decode($guestRes->response()->getBody(), true, 512, JSON_THROW_ON_ERROR);
         $guestRoute = $guestBody['data']['routes'][0];
         $this->assertGreaterThan(0.0, (float) $guestRoute['total_distance']);
-        $this->assertNotNull($guestRoute['items'][1]['distance_from_anchor_m']);
-        $this->assertNotNull($guestRoute['items'][1]['duration_from_anchor_min']);
+        $this->assertNull($guestRoute['items'][0]['distance_from_prev_m']);
+        $this->assertNotNull($guestRoute['items'][1]['distance_from_prev_m']);
+        $this->assertNotNull($guestRoute['items'][1]['duration_from_prev_min']);
 
-        // Thành viên/người khác không được đổi điểm mốc hay tính lại (403).
-        $forbidAnchor = $this->putJson('/api/routes/' . $routeId . '/anchor', [
-            'anchor_item_id' => (int) $item2['id'],
+        // Thành viên/người khác không được sắp xếp lại hay tính lại (403).
+        $forbidReorder = $this->postJson('/api/routes/' . $routeId . '/items/reorder', [
+            'ids' => [(int) $item2['id'], (int) $item1['id'], (int) $item3['id']],
         ], $member['token']);
-        $forbidAnchor->assertStatus(403);
+        $forbidReorder->assertStatus(403);
 
         $forbidRecalc = $this->postJson('/api/routes/' . $routeId . '/recalculate-distance', [], $member['token']);
         $forbidRecalc->assertStatus(403);
 
-        // Trưởng nhóm đổi điểm mốc qua API PUT /api/routes/{id}/anchor.
-        $changeAnchor = $this->putJson('/api/routes/' . $routeId . '/anchor', [
-            'anchor_item_id' => (int) $item2['id'],
-        ], $owner['token']);
-        $changeAnchor->assertStatus(200);
-        $routeAfterAnchor = $this->db->table('routes')->where('id', $routeId)->get()->getRowArray();
-        $this->assertSame((int) $item2['id'], (int) $routeAfterAnchor['anchor_item_id']);
+        // Đổi thứ tự: item3 lên đầu -> item3 mất chặng trước, item1 (giờ ở giữa) có chặng mới.
+        $plans->reorderItems($routeId, $owner['id'], [$item3['id'], $item2['id'], $item1['id']]);
+        $item3First = $this->db->table('location_items')->where('id', $item3['id'])->get()->getRowArray();
+        $item1Middle = $this->db->table('location_items')->where('id', $item1['id'])->get()->getRowArray();
+        $this->assertNull($item3First['distance_from_prev_m']);
+        $this->assertGreaterThan(0, (int) $item1Middle['distance_from_prev_m']);
+        $routeAfterReorder = $this->db->table('routes')->where('id', $routeId)->get()->getRowArray();
+        $this->assertGreaterThan(0.0, (float) $routeAfterReorder['total_distance']);
 
-        // Xóa điểm mốc -> anchor_item_id = NULL, xóa số liệu quãng đường cũ, trả needs_anchor = true.
+        // Xóa địa điểm ở giữa -> chặng còn lại được tính lại, không cần chọn lại điểm mốc.
         $delResult = $plans->deleteItem((int) $item2['id'], $owner['id']);
-        $this->assertTrue($delResult['deleted_anchor']);
-        $this->assertTrue($delResult['needs_anchor']);
+        $this->assertSame(2, (int) $delResult['items_left']);
+        $this->assertFalse($delResult['distance']['has_error']);
+        $item1AfterDelete = $this->db->table('location_items')->where('id', $item1['id'])->get()->getRowArray();
+        $this->assertGreaterThan(0, (int) $item1AfterDelete['distance_from_prev_m']);
         $routeAfterDelete = $this->db->table('routes')->where('id', $routeId)->get()->getRowArray();
-        $this->assertNull($routeAfterDelete['anchor_item_id']);
-        $this->assertSame(0.0, (float) $routeAfterDelete['total_distance']);
-        $item3AfterDelete = $this->db->table('location_items')->where('id', $item3['id'])->get()->getRowArray();
-        $this->assertNull($item3AfterDelete['distance_from_anchor_m']);
+        $this->assertGreaterThan(0.0, (float) $routeAfterDelete['total_distance']);
+
+        // Còn 1 địa điểm -> không có chặng nào, tổng route = 0.
+        $plans->deleteItem((int) $item1['id'], $owner['id']);
+        $routeSingle = $this->db->table('routes')->where('id', $routeId)->get()->getRowArray();
+        $this->assertSame(0.0, (float) $routeSingle['total_distance']);
+        $this->assertSame(0, (int) $routeSingle['total_duration_minutes']);
+        $lastItem = $this->db->table('location_items')->where('id', $item3['id'])->get()->getRowArray();
+        $this->assertNull($lastItem['distance_from_prev_m']);
     }
 
     public function testOsrmFailureDoesNotRollbackSaveAndCanBeRecalculatedLater(): void
@@ -157,21 +174,21 @@ final class RouteDistanceTest extends DatabaseTestCase
         $loc1    = $this->createLocation('Bãi Sau', 10.3360, 107.0920);
         $loc2    = $this->createLocation('Ngọn Hải Đăng', 10.3365, 107.0765);
 
-        $plansWithFailure->addItem($routeId, $owner['id'], ['location_id' => $loc1, 'is_anchor' => true]);
+        $plansWithFailure->addItem($routeId, $owner['id'], ['location_id' => $loc1]);
         $item2 = $plansWithFailure->addItem($routeId, $owner['id'], ['location_id' => $loc2]);
 
         // Item vẫn được lưu nhưng distance/duration là NULL ("Chưa tính quãng đường").
         $stored = $this->db->table('location_items')->where('id', $item2['id'])->get()->getRowArray();
         $this->assertNotNull($stored);
-        $this->assertNull($stored['distance_from_anchor_m']);
-        $this->assertNull($stored['duration_from_anchor_min']);
+        $this->assertNull($stored['distance_from_prev_m']);
+        $this->assertNull($stored['duration_from_prev_min']);
 
         // Bấm tính lại qua API POST /api/routes/{id}/recalculate-distance -> cập nhật thành công.
         $retry = $this->postJson('/api/routes/' . $routeId . '/recalculate-distance', [], $owner['token']);
         $retry->assertStatus(200);
         $recalculated = $this->db->table('location_items')->where('id', $item2['id'])->get()->getRowArray();
-        $this->assertGreaterThan(0, (int) $recalculated['distance_from_anchor_m']);
-        $this->assertGreaterThan(0, (int) $recalculated['duration_from_anchor_min']);
+        $this->assertGreaterThan(0, (int) $recalculated['distance_from_prev_m']);
+        $this->assertGreaterThan(0, (int) $recalculated['duration_from_prev_min']);
     }
 
     public function testStandardPlanHidesDistanceAndRejectsRecalculateEndpoint(): void
@@ -191,13 +208,14 @@ final class RouteDistanceTest extends DatabaseTestCase
 
         $loc1 = $this->createLocation('Đại Nội Huế', 16.4698, 107.5784);
         $loc2 = $this->createLocation('Chùa Thiên Mụ', 16.4533, 107.5449);
-        $plans->addItem($routeId, $owner['id'], ['location_id' => $loc1, 'is_anchor' => true]);
+        $plans->addItem($routeId, $owner['id'], ['location_id' => $loc1]);
         $plans->addItem($routeId, $owner['id'], ['location_id' => $loc2]);
 
         $detail = $plans->detail($planId, null);
         $this->assertNull($detail['routes'][0]['total_distance']);
         $this->assertNull($detail['routes'][0]['total_duration_minutes']);
-        $this->assertNull($detail['routes'][0]['items'][1]['distance_from_anchor_m']);
+        $this->assertNull($detail['routes'][0]['items'][1]['distance_from_prev_m']);
+        $this->assertNull($detail['routes'][0]['items'][1]['duration_from_prev_min']);
 
         $recalc = $this->postJson('/api/routes/' . $routeId . '/recalculate-distance', [], $owner['token']);
         $recalc->assertStatus(403);

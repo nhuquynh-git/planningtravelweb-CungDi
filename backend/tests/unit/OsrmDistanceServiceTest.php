@@ -39,14 +39,14 @@ final class OsrmDistanceServiceTest extends CIUnitTestCase
         };
 
         $service = new OsrmDistanceService($mockHttp);
-        $anchor  = ['lat' => 11.940419, 'lng' => 108.458313];
+        $from    = ['lat' => 11.940419, 'lng' => 108.458313];
 
-        $car = $service->calculate($anchor, ['lat' => 11.976542, 'lng' => 108.448905, 'travel_mode' => 'car']);
+        $car = $service->calculate($from, ['lat' => 11.976542, 'lng' => 108.448905, 'travel_mode' => 'car']);
         $this->assertSame(4321, $car['distance_m']);
         $this->assertSame(10, $car['duration_min']);
         $this->assertStringContainsString('/route/v1/driving/', $capturedUrl);
 
-        $motorbike = $service->calculate($anchor, ['lat' => 11.976542, 'lng' => 108.448905, 'travel_mode' => 'motorbike']);
+        $motorbike = $service->calculate($from, ['lat' => 11.976542, 'lng' => 108.448905, 'travel_mode' => 'motorbike']);
         $this->assertSame(4321, $motorbike['distance_m']);
         $this->assertSame(11, $motorbike['duration_min']);
     }
