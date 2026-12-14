@@ -132,6 +132,155 @@ final class PlanServiceTest extends DatabaseTestCase
         $this->assertSame([], $service->explore(['destination' => 'Vũng Tàu', 'budget' => 100000]));
     }
 
+    public function testExploreMatchesPrimaryAndStopCitiesWithoutReturningUnrelatedPlans(): void
+    {
+        $this->db->table('cities')->insertBatch([
+            [
+                'geoname_id' => 999990001,
+                'name' => 'Phú Quốc',
+                'ascii_name' => 'Phu Quoc',
+                'country_code' => 'VN',
+                'latitude' => 10.2270,
+                'longitude' => 103.9670,
+                'population' => 1000,
+            ],
+            [
+                'geoname_id' => 999990002,
+                'name' => 'Vũng Tàu',
+                'ascii_name' => 'Vung Tau',
+                'country_code' => 'VN',
+                'latitude' => 10.3460,
+                'longitude' => 107.0840,
+                'population' => 1000,
+            ],
+        ]);
+        $service = new PlanService();
+        $userId = $this->firstUserId();
+        $primaryCityPlan = $service->create($userId, [
+            'title' => 'Đảo Ngọc',
+            'destination' => 'Đảo Ngọc',
+            'destination_city_id' => 999990001,
+            'visibility' => 'public',
+        ]);
+        $stopCityPlan = $service->create($userId, [
+            'title' => 'Đi qua đảo',
+            'destination' => 'Vũng Tàu',
+            'destination_city_id' => 999990002,
+            'visibility' => 'public',
+        ]);
+        $locationId = $this->createLocation();
+        $this->db->table('locations')->where('id', $locationId)->update([
+            'lat' => 10.2270,
+            'lng' => 103.9670,
+        ]);
+        $item = $service->addItem((int) $stopCityPlan['routes'][0]['id'], $userId, [
+            'location_id' => $locationId,
+            'estimated_cost' => 0,
+            'actual_cost' => null,
+        ]);
+        $this->assertSame(999990001, (int) $item['city_geoname_id']);
+        $farLocationId = $this->createLocation();
+        $this->db->table('locations')->where('id', $farLocationId)->update(['lat' => 0, 'lng' => 0]);
+        $farItem = $service->addItem((int) $stopCityPlan['routes'][0]['id'], $userId, [
+            'location_id' => $farLocationId,
+            'estimated_cost' => 0,
+            'actual_cost' => null,
+        ]);
+        $this->assertNull($farItem['city_geoname_id']);
+
+        $matches = $service->explore(['destination' => 'Phú Quốc']);
+        $this->assertEqualsCanonicalizing(
+            [(int) $primaryCityPlan['id'], (int) $stopCityPlan['id']],
+            array_map(static fn ($plan) => (int) $plan['id'], $matches)
+        );
+    }
+
+    public function testExploreMatchesVietnameseCityAlias(): void
+    {
+        $this->db->table('cities')->insert([
+            'geoname_id' => 999990003,
+            'name' => 'Beijing',
+            'name_vi' => 'Bắc Kinh',
+            'ascii_name' => 'Beijing',
+            'alternate_names' => 'Peking,Pei-ching',
+            'country_code' => 'CN',
+            'feature_type' => 'city',
+            'latitude' => 39.9075,
+            'longitude' => 116.3972,
+            'population' => 1000,
+        ]);
+        $service = new PlanService();
+        $plan = $service->create($this->firstUserId(), [
+            'title' => 'Khám phá Bắc Kinh',
+            'destination' => 'Beijing',
+            'destination_city_id' => 999990003,
+            'visibility' => 'public',
+        ]);
+
+        $matches = $service->explore(['destination' => 'Bắc Kinh']);
+        $this->assertSame(
+            [(int) $plan['id']],
+            array_map(static fn ($row) => (int) $row['id'], $matches)
+        );
+        $matches = $service->explore(['destination' => 'Pei-ching']);
+        $this->assertSame(
+            [(int) $plan['id']],
+            array_map(static fn ($row) => (int) $row['id'], $matches)
+        );
+    }
+
+    public function testExploreMatchesFormerProvinceAndItsRegionAndCapitalPlans(): void
+    {
+        $this->db->table('cities')->insertBatch([
+            [
+                'geoname_id' => 999990007,
+                'name' => 'Dong Thap',
+                'name_vi' => 'Đồng Tháp',
+                'ascii_name' => 'Dong Thap',
+                'alternate_names' => 'Tiền Giang,Tien Giang',
+                'country_code' => 'VN',
+                'feature_type' => 'region',
+                'latitude' => null,
+                'longitude' => null,
+                'population' => 0,
+                'capital_geoname_id' => 999990008,
+            ],
+            [
+                'geoname_id' => 999990008,
+                'name' => 'My Tho',
+                'name_vi' => 'Mỹ Tho',
+                'ascii_name' => 'My Tho',
+                'alternate_names' => null,
+                'country_code' => 'VN',
+                'feature_type' => 'city',
+                'latitude' => 10.36,
+                'longitude' => 106.36,
+                'population' => 1000,
+                'capital_geoname_id' => null,
+            ],
+        ]);
+        $service = new PlanService();
+        $userId = $this->firstUserId();
+        $regionPlan = $service->create($userId, [
+            'title' => 'Đồng Tháp',
+            'destination' => 'Đồng Tháp',
+            'destination_city_id' => 999990007,
+            'visibility' => 'public',
+        ]);
+        $capitalPlan = $service->create($userId, [
+            'title' => 'Mỹ Tho',
+            'destination' => 'Mỹ Tho',
+            'destination_city_id' => 999990008,
+            'visibility' => 'public',
+        ]);
+
+        $matches = $service->explore(['destination' => 'Tiền Giang']);
+        $this->assertEqualsCanonicalizing(
+            [(int) $regionPlan['id'], (int) $capitalPlan['id']],
+            array_map(static fn ($row) => (int) $row['id'], $matches)
+        );
+    }
+
     public function testExploreSupportsExpandedCategoriesAndWeekDuration(): void
     {
         $service = new PlanService();

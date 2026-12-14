@@ -18,7 +18,7 @@ class LocationItemModel extends Model
         'route_id', 'location_id', 'category', 'order_index', 'is_anchor',
         'estimated_cost', 'actual_cost', 'scheduled_time', 'note', 'travel_mode',
         'distance_from_anchor', 'duration_from_anchor_minutes',
-        'distance_from_anchor_m', 'duration_from_anchor_min',
+        'distance_from_anchor_m', 'duration_from_anchor_min', 'city_geoname_id',
     ];
     protected $useTimestamps = true;
     protected $createdField  = 'created_at';

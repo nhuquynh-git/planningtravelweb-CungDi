@@ -33,6 +33,7 @@ class PlanService
     private LocationItemModel $items;
     private CreditService $credits;
     private OsrmDistanceService $osrm;
+    private CityCatalogService $cities;
     /** @var callable|null */
     private $distanceCalculator;
 
@@ -48,6 +49,7 @@ class PlanService
         $this->credits            = $credits ?? new CreditService();
         $this->distanceCalculator = $distanceCalculator;
         $this->osrm               = $osrm ?? new OsrmDistanceService();
+        $this->cities             = new CityCatalogService();
     }
 
     /**
@@ -71,6 +73,13 @@ class PlanService
             $errors['destination'] = 'Vui lòng nhập điểm đến.';
         } elseif (mb_strlen($destination) > 255) {
             $errors['destination'] = 'Điểm đến tối đa 255 ký tự.';
+        }
+        $cityId = $data['destination_city_id'] ?? null;
+        if ($cityId !== null && $cityId !== '') {
+            if ((! is_int($cityId) && ! is_string($cityId)) || ! ctype_digit((string) $cityId)
+                || (int) $cityId < 1 || $this->cities->findById((int) $cityId) === null) {
+                $errors['destination'] = 'Vui lòng chọn một thành phố có trong danh mục.';
+            }
         }
 
         $rawType = $data['type'] ?? 'resort';
@@ -132,6 +141,9 @@ class PlanService
 
         $title       = trim((string) $data['title']);
         $destination = trim((string) $data['destination']);
+        $destinationCityId = isset($data['destination_city_id']) && $data['destination_city_id'] !== ''
+            ? (int) $data['destination_city_id']
+            : null;
 
         $startRaw = isset($data['start_date']) ? trim((string) $data['start_date']) : '';
         $endRaw   = isset($data['end_date']) ? trim((string) $data['end_date']) : '';
@@ -168,6 +180,7 @@ class PlanService
                 'destination_source_kind' => 'manual',
                 'destination_name'        => $destination,
                 'destination'             => $destination,
+                'destination_city_id'     => $destinationCityId,
                 'description'             => $data['description'] ?? null,
                 'plan_tier'               => $tier,
                 'type'                    => $type,
@@ -973,10 +986,40 @@ class PlanService
             $query->where('id', $filters['id']);
         }
         if (! empty($filters['destination'])) {
-            $query->groupStart()
-                ->like('destination', $filters['destination'])
-                ->orLike('destination_name', $filters['destination'])
-                ->groupEnd();
+        $capitalCityIds = $this->cities->capitalCityIdsForSearch($filters['destination']);
+        $cityQuery = $this->db->table('cities')
+            ->select('geoname_id')
+            ->groupStart()
+            ->like('name', $filters['destination'])
+            ->orLike('name_vi', $filters['destination'])
+            ->orLike('ascii_name', $filters['destination'])
+            ->orLike('alternate_names', $filters['destination'])
+            ->orLike('country_code', $filters['destination'])
+            ->groupEnd();
+        if ($capitalCityIds !== []) {
+            $cityQuery->orWhereIn('geoname_id', $capitalCityIds);
+        }
+        $stopPlanQuery = $this->db->table('location_items li')
+            ->select('r.plan_id')
+            ->join('routes r', 'r.id = li.route_id')
+            ->join('cities c', 'c.geoname_id = li.city_geoname_id')
+            ->groupStart()
+            ->like('c.name', $filters['destination'])
+            ->orLike('c.name_vi', $filters['destination'])
+            ->orLike('c.ascii_name', $filters['destination'])
+            ->orLike('c.alternate_names', $filters['destination'])
+            ->orLike('c.country_code', $filters['destination'])
+            ->groupEnd();
+        if ($capitalCityIds !== []) {
+            $stopPlanQuery->orWhereIn('li.city_geoname_id', $capitalCityIds);
+        }
+
+        $query->groupStart()
+            ->like('plans.destination', $filters['destination'])
+            ->orLike('plans.destination_name', $filters['destination'])
+            ->orWhereIn('plans.destination_city_id', $cityQuery)
+            ->orWhereIn('plans.id', $stopPlanQuery)
+            ->groupEnd();
         }
         if (! empty($filters['type'])) {
             $typeGroups = [
@@ -1083,17 +1126,25 @@ class PlanService
         $isPremium = ($plan['plan_tier'] ?? 'standard') === 'premium';
         $canViewActualCost = $isPremium && ($isOwner || $isMember);
         $ownerId = (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0);
+        $plan['destination_city'] = isset($plan['destination_city_id'])
+            ? $this->cities->findById((int) $plan['destination_city_id'])
+            : null;
 
         $routes = $this->routes->where('plan_id', $planId)
             ->orderBy('day_number', 'asc')->orderBy('order_index', 'asc')->findAll();
         foreach ($routes as &$route) {
+            $cityColumns = $canViewActualCost
+                ? ', COALESCE(c.name_vi, c.name) AS city_name, c.country_code AS city_country_code'
+                : ', li.city_geoname_id, COALESCE(c.name_vi, c.name) AS city_name, c.country_code AS city_country_code';
             $route['items'] = $this->db->table('location_items li')
                 ->select(
                     ($canViewActualCost ? 'li.*' : 'li.id, li.route_id, li.location_id, li.category, li.order_index, li.is_anchor, li.estimated_cost, li.scheduled_time, li.note, li.travel_mode, li.distance_from_anchor_m, li.duration_from_anchor_min')
+                . $cityColumns
                     . ', l.name AS location_name, l.address, l.lat, l.lng, l.provider_place_id',
                     false
                 )
                 ->join('locations l', 'l.id = li.location_id')
+                ->join('cities c', 'c.geoname_id = li.city_geoname_id', 'left')
                 ->where('li.route_id', $route['id'])
                 ->orderBy('li.order_index', 'asc')
                 ->get()->getResultArray();
@@ -1245,6 +1296,7 @@ class PlanService
                 'destination_source_reference' => $source['destination_source_reference'] ?? null,
                 'destination_name'       => $source['destination_name'] ?? $source['destination'] ?? '',
                 'destination'            => $source['destination'] ?? $source['destination_name'] ?? '',
+                'destination_city_id'    => $source['destination_city_id'] ?? null,
                 'description'            => $source['description'] ?? null,
                 'plan_tier'              => 'standard',
                 'type'                   => $source['type'],
@@ -1308,6 +1360,7 @@ class PlanService
                     $newItemId = $this->items->insert([
                         'route_id'       => $newRouteId,
                         'location_id'    => $sourceItem['location_id'],
+                        'city_geoname_id' => $sourceItem['city_geoname_id'] ?? null,
                         'category'       => $sourceItem['category'],
                         'order_index'    => $sourceItem['order_index'],
                         'is_anchor'      => ! empty($sourceItem['is_anchor']) || (int) $sourceItem['id'] === $anchorId,
@@ -1505,13 +1558,35 @@ class PlanService
         $previousPlan = $this->plans->find($planId);
         $previousVisibility = (string) ($previousPlan['visibility'] ?? 'private');
         $allowed = [
-            'title', 'destination_name', 'destination', 'description', 'type',
+            'title', 'destination_name', 'destination', 'destination_city_id', 'description', 'type',
             'plan_photo_url', 'visibility', 'start_date', 'end_date', 'duration_days',
         ];
         $patch = [];
         foreach ($allowed as $field) {
             if (array_key_exists($field, $data)) {
                 $patch[$field] = $data[$field];
+            }
+        }
+        if (array_key_exists('destination', $patch) || array_key_exists('destination_name', $patch)) {
+            $destination = trim((string) ($patch['destination'] ?? $patch['destination_name']));
+            if ($destination === '' || mb_strlen($destination) > 255) {
+                throw new \RuntimeException('Điểm đến bắt buộc và tối đa 255 ký tự', 422);
+            }
+            $patch['destination'] = $destination;
+            $patch['destination_name'] = $destination;
+            if (! array_key_exists('destination_city_id', $patch)) {
+                $patch['destination_city_id'] = null;
+            }
+        }
+        if (array_key_exists('destination_city_id', $patch)) {
+            $cityId = $patch['destination_city_id'];
+            if ($cityId === '' || $cityId === null) {
+                $patch['destination_city_id'] = null;
+            } elseif ((! is_int($cityId) && ! is_string($cityId)) || ! ctype_digit((string) $cityId)
+                || (int) $cityId < 1 || $this->cities->findById((int) $cityId) === null) {
+                throw new \RuntimeException('Vui lòng chọn một thành phố có trong danh mục', 422);
+            } else {
+                $patch['destination_city_id'] = (int) $cityId;
             }
         }
         if ($patch === []) {
@@ -1678,7 +1753,10 @@ class PlanService
         if ($locationId < 1) {
             throw new \RuntimeException('Thiếu địa điểm', 422);
         }
-        $location = $this->db->table('locations')->select('provider')->where('id', $locationId)->get()->getRowArray();
+        $location = $this->db->table('locations')
+            ->select('provider, lat, lng')
+            ->where('id', $locationId)
+            ->get()->getRowArray();
         if ($location === null) {
             throw new \RuntimeException('Không tìm thấy địa điểm', 404);
         }
@@ -1689,6 +1767,10 @@ class PlanService
                 ->countAllResults() === 0) {
             throw new \RuntimeException('Địa điểm đang chờ duyệt nên chưa thể thêm vào plan', 404);
         }
+        $nearestCity = is_numeric($location['lat']) && is_numeric($location['lng'])
+            ? $this->cities->nearest((float) $location['lat'], (float) $location['lng'])
+            : null;
+        $cityGeonameId = $nearestCity === null ? null : (int) $nearestCity['id'];
 
         $travelMode = (string) ($data['travel_mode'] ?? 'motorbike');
         if (! in_array($travelMode, ['motorbike', 'car', 'walking'], true)) {
@@ -1699,7 +1781,7 @@ class PlanService
             ? ExpenseCalculator::parseNonNegativeInt($data['actual_cost'], 'Chi phí thực tế', true)
             : null;
         $plan = $this->db->table('plans')
-            ->select('id, owner_user_id, owner_id, title, plan_tier')
+            ->select('id, owner_user_id, owner_id, title, plan_tier, destination_city_id')
             ->where('id', $planId)->get()->getRowArray();
         $isPremium = $plan !== null && ($plan['plan_tier'] ?? 'standard') === 'premium';
         $isAnchor  = ! empty($data['is_anchor']);
@@ -1713,6 +1795,7 @@ class PlanService
             $id = $this->items->insert([
                 'route_id'       => $routeId,
                 'location_id'    => $locationId,
+                'city_geoname_id' => $cityGeonameId,
                 'category'       => $data['category'] ?? 'an_uong',
                 'order_index'    => (int) ($data['order_index'] ?? $this->nextOrder($routeId)),
                 'is_anchor'      => $isAnchor ? 1 : 0,
@@ -1759,7 +1842,78 @@ class PlanService
             );
         }
 
-        return $this->items->find($id) ?? [];
+        $item = $this->items->find($id) ?? [];
+        $item['city_assignment'] = $nearestCity === null ? null : [
+            'id' => (int) $nearestCity['id'],
+            'name' => (string) $nearestCity['name'],
+            'name_vi' => $nearestCity['name_vi'] ?? null,
+            'country_code' => (string) $nearestCity['country_code'],
+        ];
+        $item['route_warning'] = null;
+        $item['route_warning_unavailable'] = false;
+        if ($nearestCity !== null && ! empty($plan['destination_city_id'])) {
+            try {
+                $item['route_warning'] = $this->routeDestinationWarning(
+                    $planId,
+                    (int) $nearestCity['id'],
+                    (int) $plan['destination_city_id']
+                );
+            } catch (\Throwable $e) {
+                log_message('warning', 'Không thể đánh giá tuyến đường theo OSRM: ' . $e->getMessage());
+                $item['route_warning_unavailable'] = true;
+            }
+        }
+
+        return $item;
+    }
+
+    /** @return array<string,mixed>|null */
+    private function routeDestinationWarning(int $planId, int $newCityId, int $destinationCityId): ?array
+    {
+        $destinationCity = $this->cities->findById($destinationCityId);
+        if ($destinationCity === null || ($destinationCity['feature_type'] ?? 'city') !== 'city'
+            || $destinationCity['latitude'] === null || $destinationCity['longitude'] === null) {
+            return null;
+        }
+        $firstStop = $this->db->table('location_items li')
+            ->select('c.geoname_id, c.name, c.latitude, c.longitude')
+            ->join('routes r', 'r.id = li.route_id')
+            ->join('cities c', 'c.geoname_id = li.city_geoname_id')
+            ->where('r.plan_id', $planId)
+            ->orderBy('r.day_number', 'asc')
+            ->orderBy('li.order_index', 'asc')
+            ->orderBy('li.id', 'asc')
+            ->get()->getRowArray();
+        $newCity = $this->cities->findById($newCityId);
+        if ($firstStop === null || $newCity === null
+            || (int) $firstStop['geoname_id'] === $newCityId) {
+            return null;
+        }
+
+        $destination = [
+            'lat' => $destinationCity['latitude'],
+            'lng' => $destinationCity['longitude'],
+            'travel_mode' => 'car',
+        ];
+        $firstDistance = $this->osrm->calculate([
+            'lat' => $firstStop['latitude'],
+            'lng' => $firstStop['longitude'],
+        ], $destination)['distance_m'];
+        $newDistance = $this->osrm->calculate([
+            'lat' => $newCity['latitude'],
+            'lng' => $newCity['longitude'],
+        ], $destination)['distance_m'];
+
+        if ($newDistance <= $firstDistance) {
+            return null;
+        }
+
+        return [
+            'from_city' => (string) $newCity['name'],
+            'first_city' => (string) $firstStop['name'],
+            'destination' => (string) $destinationCity['name'],
+            'additional_distance_m' => $newDistance - $firstDistance,
+        ];
     }
 
     /** @return array<string,mixed> */

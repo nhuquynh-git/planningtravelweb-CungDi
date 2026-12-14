@@ -3,6 +3,8 @@ import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icons';
 import { Modal, LoadingStatus, EmptyState } from '../components';
 import ActualExpenseSection from '../components/ActualExpenseSection';
+import CityPicker from '../components/CityPicker';
+import { cityLabel } from '../services/cityService';
 import { planService } from '../services/planService';
 import { locationService } from '../services/locationService';
 import { useAuth } from '../contexts/AuthContext';
@@ -673,7 +675,22 @@ export default function PlanDetail() {
         <LocationPicker
           route={pickerRoute}
           onClose={() => setPickerRoute(null)}
-          onAdded={() => { setPickerRoute(null); fetchData(); }}
+          onAdded={(result) => {
+            setPickerRoute(null);
+            const messages = ['Đã thêm địa điểm vào lịch trình.'];
+            if (result?.city_assignment) {
+              messages.push(`Đã nhận diện thành phố ${cityLabel(result.city_assignment)} để tìm kiếm plan.`);
+            } else {
+              messages.push('Không tìm thấy thành phố trong bán kính 50 km; địa điểm vẫn được lưu nhưng không dùng làm bộ lọc thành phố.');
+            }
+            if (result?.route_warning) {
+              messages.push(`Cảnh báo tuyến: ${result.route_warning.from_city} xa điểm đến ${result.route_warning.destination} hơn điểm đầu ${result.route_warning.first_city}.`);
+            } else if (result?.route_warning_unavailable) {
+              messages.push('Không thể kiểm tra cảnh báo tuyến bằng OSRM; địa điểm vẫn đã được lưu.');
+            }
+            setNotice(messages.join(' '));
+            fetchData();
+          }}
           setError={setError}
         />
       )}
@@ -1074,8 +1091,8 @@ function LocationPicker({ route, onClose, onAdded }) {
     setBusy(true);
     setError('');
     try {
-      await planService.addItem(route.id, { location_id: selected.id, ...form });
-      onAdded();
+      const result = await planService.addItem(route.id, { location_id: selected.id, ...form });
+      onAdded(result);
     } catch (err) { setError(err.message); } finally { setBusy(false); }
   };
 
@@ -1243,20 +1260,41 @@ function RouteEditor({ route, onClose, onSaved, setError }) {
 }
 
 function PlanEditor({ plan, onClose, onSaved, setError }) {
+  const [selectedCity, setSelectedCity] = useState(plan.destination_city ?? null);
   const [form, setForm] = useState({
     title: plan.title, destination: plan.destination || plan.destination_name || '',
+    destination_city_id: plan.destination_city_id ? String(plan.destination_city_id) : '',
     description: plan.description || '', start_date: plan.start_date || '', end_date: plan.end_date || '',
   });
   const save = async () => {
     try {
-      await planService.update(plan.id, { ...form, start_date: form.start_date || null, end_date: form.end_date || null });
+      await planService.update(plan.id, {
+        ...form,
+        destination_city_id: selectedCity?.id ?? null,
+        start_date: form.start_date || null,
+        end_date: form.end_date || null,
+      });
       onSaved();
     } catch (err) { setError(err.message); }
   };
   return (
     <Modal title="Sửa plan" onClose={onClose}>
       <label className="field"><span>Tên plan</span><input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
-      <label className="field"><span>Điểm đến</span><input value={form.destination} onChange={(e) => setForm({ ...form, destination: e.target.value })} /></label>
+      <div className="field"><span>Điểm đến chính</span>
+        <CityPicker
+          selectedCity={selectedCity}
+          defaultValue={form.destination}
+          onSelect={(city) => {
+            setSelectedCity(city);
+            setForm((previous) => ({
+              ...previous,
+              destination: city ? cityLabel(city) : '',
+              destination_city_id: city ? String(city.id) : '',
+            }));
+          }}
+          required
+        />
+      </div>
       <label className="field"><span>Mô tả</span><textarea rows="3" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
       <div className="two-cols">
         <label className="field"><span>Ngày bắt đầu</span><input type="date" value={form.start_date} onChange={(e) => setForm({ ...form, start_date: e.target.value })} /></label>

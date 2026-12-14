@@ -4,8 +4,8 @@ declare(strict_types=1);
 
 namespace App\Services;
 
-use App\Libraries\LocalStorage;
 use App\Libraries\LocationSubmissionPhotoStorage;
+use App\Libraries\LocationReviewPhotoStorage;
 use CodeIgniter\HTTP\Files\UploadedFile;
 
 class LocationDirectoryService
@@ -168,9 +168,14 @@ class LocationDirectoryService
         $this->assertPublicLocation($locationId);
 
         return $this->db->table('location_reviews')
+            ->select(
+                'id, user_id, location_id, rating, comment, photo_url, status, rejection_reason, '
+                . 'pending_photo_key IS NOT NULL AS has_pending_photo, created_at, updated_at',
+                false
+            )
             ->where('location_id', $locationId)
             ->where('user_id', $userId)
-            ->whereIn('status', ['visible', 'hidden'])
+            ->whereIn('status', ['visible', 'hidden', 'pending', 'rejected'])
             ->get()->getRowArray();
     }
 
@@ -183,35 +188,89 @@ class LocationDirectoryService
             throw new \RuntimeException('Đánh giá cần có số sao hợp lệ và bình luận không quá 2.000 ký tự', 422);
         }
 
-        $storage = new LocalStorage('public/uploads/location-reviews', '/uploads/location-reviews');
-        $newPhotoPath = $photo === null ? null : $storage->save($photo);
+        $storage = new LocationReviewPhotoStorage();
+        $newPhotoKey = $photo === null ? null : $storage->save($photo);
         $oldPhotoPath = null;
+        $oldPendingPhotoKey = null;
+        $pendingPhotoKey = null;
+        $reviewId = 0;
+        $location = $this->db->table('locations')->select('name')->where('id', $locationId)->get()->getRowArray();
+        if ($location === null) {
+            if ($newPhotoKey !== null) {
+                $this->deletePendingReviewPhoto($storage, $newPhotoKey);
+            }
+            throw new \RuntimeException('Không tìm thấy địa điểm', 404);
+        }
         $this->db->transBegin();
 
         try {
+            $lockedLocation = $this->db->query(
+                'SELECT id FROM locations WHERE id = ? FOR UPDATE',
+                [$locationId]
+            )->getRowArray();
+            if ($lockedLocation === null) {
+                throw new \RuntimeException('Không tìm thấy địa điểm', 404);
+            }
             $existing = $this->db->query(
                 'SELECT * FROM location_reviews WHERE location_id = ? AND user_id = ? FOR UPDATE',
                 [$locationId, $userId]
             )->getRowArray();
             $oldPhotoPath = $existing['photo_url'] ?? null;
-            $photoPath = $newPhotoPath ?? ($removePhoto ? null : $oldPhotoPath);
+            $oldPendingPhotoKey = $existing['pending_photo_key'] ?? null;
+            $pendingPhotoKey = $newPhotoKey ?? ($removePhoto ? null : $oldPendingPhotoKey);
+            $hasPendingPhoto = $pendingPhotoKey !== null;
+            $existingHasPhotoSlot = $existing !== null && (
+                (($existing['status'] ?? '') === 'visible' && $oldPhotoPath !== null)
+                || (($existing['status'] ?? '') === 'pending' && $oldPendingPhotoKey !== null)
+            );
+            if ($hasPendingPhoto && ! $existingHasPhotoSlot) {
+                $photoCount = $this->db->table('location_reviews')
+                    ->where('location_id', $locationId)
+                    ->groupStart()
+                    ->groupStart()->where('status', 'visible')->where('photo_url IS NOT NULL', null, false)->groupEnd()
+                    ->orGroupStart()->where('status', 'pending')->where('pending_photo_key IS NOT NULL', null, false)->groupEnd()
+                    ->groupEnd()
+                    ->countAllResults();
+                if ($photoCount >= 10) {
+                    throw new \RuntimeException('Địa điểm đã đạt giới hạn 10 ảnh đánh giá', 422);
+                }
+            }
+            $photoPath = $hasPendingPhoto ? null : ($removePhoto ? null : $oldPhotoPath);
+            $wasHidden = ($existing['status'] ?? '') === 'hidden';
+            $status = $hasPendingPhoto ? 'pending' : ($wasHidden ? 'hidden' : 'visible');
+            $now = date('Y-m-d H:i:s');
             $values = [
                 'rating' => $rating,
                 'comment' => $comment === '' ? null : $comment,
                 'photo_url' => $photoPath,
-                'updated_at' => date('Y-m-d H:i:s'),
+                'pending_photo_key' => $pendingPhotoKey,
+                'status' => $status,
+                'rejection_reason' => null,
+                'reviewed_by_user_id' => null,
+                'reviewed_at' => null,
+                'updated_at' => $now,
             ];
 
             if ($existing === null) {
                 $values += [
                     'user_id' => $userId,
                     'location_id' => $locationId,
-                    'status' => 'visible',
-                    'created_at' => date('Y-m-d H:i:s'),
+                    'created_at' => $now,
                 ];
                 $this->db->table('location_reviews')->insert($values);
+                $reviewId = (int) $this->db->insertID();
             } else {
                 $this->db->table('location_reviews')->where('id', $existing['id'])->update($values);
+                $reviewId = (int) $existing['id'];
+            }
+            if ($hasPendingPhoto) {
+                (new NotificationService())->notifyLocationReviewPending(
+                    $reviewId,
+                    $locationId,
+                    $userId,
+                    (string) $location['name'],
+                    $comment
+                );
             }
             $this->refreshRating($locationId);
             if ($this->db->transStatus() === false) {
@@ -220,14 +279,17 @@ class LocationDirectoryService
             $this->db->transCommit();
         } catch (\Throwable $e) {
             $this->db->transRollback();
-            if ($newPhotoPath !== null) {
-                $this->deletePhoto($storage, $newPhotoPath);
+            if ($newPhotoKey !== null) {
+                $this->deletePendingReviewPhoto($storage, $newPhotoKey);
             }
             throw $e;
         }
 
-        if ($oldPhotoPath !== null && ($removePhoto || $newPhotoPath !== null) && $oldPhotoPath !== $newPhotoPath) {
-            $this->deletePhoto($storage, $oldPhotoPath);
+        if ($oldPhotoPath !== null && $oldPhotoPath !== $photoPath) {
+            $this->deletePublishedReviewPhoto($storage, $oldPhotoPath);
+        }
+        if ($oldPendingPhotoKey !== null && $oldPendingPhotoKey !== $pendingPhotoKey) {
+            $this->deletePendingReviewPhoto($storage, $oldPendingPhotoKey);
         }
 
         return $this->myReview($locationId, $userId) ?? [];
@@ -389,6 +451,12 @@ class LocationDirectoryService
                 $this->db->table('location_submissions')->where('id', $existing['id'])->update($values);
                 $submissionId = (int) $existing['id'];
             }
+            (new NotificationService())->notifyLocationSubmissionPending(
+                $submissionId,
+                (int) $locationId,
+                $userId,
+                $proposedName
+            );
 
             if ($this->db->transStatus() === false) {
                 throw new \RuntimeException('Không thể gửi đề xuất địa điểm', 500);
@@ -447,6 +515,109 @@ class LocationDirectoryService
             ->get()->getResultArray();
     }
 
+    /** @return list<array<string,mixed>> */
+    public function pendingReviews(): array
+    {
+        return $this->db->table('location_reviews lr')
+            ->select(
+                "lr.id AS review_id, lr.location_id, lr.rating, lr.comment, lr.created_at,
+                 l.name AS location_name,
+                 COALESCE(NULLIF(up.display_name, ''), u.username, 'Người dùng') AS reviewer_name",
+                false
+            )
+            ->join('locations l', 'l.id = lr.location_id')
+            ->join('users u', 'u.id = lr.user_id')
+            ->join('user_profiles up', 'up.user_id = lr.user_id', 'left')
+            ->where('lr.status', 'pending')
+            ->where('lr.pending_photo_key IS NOT NULL', null, false)
+            ->orderBy('lr.created_at', 'asc')
+            ->get()->getResultArray();
+    }
+
+    /** @return array{path:string,mime:string} */
+    public function pendingReviewPhoto(int $reviewId): array
+    {
+        $review = $this->db->table('location_reviews')
+            ->select('pending_photo_key')
+            ->where('id', $reviewId)
+            ->where('status', 'pending')
+            ->get()->getRowArray();
+        if ($review === null || $review['pending_photo_key'] === null) {
+            throw new \RuntimeException('Không tìm thấy ảnh đánh giá đang chờ duyệt', 404);
+        }
+
+        return (new LocationReviewPhotoStorage())->file($review['pending_photo_key']);
+    }
+
+    public function moderateReviewPhoto(int $reviewId, int $adminId, bool $approve, string $reason = ''): void
+    {
+        $reason = trim($reason);
+        if (! $approve && mb_strlen($reason) > 1000) {
+            throw new \RuntimeException('Lý do từ chối tối đa 1.000 ký tự', 422);
+        }
+
+        $storage = new LocationReviewPhotoStorage();
+        $publishedPhotoUrl = null;
+        $photoKey = null;
+        $locationId = 0;
+        $userId = 0;
+        $locationName = '';
+        $this->db->transBegin();
+        try {
+            $review = $this->db->query(
+                'SELECT * FROM location_reviews WHERE id = ? FOR UPDATE',
+                [$reviewId]
+            )->getRowArray();
+            if ($review === null || $review['status'] !== 'pending' || $review['pending_photo_key'] === null) {
+                throw new \RuntimeException('Không tìm thấy đánh giá đang chờ duyệt', 404);
+            }
+
+            $photoKey = $review['pending_photo_key'];
+            $locationId = (int) $review['location_id'];
+            $userId = (int) $review['user_id'];
+            $location = $this->db->table('locations')->select('name')->where('id', $locationId)->get()->getRowArray();
+            if ($location === null) {
+                throw new \RuntimeException('Không tìm thấy địa điểm', 404);
+            }
+            $locationName = (string) $location['name'];
+            if ($approve) {
+                $publishedPhotoUrl = $storage->publish($photoKey);
+            }
+
+            $this->db->table('location_reviews')->where('id', $reviewId)->update([
+                'status' => $approve ? 'visible' : 'rejected',
+                'photo_url' => $publishedPhotoUrl,
+                'pending_photo_key' => $approve ? null : $photoKey,
+                'rejection_reason' => $approve ? null : ($reason === '' ? null : $reason),
+                'reviewed_by_user_id' => $adminId,
+                'reviewed_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            $this->refreshRating($locationId);
+            (new NotificationService())->notifyLocationReviewResult(
+                $userId,
+                $locationId,
+                $locationName,
+                $approve,
+                $reason
+            );
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể cập nhật trạng thái đánh giá', 500);
+            }
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            if ($publishedPhotoUrl !== null) {
+                $this->deletePublishedReviewPhoto($storage, $publishedPhotoUrl);
+            }
+            throw $e;
+        }
+
+        if ($approve && $photoKey !== null) {
+            $this->deletePendingReviewPhoto($storage, $photoKey);
+        }
+    }
+
     /** @return array{path:string,mime:string} */
     public function submissionPhoto(int $submissionId, int $userId, bool $isAdmin): array
     {
@@ -464,16 +635,35 @@ class LocationDirectoryService
         return (new LocationSubmissionPhotoStorage())->file($submission['initial_photo_key']);
     }
 
-    public function moderateSubmission(int $submissionId, int $adminId, bool $approve, string $reason = ''): void
+    public function moderateSubmission(
+        int $submissionId,
+        int $adminId,
+        bool $approve,
+        string $reason = '',
+        array $edits = [],
+        ?UploadedFile $photo = null
+    ): void
     {
         $reason = trim($reason);
-        if (! $approve && ($reason === '' || mb_strlen($reason) > 1000)) {
-            throw new \RuntimeException('Vui lòng nhập lý do từ chối (tối đa 1.000 ký tự)', 422);
+        if (! $approve && mb_strlen($reason) > 1000) {
+            throw new \RuntimeException('Lý do từ chối tối đa 1.000 ký tự', 422);
+        }
+        foreach (['proposed_name', 'proposed_address', 'description'] as $field) {
+            if (isset($edits[$field]) && ! is_string($edits[$field])) {
+                throw new \RuntimeException('Thông tin chỉnh sửa địa điểm không hợp lệ', 422);
+            }
         }
 
         $photoStorage = new LocationSubmissionPhotoStorage();
         $publishedPhotoUrl = null;
+        $newPhotoKey = $approve && $photo !== null ? $photoStorage->save($photo) : null;
         $privatePhotoKey = null;
+        $oldPhotoKey = null;
+        $submitterId = 0;
+        $locationId = 0;
+        $name = '';
+        $address = '';
+        $description = '';
         $this->db->transBegin();
         try {
             $submission = $this->db->query(
@@ -486,31 +676,50 @@ class LocationDirectoryService
             if ($submission['status'] !== 'pending') {
                 throw new \RuntimeException('Đề xuất này đã được xử lý', 409);
             }
-            $privatePhotoKey = $submission['initial_photo_key'];
+            $submitterId = (int) $submission['submitted_by_user_id'];
+            $locationId = (int) $submission['location_id'];
+            $name = trim($edits['proposed_name'] ?? (string) $submission['proposed_name']);
+            $address = trim($edits['proposed_address'] ?? (string) ($submission['proposed_address'] ?? ''));
+            $description = trim($edits['description'] ?? (string) ($submission['description'] ?? ''));
+            if ($approve && ($name === '' || mb_strlen($name) > 150
+                || mb_strlen($address) > 500 || mb_strlen($description) > 2000)) {
+                throw new \RuntimeException('Tên, địa chỉ hoặc mô tả địa điểm không hợp lệ', 422);
+            }
+            $oldPhotoKey = $submission['initial_photo_key'];
+            $privatePhotoKey = $newPhotoKey ?? $oldPhotoKey;
             if ($approve && $privatePhotoKey !== null) {
                 $publishedPhotoUrl = $photoStorage->publish($privatePhotoKey);
             }
-            $this->db->table('location_submissions')->where('id', $submissionId)->update([
+            $submissionValues = [
                 'status' => $approve ? 'approved' : 'rejected',
                 'reviewed_by_user_id' => $adminId,
                 'reviewed_at' => date('Y-m-d H:i:s'),
                 'rejection_reason' => $approve ? null : $reason,
                 'initial_photo_key' => $approve ? null : $privatePhotoKey,
                 'updated_at' => date('Y-m-d H:i:s'),
-            ]);
+            ];
             if ($approve) {
+                $submissionValues['proposed_name'] = $name;
+                $submissionValues['proposed_address'] = $address === '' ? null : $address;
+                $submissionValues['description'] = $description === '' ? null : $description;
                 $locationValues = [
-                    'name' => $submission['proposed_name'],
-                    'description' => $submission['description'],
+                    'name' => $name,
+                    'description' => $description === '' ? null : $description,
+                    'address' => $address === '' ? null : $address,
                 ];
-                if ($submission['proposed_address'] !== null) {
-                    $locationValues['address'] = $submission['proposed_address'];
-                }
                 if ($publishedPhotoUrl !== null) {
                     $locationValues['initial_photo_url'] = $publishedPhotoUrl;
                 }
-                $this->db->table('locations')->where('id', $submission['location_id'])->update($locationValues);
+                $this->db->table('locations')->where('id', $locationId)->update($locationValues);
             }
+            $this->db->table('location_submissions')->where('id', $submissionId)->update($submissionValues);
+            (new NotificationService())->notifyLocationSubmissionResult(
+                $submitterId,
+                $locationId,
+                $approve ? $name : (string) $submission['proposed_name'],
+                $approve,
+                $reason
+            );
             if ($this->db->transStatus() === false) {
                 throw new \RuntimeException('Không thể cập nhật trạng thái đề xuất', 500);
             }
@@ -520,10 +729,19 @@ class LocationDirectoryService
             if ($publishedPhotoUrl !== null) {
                 $this->deletePublishedSubmissionPhoto($photoStorage, $publishedPhotoUrl);
             }
+            if ($newPhotoKey !== null) {
+                $this->deleteSubmissionPhoto($photoStorage, $newPhotoKey);
+            }
             throw $e;
         }
         if ($approve && $privatePhotoKey !== null) {
             $this->deleteSubmissionPhoto($photoStorage, $privatePhotoKey);
+        }
+        if ($approve && $oldPhotoKey !== null && $oldPhotoKey !== $privatePhotoKey) {
+            $this->deleteSubmissionPhoto($photoStorage, $oldPhotoKey);
+        }
+        if (! $approve && $newPhotoKey !== null && $oldPhotoKey !== null) {
+            $this->deleteSubmissionPhoto($photoStorage, $oldPhotoKey);
         }
     }
 
@@ -736,16 +954,21 @@ class LocationDirectoryService
         ]);
     }
 
-    private function deletePhoto(LocalStorage $storage, string $path): void
+    private function deletePendingReviewPhoto(LocationReviewPhotoStorage $storage, string $key): void
     {
-        if (! str_starts_with($path, '/uploads/location-reviews/')) {
-            return;
-        }
-
         try {
-            $storage->delete($path);
+            $storage->delete($key);
         } catch (\RuntimeException $e) {
-            log_message('warning', 'Không thể xóa ảnh review cũ: ' . $e->getMessage());
+            log_message('warning', 'Không thể xóa ảnh đánh giá chờ duyệt: ' . $e->getMessage());
+        }
+    }
+
+    private function deletePublishedReviewPhoto(LocationReviewPhotoStorage $storage, string $url): void
+    {
+        try {
+            $storage->deletePublished($url);
+        } catch (\RuntimeException $e) {
+            log_message('warning', 'Không thể xóa ảnh đánh giá đã phát hành: ' . $e->getMessage());
         }
     }
 }

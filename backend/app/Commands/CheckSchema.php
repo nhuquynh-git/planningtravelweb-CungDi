@@ -40,6 +40,7 @@ class CheckSchema extends BaseCommand
         $this->checkColumns();
         $this->checkTypes();
         $this->checkEnums();
+        $this->checkCityCatalog();
         $this->checkUniques();
         $this->checkChecks();
         $this->checkForeignKeys();
@@ -197,7 +198,7 @@ class CheckSchema extends BaseCommand
             'reports.status'              => ['pending','resolved','dismissed'],
             'affiliate_links.link_type'   => ['hotel','ticket','transport','product'],
             'mini_game_tags.tag_type'     => ['equipment','setting'],
-            'notifications.type'          => ['plan_like','plan_comment','comment_reply','join_request','join_accepted','join_rejected','member_removed','member_left','cost_updated','saved_plan_unavailable','plan_upgraded','plan_deleted','credit_refunded','plan_updated','plan_hidden','credit_purchased'],
+            'notifications.type'          => ['plan_like','plan_comment','comment_reply','join_request','join_accepted','join_rejected','member_removed','member_left','cost_updated','saved_plan_unavailable','plan_upgraded','plan_deleted','credit_refunded','plan_updated','plan_hidden','credit_purchased','location_submission_pending','location_submission_approved','location_submission_rejected','location_review_pending','location_review_approved','location_review_rejected'],
             'ai_conversations.kind'       => ['draft_plan','plan_assistant'],
             'ai_messages.role'            => ['user','assistant','tool'],
             'ai_messages.status'          => ['ok','error','blocked'],
@@ -241,6 +242,36 @@ class CheckSchema extends BaseCommand
     }
 
     // ----------------------------------------------------------------- uniques
+
+    private function checkCityCatalog(): void
+    {
+        $missing = [];
+        if (! $this->db->tableExists('cities')) {
+            $missing[] = 'cities';
+        } else {
+            $missing = array_merge($missing, array_map(
+                static fn (string $column): string => 'cities.' . $column,
+                array_diff(
+                    ['geoname_id', 'name', 'name_vi', 'ascii_name', 'alternate_names', 'country_code', 'feature_type', 'capital_geoname_id', 'latitude', 'longitude', 'population'],
+                    $this->columnNames('cities')
+                )
+            ));
+        }
+        foreach ([
+            ['plans', 'destination_city_id'],
+            ['location_items', 'city_geoname_id'],
+        ] as [$table, $column]) {
+            if (! $this->db->fieldExists($column, $table)) {
+                $missing[] = $table . '.' . $column;
+            }
+        }
+
+        $this->add(
+            'Danh mục thành phố và liên kết lịch trình',
+            $missing,
+            $missing === [] ? 'Bảng và cột thành phố tồn tại' : 'Thiếu: ' . implode(', ', $missing)
+        );
+    }
 
     private function checkUniques(): void
     {

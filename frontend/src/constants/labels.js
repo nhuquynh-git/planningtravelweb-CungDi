@@ -94,6 +94,12 @@ export const NOTIFICATION_TYPE_LABELS = {
   plan_hidden: 'Bị ẩn khỏi plan',
   plan_updated: 'Cập nhật',
   premium_expiring: 'Premium',
+  location_submission_pending: 'Đề xuất địa điểm mới',
+  location_submission_approved: 'Địa điểm đã được duyệt',
+  location_submission_rejected: 'Đề xuất địa điểm bị từ chối',
+  location_review_pending: 'Đánh giá có ảnh chờ duyệt',
+  location_review_approved: 'Đánh giá đã được duyệt',
+  location_review_rejected: 'Đánh giá có ảnh bị từ chối',
 };
 
 export const NOTIFICATION_TYPE_ICONS = {
@@ -114,6 +120,12 @@ export const NOTIFICATION_TYPE_ICONS = {
   plan_hidden: 'eye',
   plan_updated: 'edit',
   premium_expiring: 'premium',
+  location_submission_pending: 'pin',
+  location_submission_approved: 'check',
+  location_submission_rejected: 'close',
+  location_review_pending: 'image',
+  location_review_approved: 'check',
+  location_review_rejected: 'close',
 };
 
 export const NOTIFICATION_TYPE_TONES = {
@@ -134,6 +146,12 @@ export const NOTIFICATION_TYPE_TONES = {
   plan_hidden: 'rose',
   plan_updated: 'teal',
   premium_expiring: 'gold',
+  location_submission_pending: 'amber',
+  location_submission_approved: 'green',
+  location_submission_rejected: 'rose',
+  location_review_pending: 'amber',
+  location_review_approved: 'green',
+  location_review_rejected: 'rose',
 };
 
 export const NOTIFICATION_CATEGORY_LABELS = {

@@ -5,13 +5,15 @@
 
 ---
 
-## Trạng thái (cập nhật 30/11/2026)
+## Trạng thái (cập nhật 14/12/2026)
 
-- **Schema đã hoàn tất**: 27 bảng SPEC; migration `2026-11-30-100000` → `100900` đã chạy success trên `travel_planner_db`. Migration `2026-12-06-100000_AddNotificationActionTypes` bổ sung `plan_hidden`/`credit_purchased` và `2026-12-11-100000_AddCreateIdempotencyKeyToPlans` bổ sung `plans.create_idempotency_key` (`UNIQUE(owner_id, create_idempotency_key)` phục vụ US-22/SPEC §7.1) đã chạy success; `php spark check:schema` → **PASS 12/12**.
-- Kiểm tra: `docker compose exec -T php php spark check:schema` → **PASS 12/12**. `composer test` → **17/17 pass** (1 warning "no coverage driver" do cấu hình PHPUnit, không phải lỗi code).
-- Seed: `php spark db:seed AdminFromEnvSeeder` (bắt buộc `ADMIN_EMAIL/ADMIN_USERNAME/ADMIN_PASSWORD` trong `.env`), `php spark db:seed MiniGameSampleSeeder` (3 game mẫu + tag; **không seed plan**), `php spark db:seed LocationSampleSeeder` (8 địa điểm mẫu đã duyệt cho dev/demo, idempotent). Gói lượt nằm ở `app/Config/CreditPackages.php` (1/10/20 → 10.000/80.000/140.000đ).
+- **Schema local:** 27 bảng nghiệp vụ SPEC cùng danh mục hỗ trợ `cities`; các migration `2026-11-30-100000` → `100900`, `2026-12-06-100000_AddNotificationActionTypes`, `2026-12-11-100000_AddCreateIdempotencyKeyToPlans`, `2026-12-12-100000_AddBankTransferPaymentFlow`, `2026-12-13-100000_AddCreditOrderCustomerReport`, `2026-12-13-110000_AddCreditOrderReviewAndChat`, `2026-12-14-100000_AddCityCatalogToPlans`, `2026-12-14-101000_AddLocationReviewImageModeration` và `2026-12-14-102000_AddDestinationRegionsAndVietnameseNames` đã chạy thành công trên `travel_planner_db`.
+- Kiểm tra gần nhất: `docker compose exec -T php php spark check:schema` → **PASS 13/13**; API health báo database connected. Test hồi quy city catalog/alias đã pass; `composer test` toàn bộ bị timeout sau 300 giây trong phiên gần nhất.
+- Seed: `php spark db:seed AdminFromEnvSeeder` (bắt buộc `ADMIN_EMAIL/ADMIN_USERNAME/ADMIN_PASSWORD` trong `.env`), `php spark db:seed MiniGameSampleSeeder` (3 game mẫu + tag; **không seed plan**), `php spark db:seed LocationSampleSeeder` (8 địa điểm mẫu đã duyệt cho dev/demo, idempotent), `php spark db:seed Cities5000Seeder` (nạp danh mục GeoNames, Hokkaido, bí danh tiếng Việt cho 15 thành phố Trung Quốc và gắn điểm dừng cũ cách thành phố gần nhất ≤50 km; cần `backend/data/cities5000.txt`). Gói lượt nằm ở `app/Config/CreditPackages.php` (1/10/20 → 10.000/80.000/140.000đ).
 - **Deviation đã chấp thuận** (xem `docs/SPEC.md` §15): FK mới dùng `INT UNSIGNED` (id mới vẫn `BIGINT`); cột sinh dùng `VIRTUAL` (MySQL 8.4 chặn `STORED` trên FK); giữ enum legacy (`plans.type`, `plan_members.inactive`, `expense_shares.*`, `notifications.premium_expiring`); giữ bảng/cột ngoài SPEC theo AUDIT; `amount_owed=0` chưa đổi sang NULL.
-- **Địa điểm:** dùng Nominatim/OpenStreetMap, không tích hợp Google Maps API. `locations.provider` có `osm` (mặc định) và `manual` cho tọa độ do người gửi cung cấp; cấu hình `LOCATION_PROVIDER`/`LOCATION_CONTACT_EMAIL` trong `backend/.env`. Nominatim không autocomplete, tối đa 1 request/giây. Người dùng tìm OSM hoặc dán tọa độ, nhập tên/địa chỉ/mô tả/ảnh; đề xuất và ảnh chờ duyệt lưu riêng tư, chỉ cập nhật `locations` sau khi admin duyệt. Đánh giá/ảnh review công khai ngay, có thể báo cáo và admin kiểm duyệt.
+- **Địa điểm:** dùng Nominatim/OpenStreetMap, không tích hợp Google Maps API. `locations.provider` có `osm` (mặc định) và `manual` cho tọa độ do người gửi cung cấp; cấu hình `LOCATION_PROVIDER`/`LOCATION_CONTACT_EMAIL` trong `backend/.env`. Nominatim không autocomplete, tối đa 1 request/giây. Người dùng tìm OSM hoặc dán tọa độ, nhập tên/địa chỉ/mô tả/ảnh; đề xuất và ảnh chờ duyệt lưu riêng tư, chỉ cập nhật `locations` sau khi admin duyệt. Đánh giá chỉ chữ công khai ngay; đánh giá có ảnh chờ admin duyệt, ảnh lưu riêng tư tới khi duyệt. Từ chối có lý do tùy chọn và người gửi có thể sửa/gửi lại.
+- **Thành phố/vùng điểm đến:** `cities` là danh mục hỗ trợ ngoài 27 bảng nghiệp vụ, nạp từ `backend/data/cities5000.txt`; tìm kiếm hỗ trợ `name_vi`, tên gốc và `ascii_name`. `feature_type=region` dùng cho vùng như Hokkaido, chỉ `city` được gán làm thành phố gần điểm dừng trong phạm vi 50 km. Seeder có bí danh tiếng Việt cho 15 thành phố phổ biến của Trung Quốc; danh mục không được dịch toàn bộ. `plans.destination_city_id` giữ điểm đến chính, `location_items.city_geoname_id` giữ thành phố gần điểm dừng. OSRM chỉ đưa cảnh báo đường đi, lỗi dịch vụ không chặn thêm địa điểm.
+- **Danh mục thành phố/kiểm duyệt ảnh:** các migration `2026-12-14-100000_AddCityCatalogToPlans`, `2026-12-14-101000_AddLocationReviewImageModeration` và `2026-12-14-102000_AddDestinationRegionsAndVietnameseNames` đã chạy trên DB local `travel_planner_db` ngày 14/12/2026; `Cities5000Seeder` đã nạp/cập nhật 70.222 thành phố, thêm Hokkaido và 15 bí danh Việt, gắn 7 điểm dừng cũ trong phạm vi 50 km. Chưa xác nhận đã chạy trên DB triển khai; cần snapshot/đối chiếu riêng trước khi triển khai.
 - **Danh bạ địa điểm:** migrations bổ sung `location_submissions`, thông tin đề xuất riêng tư và ảnh ban đầu (ảnh chờ duyệt nằm trong `writable`, chỉ phát hành sau khi duyệt), metadata OSM và ảnh bìa do admin chọn. Migrations `2026-12-01-220000`, `2026-12-01-223000` và `2026-12-02-143000` mới được thêm trong nhánh làm việc; chưa tuyên bố đã chạy trên DB, cần snapshot/đối chiếu DB theo mục 9 trước khi triển khai.
 - **Mua lượt Premium (đã đổi khỏi mock):** chuyển khoản thật tới Vietcombank trong `TKNH.jpg` (VU THI NHU QUYNH – 1049874955). `POST /api/credits/purchase` chỉ tạo đơn `pending` 15 phút + hướng dẫn VietQR, **không cộng lượt**; webhook `POST /api/payments/bank/webhook` (HMAC-SHA256 header `X-Payment-Signature`) hoặc admin xác nhận theo sao kê mới cộng lượt. Cấu hình ở `backend/app/Config/Payment.php` + `backend/.env` (`payment.*`), nhật ký `credit_payment_logs`, command `credits:expire-orders`. Migration `2026-12-12-100000_AddBankTransferPaymentFlow` đã chạy trên `travel_planner_db`; endpoint admin: `GET/POST /api/admin/credit-orders[...]`. Nút "Tôi đã chuyển khoản" gọi `POST /api/credits/orders/{id}/claim` chỉ ghi nhận báo cáo (`credit_orders.customer_reported_at/count` + log `customer_claimed`), không cộng lượt; đơn quá hạn/đã trả trả 409 kèm hướng dẫn. Migration `2026-12-13-100000_AddCreditOrderCustomerReport` bổ sung hai cột này.
 - Lưu ý: rollback (`down()`) của các migration Nhóm 1 đã được làm idempotent để PHPUnit `refresh` chạy được; **không đổi `up()`** đã áp dụng.
@@ -51,6 +53,7 @@ docker compose exec -T php php spark migrate -n App
 
 # 5) Seed (AdminSeeder idempotent; cũng được gọi bởi migration SeedDefaultAdmin)
 docker compose exec -T php php spark db:seed AdminSeeder
+docker compose exec -T php php spark db:seed Cities5000Seeder
 
 # 6) Frontend :5173
 Push-Location frontend; npm run dev; Pop-Location
@@ -122,6 +125,8 @@ frontend/src/
 | plan_members.role | `truong_nhom`, `thanh_vien` |
 | plan_members.status | `pending`, `active`, `left`, `removed`, `rejected`, `cancelled` |
 | plan_comments.status | `visible`, `hidden`, `deleted` |
+| location_submissions.status | `pending`, `approved`, `rejected` |
+| location_reviews.status | `visible`, `hidden`, `deleted`, `pending`, `rejected` |
 | plan_shares.channel | `copy_link`, `facebook`, `zalo`, `other` |
 | location_items.category | `di_chuyen`, `noi_o`, `an_uong`, `ca_phe`, `vui_choi`, `mua_sam` |
 | location_items.travel_mode | `motorbike` (mặc định), `car`, `walking` |
@@ -130,7 +135,7 @@ frontend/src/
 | reports.status | `pending`, `resolved`, `dismissed` |
 | affiliate_links.link_type | `hotel`, `ticket`, `transport`, `product` |
 | mini_game_tags.tag_type | `equipment`, `setting` |
-| notifications.type | `plan_like`, `plan_comment`, `comment_reply`, `join_request`, `join_accepted`, `join_rejected`, `member_removed`, `member_left`, `cost_updated`, `saved_plan_unavailable`, `plan_upgraded`, `plan_deleted`, `credit_refunded`, `plan_updated`, `plan_hidden`, `credit_purchased` |
+| notifications.type | `plan_like`, `plan_comment`, `comment_reply`, `join_request`, `join_accepted`, `join_rejected`, `member_removed`, `member_left`, `cost_updated`, `saved_plan_unavailable`, `plan_upgraded`, `plan_deleted`, `credit_refunded`, `plan_updated`, `plan_hidden`, `credit_purchased`, `location_submission_pending`, `location_submission_approved`, `location_submission_rejected`, `location_review_pending`, `location_review_approved`, `location_review_rejected` |
 | ai_conversations.kind | `draft_plan`, `plan_assistant` |
 | ai_messages.role | `user`, `assistant`, `tool` |
 | ai_messages.status | `ok`, `error`, `blocked` |

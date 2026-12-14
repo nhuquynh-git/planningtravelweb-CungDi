@@ -32,7 +32,12 @@ class AdminLocation extends BaseApiController
     {
         return $this->handle(function () use ($id) {
             $adminId = $this->adminId();
-            $this->directory->moderateSubmission((int) $id, $adminId, true);
+            $data = $this->request->getPost();
+            $photo = $this->request->getFile('photo');
+            if ($photo !== null && $photo->getError() === UPLOAD_ERR_NO_FILE) {
+                $photo = null;
+            }
+            $this->directory->moderateSubmission((int) $id, $adminId, true, '', $data, $photo);
 
             return $this->success(null, 'Đã công khai địa điểm');
         });
@@ -50,6 +55,39 @@ class AdminLocation extends BaseApiController
             $this->directory->moderateSubmission((int) $id, $adminId, false, $reason);
 
             return $this->success(null, 'Đã từ chối đề xuất');
+        });
+    }
+
+    public function pendingReviews(): ResponseInterface
+    {
+        return $this->handle(function () {
+            $this->adminId();
+
+            return $this->success(['reviews' => $this->directory->pendingReviews()]);
+        });
+    }
+
+    public function approveReview($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id) {
+            $adminId = $this->adminId();
+            $this->directory->moderateReviewPhoto((int) $id, $adminId, true);
+
+            return $this->success(null, 'Đã duyệt đánh giá và ảnh');
+        });
+    }
+
+    public function rejectReview($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id) {
+            $adminId = $this->adminId();
+            $reason = $this->body()['reason'] ?? '';
+            if (! is_string($reason)) {
+                throw new \RuntimeException('Lý do từ chối không hợp lệ', 422);
+            }
+            $this->directory->moderateReviewPhoto((int) $id, $adminId, false, trim($reason));
+
+            return $this->success(null, 'Đã từ chối đánh giá');
         });
     }
 

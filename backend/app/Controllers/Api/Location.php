@@ -162,6 +162,31 @@ class Location extends BaseApiController
         });
     }
 
+    public function reviewSubmissionPhoto($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id) {
+            $user = $this->auth->getCurrentUser();
+            if ($user === null) {
+                throw new \RuntimeException('Vui lòng đăng nhập', 401);
+            }
+            if (! in_array('admin', $user['groups'] ?? [], true)) {
+                throw new \RuntimeException('Bạn không có quyền xem ảnh đánh giá chờ duyệt', 403);
+            }
+
+            $photo = $this->directory->pendingReviewPhoto((int) $id);
+            $contents = file_get_contents($photo['path']);
+            if ($contents === false) {
+                throw new \RuntimeException('Không thể đọc ảnh đánh giá chờ duyệt', 500);
+            }
+
+            return $this->response
+                ->setHeader('Content-Type', $photo['mime'])
+                ->setHeader('X-Content-Type-Options', 'nosniff')
+                ->setHeader('Cache-Control', 'private, no-store')
+                ->setBody($contents);
+        });
+    }
+
     public function saveReview($id): ResponseInterface
     {
         return $this->handle(function () use ($id) {

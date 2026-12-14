@@ -27,6 +27,8 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
     $routes->get('mini-games/(:num)', 'Api\MiniGame::show/$1');
     $routes->get('affiliate-links', 'Api\MiniGame::affiliates');
     $routes->get('plans', 'Api\Plan::index');
+    $routes->get('cities', 'Api\City::index');
+    $routes->get('cities/(:num)', 'Api\City::show/$1');
     $routes->get('plans/(:num)', 'Api\Plan::show/$1');
     $routes->get('plans/(:num)/cost', 'Api\Plan::cost/$1');
     $routes->get('plans/(:num)/comments', 'Api\Plan::comments/$1');
@@ -75,6 +77,10 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->get('admin/locations/submissions', 'Api\AdminLocation::submissions');
         $routes->post('admin/locations/submissions/(:num)/approve', 'Api\AdminLocation::approve/$1');
         $routes->post('admin/locations/submissions/(:num)/reject', 'Api\AdminLocation::reject/$1');
+        $routes->get('admin/location-reviews', 'Api\AdminLocation::pendingReviews');
+        $routes->get('admin/location-reviews/(:num)/photo', 'Api\Location::reviewSubmissionPhoto/$1');
+        $routes->post('admin/location-reviews/(:num)/approve', 'Api\AdminLocation::approveReview/$1');
+        $routes->post('admin/location-reviews/(:num)/reject', 'Api\AdminLocation::rejectReview/$1');
         $routes->get('admin/location-review-reports', 'Api\AdminLocation::reviewReports');
         $routes->post('admin/location-review-reports/(:num)/resolve', 'Api\AdminLocation::resolveReviewReport/$1');
         $routes->post('admin/locations/(:num)/cover', 'Api\AdminLocation::chooseCover/$1');

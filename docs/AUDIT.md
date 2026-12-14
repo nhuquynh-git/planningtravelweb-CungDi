@@ -5,6 +5,7 @@
 - **Nguồn sự thật:** `docs/SPEC.md` (277 dòng, cập nhật 28/11/2026).
 - **Trạng thái DB live:** **chưa truy vấn được** (Docker Desktop daemon không chạy; service `MySQL80` trên máy đang stop). Vì vậy inventory bên dưới được dựng từ **migration files + Shield vendor migration + `database/init.sql`**, không phải từ `SHOW TABLES` / `SHOW CREATE TABLE`.
 - **Bảo mật:** mọi mật khẩu/secret trong `.env` đã được che; báo cáo này không chứa credential.
+- **Cập nhật vận hành 14/12/2026:** DB local `travel_planner_db` đã được truy vấn; các migration tới `2026-12-13-110000` đã có trong lịch sử trước lượt này. Hai migration `2026-12-14-100000` và `2026-12-14-101000` sau đó đã chạy thành công; `check:schema` đạt 13/13. Phần audit bên dưới là ảnh chụp lịch sử ngày 30/11/2026, không phải inventory hiện tại.
 
 ---
 
