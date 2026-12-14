@@ -454,6 +454,7 @@ class PlanService
         }
         unset($plan);
         $this->addAccountMemberCounts($lists);
+        $this->addAccountEstimatedTotals($lists);
         $this->addUnsettledCostFlags($lists['joined']);
 
         return $lists;
@@ -937,6 +938,39 @@ class PlanService
         }
     }
 
+    /** @param array<string,list<array<string,mixed>>> $lists */
+    private function addAccountEstimatedTotals(array &$lists): void
+    {
+        $planIds = [];
+        foreach (['created', 'joined', 'pending', 'saved'] as $listName) {
+            foreach ($lists[$listName] as $plan) {
+                $planIds[(int) $plan['id']] = true;
+            }
+        }
+        if ($planIds === []) {
+            return;
+        }
+
+        $rows = $this->db->table('routes r')
+            ->select('r.plan_id, COALESCE(SUM(li.estimated_cost), 0) AS estimated_total_cost')
+            ->join('location_items li', 'li.route_id = r.id')
+            ->whereIn('r.plan_id', array_keys($planIds))
+            ->groupBy('r.plan_id')
+            ->get()->getResultArray();
+        $totals = [];
+        foreach ($rows as $row) {
+            $totals[(int) $row['plan_id']] = (int) $row['estimated_total_cost'];
+        }
+
+        foreach (['created', 'joined', 'pending', 'saved'] as $listName) {
+            foreach ($lists[$listName] as &$plan) {
+                $planId = (int) $plan['id'];
+                $plan['estimated_total_cost'] = $totals[$planId] ?? 0;
+            }
+            unset($plan);
+        }
+    }
+
     /** @param list<array<string,mixed>> $plans */
     private function addUnsettledCostFlags(array &$plans): void
     {
@@ -1118,6 +1152,9 @@ class PlanService
         $plan['routes']       = $routes;
         $plan['can_edit']     = $isOwner;
         $plan['can_view_actual_cost'] = $canViewActualCost;
+        // Số thành viên đang hoạt động — dùng để quy đổi chi phí dự tính / người -> cả nhóm.
+        $plan['active_member_count'] = (int) $this->db->table('plan_members')
+            ->where('plan_id', $planId)->where('status', 'active')->countAllResults();
 
         // Trả thông tin thành viên hiện tại để hiển thị nút Rời plan & cảnh báo chưa tất toán (BR-20).
         $plan['my_membership'] = null;
