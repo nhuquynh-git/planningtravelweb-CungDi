@@ -117,14 +117,14 @@ class Credit extends BaseApiController
     }
 
     /**
-     * POST /api/credits/orders/{id}/claim - khách báo đã chuyển khoản.
-     * Không cộng lượt; chỉ ghi nhận để admin đối soát khi webhook chưa về.
+     * POST /api/credits/orders/{id}/claim - khách xác nhận đã chuyển khoản.
+     * Cộng lượt ngay theo đơn; không phụ thuộc webhook bên thứ ba.
      */
     public function claim($id): ResponseInterface
     {
         return $this->handle(fn () => $this->success(
             $this->service->reportTransferClaim((int) $id, $this->uid()),
-            'Đã ghi nhận báo chuyển khoản. Hệ thống sẽ cộng lượt ngay khi nhận được tiền.'
+            'Đã xác nhận thanh toán. Lượt Premium đã được cộng.'
         ));
     }
 

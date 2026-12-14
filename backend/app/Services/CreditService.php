@@ -274,11 +274,8 @@ class CreditService
     }
 
     /**
-     * Khách bấm "Tôi đã chuyển khoản" khi webhook chưa về.
-     *
-     * Chỉ ghi nhận báo cáo để admin đối soát sao kê: KHÔNG cộng lượt, KHÔNG tin
-     * lời khách và KHÔNG đổi status đơn. Đơn đã hết hạn/đã trả thì trả 409 kèm
-     * hướng dẫn để khách biết chuyện gì xảy ra thay vì im lặng.
+     * Khách bấm "Tôi đã thanh toán": xác nhận đơn và cộng lượt ngay.
+     * Đơn đã hết hạn/đã trả thì trả 409; bấm lại đơn đã success cũng trả 409.
      *
      * @return array<string,mixed>
      */
@@ -324,7 +321,12 @@ class CreditService
             );
         }
 
-        return $this->payload($this->findOrder($orderId), true);
+        return $this->adminConfirm(
+            $orderId,
+            $userId,
+            (int) $order['amount_paid'],
+            'Khách xác nhận đã thanh toán'
+        );
     }
 
     /** Khách báo đơn đã thanh toán nhưng chưa cộng lượt; chuyển đơn sang chờ duyệt. */

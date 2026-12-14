@@ -567,6 +567,7 @@ class ExpenseService
                     'covered_by_plan_member_id' => null,
                 ], $now);
             } elseif ($nextStatus === 'covers_other') {
+                $amountOwed = max(0, (int) ($item['estimated_cost'] ?? 0)) * 2;
                 $targetIds = $this->resolveCoveredShareIds($shareId, $data, $siblings);
                 if ($targetIds === []) {
                     throw new \RuntimeException('Trạng thái Bao bắt buộc chọn ít nhất 1 thành viên được bao trong cùng địa điểm', 422);
@@ -638,7 +639,7 @@ class ExpenseService
 
                 $this->writeShareRow($shareId, [
                     'amount_owed'               => $amountOwed,
-                    'amount_paid'               => ($amountOwed ?? 0) + $coveredTotal,
+                    'amount_paid'               => $amountOwed + $coveredTotal,
                     'status'                    => 'covers_other',
                     'paid_at'                   => $oldPaidAt ?: $now,
                     'covered_by_share_id'       => null,

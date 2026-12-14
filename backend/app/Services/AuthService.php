@@ -598,11 +598,30 @@ class AuthService
         }
 
         $existing = $profileModel->find($userId);
+        $db = \Config\Database::connect();
+        $db->transBegin();
+        try {
+            $saved = $existing === null
+                ? (bool) $profileModel->insert($profileData)
+                : (bool) $profileModel->update($userId, $profileData);
+            if (! $saved) {
+                throw new \RuntimeException('Không thể cập nhật hồ sơ');
+            }
 
-        if ($existing === null) {
-            return (bool) $profileModel->insert($profileData);
+            if (isset($data['display_name'])) {
+                $nameUpdated = $db->table('users')->where('id', $userId)->update([
+                    'name' => trim((string) $data['display_name']),
+                ]);
+                if (! $nameUpdated) {
+                    throw new \RuntimeException('Không thể đồng bộ tên tài khoản');
+                }
+            }
+
+            $db->transCommit();
+            return true;
+        } catch (\Throwable $e) {
+            $db->transRollback();
+            throw $e;
         }
-
-        return $profileModel->update($userId, $profileData);
     }
 }

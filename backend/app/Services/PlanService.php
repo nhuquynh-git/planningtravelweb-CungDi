@@ -1798,10 +1798,16 @@ class PlanService
         $actualCost = array_key_exists('actual_cost', $data)
             ? ExpenseCalculator::parseNonNegativeInt($data['actual_cost'], 'Chi phí thực tế', true)
             : null;
+        $estimatedCost = (int) ($data['estimated_cost'] ?? 0);
         $plan = $this->db->table('plans')
             ->select('id, owner_user_id, owner_id, title, plan_tier, destination_city_id')
             ->where('id', $planId)->get()->getRowArray();
         $isPremium = $plan !== null && ($plan['plan_tier'] ?? 'standard') === 'premium';
+        if ($isPremium && ! array_key_exists('actual_cost', $data)) {
+            $activeMemberCount = (int) $this->db->table('plan_members')
+                ->where('plan_id', $planId)->where('status', 'active')->countAllResults();
+            $actualCost = $estimatedCost * max(1, $activeMemberCount);
+        }
         $now = date('Y-m-d H:i:s');
 
         $this->db->transBegin();
@@ -1812,7 +1818,7 @@ class PlanService
                 'city_geoname_id' => $cityGeonameId,
                 'category'       => $data['category'] ?? 'an_uong',
                 'order_index'    => (int) ($data['order_index'] ?? $this->nextOrder($routeId)),
-                'estimated_cost' => (int) ($data['estimated_cost'] ?? 0),
+                'estimated_cost' => $estimatedCost,
                 'actual_cost'    => $actualCost,
                 'scheduled_time' => $data['scheduled_time'] ?? null,
                 'note'           => $data['note'] ?? null,
