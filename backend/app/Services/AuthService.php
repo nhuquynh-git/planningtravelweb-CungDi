@@ -353,6 +353,38 @@ class AuthService
         $this->markPasswordSet($userId, true);
     }
 
+    public function changePassword(
+        int $userId,
+        string $currentPassword,
+        string $newPassword,
+        string $confirmPassword
+    ): void {
+        if ($currentPassword === '') {
+            throw new \RuntimeException('Vui lòng nhập mật khẩu hiện tại');
+        }
+
+        $this->assertValidPassword($newPassword);
+        if ($newPassword !== $confirmPassword) {
+            throw new \RuntimeException('Mật khẩu nhập lại không khớp');
+        }
+
+        $user = $this->userProvider->findById($userId);
+        if ($user === null) {
+            throw new \RuntimeException('Không tìm thấy người dùng');
+        }
+
+        $identity = $user->getEmailIdentity();
+        if ($identity === null || empty($identity->secret2)) {
+            throw new \RuntimeException('Tài khoản chưa có mật khẩu để xác thực');
+        }
+        if (! service('passwords')->verify($currentPassword, $identity->secret2)) {
+            throw new \RuntimeException('Mật khẩu hiện tại không chính xác');
+        }
+
+        $user->password = $newPassword;
+        $this->userProvider->save($user);
+    }
+
     public function needsPasswordSetup(int $userId): bool
     {
         $row = db_connect()->table('user_profiles')
@@ -526,6 +558,38 @@ class AuthService
     {
         $profileModel = new UserProfileModel();
         $profileData  = ['user_id' => $userId];
+
+        if (array_key_exists('username', $data)) {
+            $username = trim((string) $data['username']);
+            $validation = service('validation');
+            $validation->setRules([
+                'username' => 'required|min_length[3]|max_length[30]|regex_match[/^[a-zA-Z0-9_]+$/]',
+            ], [
+                'username' => [
+                    'required'   => 'Vui lòng nhập tên tài khoản',
+                    'min_length' => 'Tên tài khoản phải có ít nhất 3 ký tự',
+                    'regex_match' => 'Tên tài khoản chỉ được chứa chữ cái, số và dấu gạch dưới',
+                ],
+            ]);
+            if (! $validation->run(['username' => $username])) {
+                throw new \RuntimeException(implode(', ', $validation->getErrors()));
+            }
+
+            $duplicate = db_connect()->table('users')
+                ->where('username', $username)
+                ->where('id !=', $userId)
+                ->countAllResults() > 0;
+            if ($duplicate) {
+                throw new \RuntimeException('Tên tài khoản này đã được sử dụng');
+            }
+
+            $user = $this->userProvider->findById($userId);
+            if ($user === null) {
+                throw new \RuntimeException('Không tìm thấy người dùng');
+            }
+            $user->username = $username;
+            $this->userProvider->save($user);
+        }
 
         foreach (['display_name', 'avatar', 'phone', 'bio'] as $field) {
             if (isset($data[$field])) {

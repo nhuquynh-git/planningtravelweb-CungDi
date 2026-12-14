@@ -207,11 +207,45 @@ class Auth extends BaseApiController
             $data = $this->request->getJSON(true) ?? [];
             $this->authService->updateProfile($currentUser['id'], $data);
             $profile = $this->authService->getUserProfile($currentUser['id']);
+            $user = $this->authService->getCurrentUser();
 
-            return $this->success(['profile' => $profile], 'Cập nhật hồ sơ thành công');
+            return $this->success([
+                'profile'  => $profile,
+                'username' => $user['username'] ?? null,
+            ], 'Cập nhật hồ sơ thành công');
+        } catch (\RuntimeException $e) {
+            return $this->error($e->getMessage(), 400);
         } catch (\Throwable $e) {
             log_message('error', 'Auth profile update error: ' . $e->getMessage());
             return $this->error('Cập nhật hồ sơ thất bại', 500);
+        }
+    }
+
+    /**
+     * POST /api/auth/change-password { current_password, new_password, confirm_password }
+     */
+    public function changePassword(): ResponseInterface
+    {
+        try {
+            $currentUser = $this->authService->getCurrentUser();
+            if ($currentUser === null) {
+                return $this->error('Vui lòng đăng nhập', 401);
+            }
+
+            $data = $this->request->getJSON(true) ?? [];
+            $this->authService->changePassword(
+                (int) $currentUser['id'],
+                (string) ($data['current_password'] ?? ''),
+                (string) ($data['new_password'] ?? ''),
+                (string) ($data['confirm_password'] ?? '')
+            );
+
+            return $this->success(null, 'Đổi mật khẩu thành công');
+        } catch (\RuntimeException $e) {
+            return $this->error($e->getMessage(), 400);
+        } catch (\Throwable $e) {
+            log_message('error', 'Auth changePassword error: ' . $e->getMessage());
+            return $this->error('Không thể đổi mật khẩu', 500);
         }
     }
 

@@ -13,9 +13,11 @@ const EDITABLE = [
 
 export default function Profile() {
   const navigate = useNavigate();
-  const { user, loading, fetchCurrentUser, updateProfile, uploadAvatar, logout } = useAuth();
+  const { user, loading, fetchCurrentUser, updateProfile, changePassword, uploadAvatar, logout } = useAuth();
   const [editing, setEditing] = useState(null);
   const [draft, setDraft] = useState('');
+  const [passwordOpen, setPasswordOpen] = useState(false);
+  const [passwords, setPasswords] = useState({ current_password: '', new_password: '', confirm_password: '' });
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
@@ -54,9 +56,35 @@ export default function Profile() {
 
   const startEdit = (key) => {
     setEditing(key);
-    setDraft(profile[key] ?? '');
+    setDraft(key === 'username' ? user.username ?? '' : profile[key] ?? '');
     setMessage('');
     setError('');
+  };
+
+  const savePassword = async (event) => {
+    event.preventDefault();
+    if (passwords.new_password.length < 8) {
+      setError('Mật khẩu mới phải có ít nhất 8 ký tự');
+      return;
+    }
+    if (passwords.new_password !== passwords.confirm_password) {
+      setError('Mật khẩu nhập lại không khớp');
+      return;
+    }
+
+    setBusy(true);
+    setError('');
+    try {
+      const result = await changePassword(passwords);
+      if (!result.success) throw new Error(result.error || 'Đổi mật khẩu thất bại');
+      setMessage(result.message || 'Đổi mật khẩu thành công.');
+      setPasswords({ current_password: '', new_password: '', confirm_password: '' });
+      setPasswordOpen(false);
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy(false);
+    }
   };
 
   const save = async () => {
@@ -112,7 +140,19 @@ export default function Profile() {
         <section className="profile-main">
           <h3>Thông tin tài khoản</h3>
           <div className="profile-rows">
-            <InfoRow label="Tên tài khoản" value={user.username || user.email} />
+            <InfoRow
+              label="Tên tài khoản"
+              value={user.username || '—'}
+              editable
+              isEditing={editing === 'username'}
+              draft={draft}
+              placeholder="Tên tài khoản"
+              busy={busy}
+              onEdit={() => startEdit('username')}
+              onChange={setDraft}
+              onSave={save}
+              onCancel={() => setEditing(null)}
+            />
             {EDITABLE.map((field) => (
               <InfoRow
                 key={field.key}
@@ -131,10 +171,42 @@ export default function Profile() {
             ))}
             <InfoRow label="Email" value={user.email} />
             <InfoRow label="Mật khẩu" value="••••••••">
-              <button type="button" className="btn btn-sm btn-ghost" onClick={() => navigate('/forgot-password')}>
+              <button type="button" className="btn btn-sm btn-ghost" onClick={() => {
+                setPasswordOpen((open) => !open);
+                setError('');
+                setMessage('');
+              }}>
                 <Icon name="edit" size={15} /> Đổi
               </button>
             </InfoRow>
+            {passwordOpen && (
+              <form className="profile-password-form" onSubmit={savePassword}>
+                {[
+                  ['current_password', 'Mật khẩu hiện tại'],
+                  ['new_password', 'Mật khẩu mới'],
+                  ['confirm_password', 'Nhập lại mật khẩu mới'],
+                ].map(([key, label]) => (
+                  <label className="profile-password-field" key={key}>
+                    <span className="profile-label">{label}</span>
+                    <input
+                      className="profile-input"
+                      type="password"
+                      autoComplete={key === 'current_password' ? 'current-password' : 'new-password'}
+                      value={passwords[key]}
+                      onChange={(event) => setPasswords({ ...passwords, [key]: event.target.value })}
+                      required
+                      disabled={busy}
+                    />
+                  </label>
+                ))}
+                <span className="profile-row-actions">
+                  <button type="button" className="btn btn-sm btn-ghost" onClick={() => setPasswordOpen(false)}>Hủy</button>
+                  <button type="submit" className="btn btn-sm btn-primary" disabled={busy}>
+                    {busy ? 'Đang lưu...' : 'Lưu mật khẩu'}
+                  </button>
+                </span>
+              </form>
+            )}
           </div>
 
           <div className="profile-stats">

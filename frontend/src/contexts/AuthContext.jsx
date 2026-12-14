@@ -186,6 +186,15 @@ export function AuthProvider({ children }) {
     }
   }, []);
 
+  const changePassword = useCallback(async (data) => {
+    try {
+      const response = await api.post('/auth/change-password', data);
+      return { success: true, message: response.message };
+    } catch (err) {
+      return { success: false, error: err.message || 'Đổi mật khẩu thất bại' };
+    }
+  }, []);
+
   // Đặt mật khẩu lần đầu (tài khoản Google/Facebook)
   const setInitialPassword = useCallback(async (password) => {
     try {
@@ -237,6 +246,7 @@ export function AuthProvider({ children }) {
         const updatedUser = {
           ...user,
           profile: response.data.profile,
+          username: response.data.username ?? user.username,
         };
         setUser(updatedUser);
         localStorage.setItem(USER_KEY, JSON.stringify(updatedUser));
@@ -294,6 +304,7 @@ export function AuthProvider({ children }) {
     forgotPassword,
     verifyResetOtp,
     resetPassword,
+    changePassword,
     setInitialPassword,
     needsPasswordSetup: !!user?.needs_password_setup,
     logout,

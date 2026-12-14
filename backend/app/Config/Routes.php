@@ -64,6 +64,7 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->get('auth/me', 'Api\Auth::me');
         $routes->put('auth/profile', 'Api\Auth::profile');
         $routes->post('auth/avatar', 'Api\Auth::avatar');
+        $routes->post('auth/change-password', 'Api\Auth::changePassword');
         $routes->post('auth/set-password', 'Api\Auth::setPassword'); // MỚI
 
         $routes->get('locations/mine', 'Api\Location::mySubmissions');
