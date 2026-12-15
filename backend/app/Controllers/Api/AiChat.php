@@ -2,7 +2,7 @@
 
 namespace App\Controllers\Api;
 
-use App\Services\AiChatException;
+use App\Services\AiServiceException;
 use App\Services\AiChatService;
 use CodeIgniter\HTTP\ResponseInterface;
 use Throwable;
@@ -41,7 +41,7 @@ class AiChat extends BaseApiController
                 'success' => true,
                 'reply' => $reply,
             ]);
-        } catch (AiChatException $exception) {
+        } catch (AiServiceException $exception) {
             if ($exception->httpStatus() === 429) {
                 $this->response->setHeader('Retry-After', '60');
             } elseif ($exception->httpStatus() === 503) {

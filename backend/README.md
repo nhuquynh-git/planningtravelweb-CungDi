@@ -36,16 +36,18 @@ Trong `backend/.env`, `database.tests.database` phải khác `database.default.d
 
 ## Cùng Đi AI
 
-Chatbox gọi `POST /api/ai/chat` qua API CodeIgniter hiện có. API nhận JSON `message` và `history`, trả `{"success":true,"reply":"..."}`; lỗi trả `{"success":false,"message":"..."}`. Lịch sử chỉ nằm trong React state, giới hạn 10 tin gần nhất; không cần bảng mới.
+Chatbox gọi `POST /api/ai/chat` qua API CodeIgniter hiện có. API nhận JSON `message` và `history`, trả `{"success":true,"reply":"..."}`; lỗi trả `{"success":false,"message":"..."}`. Lịch sử chat chỉ nằm trong React state, giới hạn 10 tin gần nhất.
 
-Trong `backend/.env`, cấu hình `AI_PROVIDER=9router`, `AI_BASE_URL`, `AI_API_KEY`, `AI_CHAT_MODEL`, `AI_PLANNER_MODEL` và `FRONTEND_ORIGIN`. Chatbox chỉ đọc `AI_CHAT_MODEL`, model ID phải khớp ID của combo 9Router `/v1/models` (ví dụ `cungdi-chat`). `AI_PLANNER_MODEL` được dành cho tính năng planner trong tương lai và hiện chưa được sử dụng. API key lấy từ dashboard 9Router, chỉ được đọc ở backend; không đưa khóa vào frontend hoặc commit `.env`. Khi PHP chạy trong Docker Desktop trên Windows còn 9Router chạy trên máy host, dùng `AI_BASE_URL=http://host.docker.internal:20128/v1`. Nếu PHP chạy trực tiếp ngoài Docker thì dùng `http://localhost:20128/v1`. 9Router nhận yêu cầu OpenAI-compatible tại `/chat/completions`; chi phí/hạn mức phụ thuộc provider và tài khoản đã kết nối trong 9Router. Trên production, đặt `CI_ENVIRONMENT=production`, khai báo đúng domain frontend; triển khai 9Router ở mạng mà backend truy cập được, không dùng localhost của máy phát triển.
+Smart Plan là chế độ riêng trong cùng Chatbox, gọi `POST /api/ai/planner` với thông tin chuyến đi và nhận lịch trình JSON có ngày, giờ và chi phí ước tính. Tối ưu lịch trình gửi lại lịch trình hiện tại cùng yêu cầu chỉnh sửa. Chatbox chỉ đọc `AI_CHAT_MODEL`; Smart Plan chỉ đọc `AI_PLANNER_MODEL`. Cả hai dùng chung HTTP client 9Router tại backend, không đưa API key sang frontend. Lịch trình mới chỉ lưu khi người dùng bấm lưu: `POST /api/ai/planner/drafts`; các endpoint GET/PUT/DELETE cùng `/api/ai/planner/drafts` yêu cầu đăng nhập và chỉ truy cập bản nháp của tài khoản hiện tại. Để chỉnh plan hiện có, Smart Plan dùng `GET/POST /api/ai/plans/{planId}/assistant` và `POST /api/ai/plans/{planId}/proposals/{proposalId}/apply|dismiss`. Chỉ chủ plan/Trưởng nhóm được xem và áp dụng; mọi chỉnh sửa được xem trước qua `ai_proposals`, địa điểm mới phải có trong danh bạ đã duyệt. Không đổi chi phí thực tế, chia tiền, thành viên hoặc thông tin cơ bản của plan. Plan bị thay đổi sau khi proposal tạo thì cần yêu cầu AI tạo lại. Địa điểm, giá và thời gian mở cửa phải được xác minh trước khi đi.
+
+Trong `backend/.env`, cấu hình `AI_PROVIDER=9router`, `AI_BASE_URL`, `AI_API_KEY`, `AI_CHAT_MODEL`, `AI_PLANNER_MODEL` và `FRONTEND_ORIGIN`. Model ID phải khớp ID của combo 9Router `/v1/models` (ví dụ `cungdi-chat` và `cungdi-plan`). API key lấy từ dashboard 9Router, chỉ được đọc ở backend; không đưa khóa vào frontend hoặc commit `.env`. Khi PHP chạy trong Docker Desktop trên Windows còn 9Router chạy trên máy host, dùng `AI_BASE_URL=http://host.docker.internal:20128/v1`. Nếu PHP chạy trực tiếp ngoài Docker thì dùng `http://localhost:20128/v1`. 9Router nhận yêu cầu OpenAI-compatible tại `/chat/completions`; chi phí/hạn mức phụ thuộc provider và tài khoản đã kết nối trong 9Router. Trên production, đặt `CI_ENVIRONMENT=production`, khai báo đúng domain frontend; triển khai 9Router ở mạng mà backend truy cập được, không dùng localhost của máy phát triển.
 
 Máy chạy PHP/Docker cần bật extension `curl`. Frontend dùng biến có sẵn `VITE_API_BASE_URL`; đặt URL API production trong `frontend/.env` khi build production thay vì dùng URL localhost. CORS production chỉ cho phép origin khai báo ở `FRONTEND_ORIGIN`.
 
 Kiểm tra AI:
 
 ```powershell
-Push-Location backend; vendor\bin\phpunit tests\unit\AiChatServiceTest.php; Pop-Location
+Push-Location backend; vendor\bin\phpunit --filter 'Ai(Chat|Planner|Draft)ServiceTest'; Pop-Location
 Invoke-RestMethod -Method Post http://localhost:8001/api/ai/chat `
   -ContentType 'application/json' `
   -Body '{"message":"Gợi ý một chuyến đi gần TP.HCM","history":[]}'

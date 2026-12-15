@@ -26,7 +26,7 @@
 - Actor: Khách, Người dùng, Thành viên, Trưởng nhóm (TN), admin, hệ thống ngoài (Google/Facebook, Maps, thanh toán, AI).
 - Premium gắn với **plan**, không gắn tài khoản; gói 1/10/20 lượt; tạo hoặc nâng cấp Premium = 1 lượt; không hạ cấp.
 - Tham gia plan chỉ bằng mã mời + TN duyệt; plan private không tìm được bằng ID; số tiền lưu số nguyên VND.
-- Trợ lý AI trong plan là công cụ thao tác dữ liệu plan (function calling); Cùng Đi AI Chatbox tư vấn du lịch là tính năng riêng, không đọc/ghi dữ liệu plan. Đề xuất của trợ lý plan chỉ ghi khi TN bấm "Áp dụng".
+- Trợ lý AI trong plan là công cụ thao tác dữ liệu plan (function calling); Cùng Đi AI Chatbox tư vấn du lịch và Smart Plan là hai chế độ riêng. Chatbox dùng `AI_CHAT_MODEL`, Smart Plan dùng `AI_PLANNER_MODEL` qua cùng gateway 9Router. Smart Plan tạo/lưu lịch trình trong `ai_drafts`; khi chỉnh plan hiện có, chỉ chủ plan/Trưởng nhóm được xem đề xuất và bấm áp dụng qua `ai_proposals`. Địa điểm mới phải có trong danh bạ đã duyệt; không gửi chi phí thực tế hay dữ liệu thành viên cho AI.
 - Stack thực tế (từ `docs/AUDIT.md`): CodeIgniter `4.7.6` + Shield `1.4.1`, PHP `^8.2` (Docker 8.4), MySQL `8.4` (SPEC yêu cầu ≥ `8.0.16`), React `19` + Vite `8` + Oxlint, Docker Compose, PHPUnit `10.5`.
 - API dùng tiền tố `/api` theo deviation đã chấp thuận; hiện có auth, health, plan và danh bạ địa điểm cộng đồng. SPEC §11 vẫn ghi đích đến `/api/v1` (xem mục 12).
 
@@ -178,7 +178,8 @@ Frontend: dùng **một** file hằng số dùng chung `frontend/src/constants/e
 - [ ] **Webhook thanh toán idempotent**: verify HMAC + số tiền + `transaction_ref`; chỉ cộng lượt khi `UPDATE credit_orders ... WHERE status='pending'` trả `affected=1`; gọi lại không cộng lần hai; hoàn tiền → đơn `refunded` + ledger `adjust`.
 - [ ] **Duyệt thành viên Premium / thêm địa điểm**: trong transaction tạo ô chi phí trống cho thành viên mới / mọi thành viên active.
 - [ ] **Lưu review có ảnh**: transaction khóa theo `location` để kiểm tra ≤10 ảnh.
-- [ ] **AI KHÔNG tự ghi vào plan** (SPEC §10): lưu `ai_proposals(pending)`, chỉ TN bấm "Áp dụng" mới ghi + tính lại chi phí/quãng đường + gửi `plan_updated`; không gửi bảng đóng tiền/thông tin thành viên cho AI.
+- [ ] **AI KHÔNG tự ghi vào plan** (SPEC §10): lưu `ai_proposals(pending)`, chỉ chủ plan/TN bấm "Áp dụng" mới ghi lịch trình + tính lại tổng chi phí dự kiến/quãng đường nếu Premium + gửi `plan_updated`; không đổi chi phí thực tế/chia tiền/thành viên/quyền plan và không gửi dữ liệu thành viên cho AI.
+- [ ] Smart Plan chỉ lưu lịch trình mới vào `ai_drafts` sau thao tác lưu rõ ràng. Khi chỉnh plan hiện có, mọi thay đổi phải qua proposal; địa điểm mới chỉ được chọn từ danh bạ đã duyệt, không ghi địa điểm chưa kiểm chứng vào danh bạ hoặc plan.
 
 ---
 

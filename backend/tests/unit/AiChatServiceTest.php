@@ -1,6 +1,8 @@
 <?php
 
-use App\Services\AiChatException;
+use App\Libraries\AiGatewayInterface;
+use App\Libraries\AiGatewayService;
+use App\Services\AiServiceException;
 use App\Services\AiChatService;
 use CodeIgniter\Test\CIUnitTestCase;
 
@@ -39,11 +41,50 @@ final class AiChatServiceTest extends CIUnitTestCase
 
     public function testAcceptsNamespacedRouterModelId(): void
     {
-        $isValidModelId = new ReflectionMethod(AiChatService::class, 'isValidModelId');
+        $isValidModelId = new ReflectionMethod(AiGatewayService::class, 'isValidModelId');
         $isValidModelId->setAccessible(true);
 
-        $this->assertTrue($isValidModelId->invoke(new AiChatService(), 'gemini/gemini-4-hydrogen'));
-        $this->assertFalse($isValidModelId->invoke(new AiChatService(), 'gemini/gemini 4'));
+        $this->assertTrue($isValidModelId->invoke(new AiGatewayService(), 'gemini/gemini-4-hydrogen'));
+        $this->assertFalse($isValidModelId->invoke(new AiGatewayService(), 'gemini/gemini 4'));
+    }
+
+    public function testUsesOnlyTheChatModelSetting(): void
+    {
+        $gateway = new class implements AiGatewayInterface {
+            public string $model = '';
+
+            public function complete(string $model, array $messages, int $maxTokens, string $modelSetting): string
+            {
+                $this->model = $model;
+
+                return 'Trả lời';
+            }
+        };
+
+        $hadEnv = array_key_exists('AI_CHAT_MODEL', $_ENV);
+        $hadServer = array_key_exists('AI_CHAT_MODEL', $_SERVER);
+        $previousEnv = $_ENV['AI_CHAT_MODEL'] ?? null;
+        $previousServer = $_SERVER['AI_CHAT_MODEL'] ?? null;
+        putenv('AI_CHAT_MODEL=chat-model-test');
+        $_ENV['AI_CHAT_MODEL'] = 'chat-model-test';
+        $_SERVER['AI_CHAT_MODEL'] = 'chat-model-test';
+
+        try {
+            $this->assertSame('Trả lời', (new AiChatService($gateway))->reply('Câu hỏi', []));
+            $this->assertSame('chat-model-test', $gateway->model);
+        } finally {
+            putenv($hadEnv ? 'AI_CHAT_MODEL=' . $previousEnv : 'AI_CHAT_MODEL');
+            if ($hadServer) {
+                $_SERVER['AI_CHAT_MODEL'] = $previousServer;
+            } else {
+                unset($_SERVER['AI_CHAT_MODEL']);
+            }
+            if ($hadEnv) {
+                $_ENV['AI_CHAT_MODEL'] = $previousEnv;
+            } else {
+                unset($_ENV['AI_CHAT_MODEL']);
+            }
+        }
     }
 
     public function testRejectsBlankMessage(): void
@@ -51,7 +92,7 @@ final class AiChatServiceTest extends CIUnitTestCase
         try {
             (new AiChatService())->normalizeConversation(" \n ", []);
             $this->fail('Câu hỏi rỗng phải bị từ chối.');
-        } catch (AiChatException $exception) {
+        } catch (AiServiceException $exception) {
             $this->assertSame(400, $exception->httpStatus());
         }
     }
@@ -63,7 +104,7 @@ final class AiChatServiceTest extends CIUnitTestCase
         try {
             $service->normalizeConversation(str_repeat('a', 2001), []);
             $this->fail('Câu hỏi quá dài phải bị từ chối.');
-        } catch (AiChatException $exception) {
+        } catch (AiServiceException $exception) {
             $this->assertSame(400, $exception->httpStatus());
         }
 
@@ -73,7 +114,7 @@ final class AiChatServiceTest extends CIUnitTestCase
                 ['role' => 'assistant', 'content' => 'Câu trả lời.'],
             ]);
             $this->fail('Tin nhắn người dùng trong lịch sử quá dài phải bị từ chối.');
-        } catch (AiChatException $exception) {
+        } catch (AiServiceException $exception) {
             $this->assertSame(400, $exception->httpStatus());
         }
 
@@ -82,7 +123,7 @@ final class AiChatServiceTest extends CIUnitTestCase
                 ['role' => 'assistant', 'content' => 'Sai vai trò đầu tiên.'],
             ]);
             $this->fail('Lịch sử sai thứ tự phải bị từ chối.');
-        } catch (AiChatException $exception) {
+        } catch (AiServiceException $exception) {
             $this->assertSame(400, $exception->httpStatus());
         }
     }
@@ -98,15 +139,15 @@ final class AiChatServiceTest extends CIUnitTestCase
         try {
             (new AiChatService())->normalizeConversation('Câu hỏi mới', $history);
             $this->fail('Lịch sử vượt giới hạn tổng phải bị từ chối.');
-        } catch (AiChatException $exception) {
+        } catch (AiServiceException $exception) {
             $this->assertSame(400, $exception->httpStatus());
         }
     }
 
     public function testMapsRouterCredentialAccessModelAndQuotaErrors(): void
     {
-        $service = new AiChatService();
-        $providerException = new ReflectionMethod(AiChatService::class, 'providerException');
+        $service = new AiGatewayService();
+        $providerException = new ReflectionMethod(AiGatewayService::class, 'providerException');
         $providerException->setAccessible(true);
 
         $cases = [
@@ -149,7 +190,7 @@ final class AiChatServiceTest extends CIUnitTestCase
         ];
 
         foreach ($cases as [$status, $body, $expectedMessage, $expectedStatus]) {
-            $exception = $providerException->invoke($service, $status, $body);
+            $exception = $providerException->invoke($service, $status, $body, 'AI_CHAT_MODEL');
             $this->assertSame($expectedMessage, $exception->getMessage());
             $this->assertSame($expectedStatus, $exception->httpStatus());
         }

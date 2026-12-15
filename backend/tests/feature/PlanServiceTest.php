@@ -70,6 +70,56 @@ final class PlanServiceTest extends DatabaseTestCase
         $this->assertSame(1, $this->db->table('plan_likes')->where('plan_id', $planId)->countAllResults());
     }
 
+    public function testAiItineraryApplyPreservesActualCostAndRejectsRemovingPaidStop(): void
+    {
+        $service = new PlanService();
+        $userId = $this->firstUserId();
+        $plan = $service->create($userId, [
+            'title' => 'Chỉnh lịch trình bằng AI',
+            'destination' => 'Đà Lạt',
+            'visibility' => 'private',
+        ]);
+        $planId = (int) $plan['id'];
+        $item = $service->addItem((int) $plan['routes'][0]['id'], $userId, [
+            'location_id' => $this->createLocation(),
+            'estimated_cost' => 250000,
+            'actual_cost' => 400000,
+        ]);
+
+        $context = $service->aiItineraryContext($planId, $userId);
+        $service->applyAiItineraryProposal($planId, $userId, [[
+            'day_number' => 1,
+            'items' => [[
+                'item_id' => (int) $item['id'],
+                'location_id' => (int) $item['location_id'],
+                'category' => 'an_uong',
+                'estimated_cost' => 125000,
+                'time' => null,
+                'note' => null,
+            ]],
+        ]], [], $context['fingerprint']);
+
+        $updated = $this->db->table('location_items')
+            ->select('estimated_cost, actual_cost')
+            ->where('id', $item['id'])
+            ->get()->getRowArray();
+        $this->assertSame(125000, (int) $updated['estimated_cost']);
+        $this->assertSame(400000, (int) $updated['actual_cost']);
+
+        $context = $service->aiItineraryContext($planId, $userId);
+        try {
+            $service->applyAiItineraryProposal($planId, $userId, [[
+                'day_number' => 1,
+                'items' => [],
+            ]], [(int) $item['id']], $context['fingerprint']);
+            $this->fail('Không được xóa địa điểm đã có chi phí thực tế.');
+        } catch (Throwable $exception) {
+            $this->assertSame(409, $exception->getCode());
+        }
+
+        $this->assertSame(1, $this->db->table('location_items')->where('id', $item['id'])->countAllResults());
+    }
+
     public function testExploreCanFindPublicPlanByIdAndReturnsAllInteractionCounts(): void
     {
         $service = new PlanService();

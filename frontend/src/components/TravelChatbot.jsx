@@ -1,6 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
 import { api } from '../services/api';
 import Icon from './Icons';
+import TravelSmartPlan from './TravelSmartPlan';
 import './TravelChatbot.css';
 
 const loadMarkdownReply = async () => {
@@ -30,6 +31,9 @@ const SUGGESTIONS = [
 
 export default function TravelChatbot() {
   const [isOpen, setIsOpen] = useState(false);
+  const [mode, setMode] = useState('chat');
+  const [plannerOpened, setPlannerOpened] = useState(false);
+  const [plannerVersion, setPlannerVersion] = useState(0);
   const [draft, setDraft] = useState('');
   const [messages, setMessages] = useState([]);
   const [history, setHistory] = useState([]);
@@ -70,6 +74,8 @@ export default function TravelChatbot() {
     setHistory([]);
     setDraft('');
     setError('');
+    setMode('chat');
+    setPlannerVersion((current) => current + 1);
     inputRef.current?.focus();
   };
 
@@ -156,89 +162,136 @@ export default function TravelChatbot() {
             </button>
           </header>
 
-          <div className="travel-chatbot__messages" role="log" aria-live="polite" aria-relevant="additions">
-            {messages.length === 0 ? (
-              <div className="travel-chatbot__welcome">
-                <span className="travel-chatbot__welcome-icon" aria-hidden="true">
-                  <Icon name="compass" size={24} />
-                </span>
-                <h2>Chuyến đi tiếp theo của bạn là gì?</h2>
-                <p>Mình có thể giúp bạn chọn điểm đến, lên lịch trình và dự trù chi phí.</p>
-                <div className="travel-chatbot__suggestions" aria-label="Câu hỏi gợi ý">
-                  {SUGGESTIONS.map((suggestion) => (
-                    <button
-                      key={suggestion}
-                      type="button"
-                      disabled={isSending}
-                      onClick={() => sendMessage(suggestion)}
-                    >
-                      {suggestion}
-                    </button>
-                  ))}
-                </div>
-              </div>
-            ) : (
-              messages.map((message, index) => (
-                <div
-                  className={`travel-chatbot__message travel-chatbot__message--${message.role}`}
-                  key={`${message.role}-${index}`}
-                >
-                  {message.role === 'assistant' && (
-                    <span className="travel-chatbot__message-mark" aria-hidden="true">
-                      <Icon name="compass" size={16} />
-                    </span>
-                  )}
-                  {message.role === 'assistant' ? (
-                    <div className="travel-chatbot__message-content">
-                      <Suspense fallback={<p>{message.content}</p>}>
-                        <MarkdownReply content={message.content} />
-                      </Suspense>
-                    </div>
-                  ) : (
-                    <p>{message.content}</p>
-                  )}
-                </div>
-              ))
-            )}
-            {isSending && (
-              <div className="travel-chatbot__thinking" role="status">
-                <span aria-hidden="true"><i /><i /><i /></span>
-                Cùng Đi AI đang suy nghĩ…
-              </div>
-            )}
-            {error && <p className="travel-chatbot__error" role="alert">{error}</p>}
-            <div ref={bottomRef} />
+          <div className="travel-chatbot__tabs" role="tablist" aria-label="Chế độ trợ lý">
+            <button
+              id="travel-chatbot-tab-chat"
+              type="button"
+              role="tab"
+              aria-selected={mode === 'chat'}
+              aria-controls="travel-chatbot-panel-chat"
+              onClick={() => setMode('chat')}
+            >
+              Trò chuyện
+            </button>
+            <button
+              id="travel-chatbot-tab-planner"
+              type="button"
+              role="tab"
+              aria-selected={mode === 'planner'}
+              aria-controls="travel-chatbot-panel-planner"
+              onClick={() => {
+                setPlannerOpened(true);
+                setMode('planner');
+              }}
+            >
+              <Icon name="calendar" size={16} />
+              Smart Plan
+            </button>
           </div>
 
-          <form
-            className="travel-chatbot__composer"
-            onSubmit={(event) => {
-              event.preventDefault();
-              sendMessage();
-            }}
+          <div
+            id="travel-chatbot-panel-chat"
+            className="travel-chatbot__messages"
+            role="tabpanel"
+            aria-labelledby="travel-chatbot-tab-chat"
+            aria-live="polite"
+            aria-relevant="additions"
+            hidden={mode !== 'chat'}
           >
-            <label className="travel-chatbot__sr-only" htmlFor="travel-chatbot-input">
-              Nhập câu hỏi du lịch
-            </label>
-            <textarea
-              id="travel-chatbot-input"
-              ref={inputRef}
-              value={draft}
-              maxLength={MAX_MESSAGE_LENGTH}
-              rows={1}
-              placeholder="Hỏi Cùng Đi AI điều bạn đang tìm..."
-              onChange={(event) => setDraft(event.target.value)}
-              onKeyDown={handleKeyDown}
-            />
-            <button
-              type="submit"
-              aria-label="Gửi tin nhắn"
-              disabled={isSending || !draft.trim()}
+                {messages.length === 0 ? (
+                  <div className="travel-chatbot__welcome">
+                    <span className="travel-chatbot__welcome-icon" aria-hidden="true">
+                      <Icon name="compass" size={24} />
+                    </span>
+                    <h2>Chuyến đi tiếp theo của bạn là gì?</h2>
+                    <p>Mình có thể giúp bạn chọn điểm đến, lên lịch trình và dự trù chi phí.</p>
+                    <div className="travel-chatbot__suggestions" aria-label="Câu hỏi gợi ý">
+                      {SUGGESTIONS.map((suggestion) => (
+                        <button
+                          key={suggestion}
+                          type="button"
+                          disabled={isSending}
+                          onClick={() => sendMessage(suggestion)}
+                        >
+                          {suggestion}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                ) : (
+                  messages.map((message, index) => (
+                    <div
+                      className={`travel-chatbot__message travel-chatbot__message--${message.role}`}
+                      key={`${message.role}-${index}`}
+                    >
+                      {message.role === 'assistant' && (
+                        <span className="travel-chatbot__message-mark" aria-hidden="true">
+                          <Icon name="compass" size={16} />
+                        </span>
+                      )}
+                      {message.role === 'assistant' ? (
+                        <div className="travel-chatbot__message-content">
+                          <Suspense fallback={<p>{message.content}</p>}>
+                            <MarkdownReply content={message.content} />
+                          </Suspense>
+                        </div>
+                      ) : (
+                        <p>{message.content}</p>
+                      )}
+                    </div>
+                  ))
+                )}
+                {isSending && (
+                  <div className="travel-chatbot__thinking" role="status">
+                    <span aria-hidden="true"><i /><i /><i /></span>
+                    Cùng Đi AI đang suy nghĩ…
+                  </div>
+                )}
+                {error && <p className="travel-chatbot__error" role="alert">{error}</p>}
+                <div ref={bottomRef} />
+          </div>
+
+          <div
+            id="travel-chatbot-panel-planner"
+            className="travel-chatbot__messages travel-chatbot__messages--planner"
+            role="tabpanel"
+            aria-labelledby="travel-chatbot-tab-planner"
+            hidden={mode !== 'planner'}
+          >
+            {plannerOpened && <TravelSmartPlan key={plannerVersion} />}
+          </div>
+
+          {mode === 'chat' && (
+            <form
+              className="travel-chatbot__composer"
+              onSubmit={(event) => {
+                event.preventDefault();
+                sendMessage();
+              }}
             >
-              <Icon name="send" size={19} />
-            </button>
-            <span className="travel-chatbot__hint">Enter để gửi · Shift + Enter để xuống dòng</span>
-          </form>
+              <label className="travel-chatbot__sr-only" htmlFor="travel-chatbot-input">
+                Nhập câu hỏi du lịch
+              </label>
+              <textarea
+                id="travel-chatbot-input"
+                ref={inputRef}
+                value={draft}
+                maxLength={MAX_MESSAGE_LENGTH}
+                rows={1}
+                placeholder="Hỏi Cùng Đi AI điều bạn đang tìm..."
+                onChange={(event) => setDraft(event.target.value)}
+                onKeyDown={handleKeyDown}
+              />
+              <button
+                type="submit"
+                aria-label="Gửi tin nhắn"
+                disabled={isSending || !draft.trim()}
+              >
+                <Icon name="send" size={19} />
+              </button>
+              <span className="travel-chatbot__hint">Enter để gửi · Shift + Enter để xuống dòng</span>
+            </form>
+          )}
         </section>
       )}
 
