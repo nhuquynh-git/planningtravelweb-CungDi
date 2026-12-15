@@ -29,6 +29,7 @@ class TokenAuthFilter implements FilterInterface
         'api/auth/login',
         'api/auth/oauth',
         'api/health',
+        'api/ai/chat',
     ];
 
     /**

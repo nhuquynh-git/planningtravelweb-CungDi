@@ -1,12 +1,20 @@
 {
-  "version": 2,
   "skills": {
+    "gemini-api-dev": {
+      "commit": "e9035ea4a51f2711b0e8c78570338f49668f666e",
+      "computedHash": "7d5299586f1cb7b045b87a1b9684f87538d34d3705147463f4c9ad1cc95b4411",
+      "installMode": "copy",
+      "skillPath": "skills/gemini-api-dev/SKILL.md",
+      "source": "google-gemini/gemini-skills",
+      "sourceType": "github"
+    },
     "ponytail": {
-      "source": "DietrichGebert/ponytail",
       "commit": "ebd8654c2c627f721eb8f9c0d1bd4090a29f9e10",
-      "sourceType": "github",
+      "computedHash": "56d72677aca02689ac89bd48734e8c19b40ab86716d1257eaf5f1238b43cda6b",
       "skillPath": "skills/ponytail/SKILL.md",
-      "computedHash": "56d72677aca02689ac89bd48734e8c19b40ab86716d1257eaf5f1238b43cda6b"
+      "source": "DietrichGebert/ponytail",
+      "sourceType": "github"
     }
-  }
+  },
+  "version": 2
 }

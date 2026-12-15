@@ -26,7 +26,7 @@
 - Actor: Khách, Người dùng, Thành viên, Trưởng nhóm (TN), admin, hệ thống ngoài (Google/Facebook, Maps, thanh toán, AI).
 - Premium gắn với **plan**, không gắn tài khoản; gói 1/10/20 lượt; tạo hoặc nâng cấp Premium = 1 lượt; không hạ cấp.
 - Tham gia plan chỉ bằng mã mời + TN duyệt; plan private không tìm được bằng ID; số tiền lưu số nguyên VND.
-- AI là công cụ thao tác dữ liệu plan (function calling), không phải chat chung; đề xuất chỉ ghi khi TN bấm "Áp dụng".
+- Trợ lý AI trong plan là công cụ thao tác dữ liệu plan (function calling); Cùng Đi AI Chatbox tư vấn du lịch là tính năng riêng, không đọc/ghi dữ liệu plan. Đề xuất của trợ lý plan chỉ ghi khi TN bấm "Áp dụng".
 - Stack thực tế (từ `docs/AUDIT.md`): CodeIgniter `4.7.6` + Shield `1.4.1`, PHP `^8.2` (Docker 8.4), MySQL `8.4` (SPEC yêu cầu ≥ `8.0.16`), React `19` + Vite `8` + Oxlint, Docker Compose, PHPUnit `10.5`.
 - API dùng tiền tố `/api` theo deviation đã chấp thuận; hiện có auth, health, plan và danh bạ địa điểm cộng đồng. SPEC §11 vẫn ghi đích đến `/api/v1` (xem mục 12).
 

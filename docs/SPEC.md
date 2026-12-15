@@ -232,7 +232,8 @@ Mọi thay đổi `users.premium_credits` PHẢI đi qua **một service duy nh�
 - Lịch sử: người dùng xem số dư + từng dòng ledger (mua +, tạo −1, nâng cấp −1, hoàn +1, kèm tên plan và số dư sau). Admin xem lịch sử giao dịch toàn hệ thống.
 
 ## 10. Tích hợp AI
-- AI là công cụ thao tác trên dữ liệu plan (function calling), không phải chat chung. Hàm hệ thống: tìm địa điểm (Google Maps), đọc plan, tính quãng đường, đề xuất thêm/bớt/đổi địa điểm.
+- Trợ lý AI trong plan là công cụ thao tác dữ liệu plan (function calling), không phải chat chung. Hàm hệ thống: tìm địa điểm (Google Maps), đọc plan, tính quãng đường, đề xuất thêm/bớt/đổi địa điểm.
+- **Cùng Đi AI Chatbox** là tính năng tư vấn du lịch công khai riêng, không đọc hoặc ghi dữ liệu plan. Lịch sử chỉ giữ trong React state của phiên hiện tại, giới hạn số tin gửi cho model và không lưu hội thoại vào MySQL; khóa Gemini chỉ dùng ở backend.
 - **Hạn mức**: tạo nháp 3 lần/ngày, tối đa ~20 lần/tháng (mọi người dùng; tính khi AI trả bản nháp, kể cả không lưu; lỗi thì không tính). Trợ lý Standard: 5 tin/plan. Premium: 40 tin/plan, tối đa 15 tin/ngày. Nâng cấp: tổng 40, tính cả số đã dùng (đã dùng 3 → còn 37). Hạn mức dùng chung cả plan. Chỉ TN dùng trợ lý. Hết hạn mức: từ chối, báo rõ (theo plan hay theo ngày) + thời điểm làm mới, KHÔNG gọi AI. Lỗi AI/Maps: không trừ hạn mức.
 - Tin nhắn ≤ ~500 ký tự; giới hạn token đầu ra; rate limit; prompt caching cho dữ liệu plan lặp lại.
 - AI KHÔNG tự ghi vào plan: đề xuất lưu ở `ai_proposals(pending)`; chỉ khi TN bấm "Áp dụng" mới ghi, rồi tính lại chi phí (+ quãng đường nếu Premium) và gửi `plan_updated` cho thành viên. Thành viên chỉ thấy thay đổi đã áp dụng, không thấy hội thoại.

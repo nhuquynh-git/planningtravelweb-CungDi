@@ -16,6 +16,8 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
 
     // Public API
     $routes->get('health', 'Api\Health::index');
+    $routes->post('ai/chat', 'Api\AiChat::send');
+    $routes->match(['get', 'put', 'patch', 'delete'], 'ai/chat', 'Api\AiChat::methodNotAllowed');
 
     // Danh bạ địa điểm và tìm kiếm OSM công khai.
     $routes->get('locations', 'Api\Location::index');
