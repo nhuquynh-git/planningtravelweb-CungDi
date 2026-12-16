@@ -15,9 +15,15 @@ final class AiPlannerServiceTest extends CIUnitTestCase
         $gateway = new class implements AiGatewayInterface {
             public array $models = [];
 
-            public function complete(string $model, array $messages, int $maxTokens, string $modelSetting): string
+            public function complete(
+                string $model,
+                array $messages,
+                int $maxTokens,
+                string $modelSetting,
+                ?array $responseFormat = null
+            ): string
             {
-                $this->models[] = [$model, $modelSetting];
+                $this->models[] = [$model, $modelSetting, $responseFormat];
 
                 return json_encode([
                     'title' => 'Một ngày ở Đà Lạt',
@@ -80,8 +86,8 @@ final class AiPlannerServiceTest extends CIUnitTestCase
         }
 
         $this->assertSame([
-            ['planner-first', 'AI_PLANNER_MODEL'],
-            ['planner-updated', 'AI_PLANNER_MODEL'],
+            ['planner-first', 'AI_PLANNER_MODEL', ['type' => 'json_object']],
+            ['planner-updated', 'AI_PLANNER_MODEL', ['type' => 'json_object']],
         ], $gateway->models);
     }
 
@@ -90,7 +96,13 @@ final class AiPlannerServiceTest extends CIUnitTestCase
         $gateway = new class implements AiGatewayInterface {
             public bool $called = false;
 
-            public function complete(string $model, array $messages, int $maxTokens, string $modelSetting): string
+            public function complete(
+                string $model,
+                array $messages,
+                int $maxTokens,
+                string $modelSetting,
+                ?array $responseFormat = null
+            ): string
             {
                 $this->called = true;
 
@@ -126,7 +138,13 @@ final class AiPlannerServiceTest extends CIUnitTestCase
     public function testRejectsMalformedPlannerOutputAndInvalidTripLength(): void
     {
         $gateway = new class implements AiGatewayInterface {
-            public function complete(string $model, array $messages, int $maxTokens, string $modelSetting): string
+            public function complete(
+                string $model,
+                array $messages,
+                int $maxTokens,
+                string $modelSetting,
+                ?array $responseFormat = null
+            ): string
             {
                 return '{"title":"broken"}';
             }

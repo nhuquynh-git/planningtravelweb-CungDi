@@ -112,7 +112,13 @@ PROMPT;
             ['role' => 'user', 'content' => $content],
         ];
 
-        $response = $this->gateway->complete($model, $messages, 6000, 'AI_PLANNER_MODEL');
+        $response = $this->gateway->complete(
+            $model,
+            $messages,
+            6000,
+            'AI_PLANNER_MODEL',
+            ['type' => 'json_object']
+        );
 
         return [
             'trip' => $trip,

@@ -787,6 +787,127 @@
   line-height: 1.45;
 }
 
+.travel-smart-plan__conversion {
+  display: grid;
+  gap: 10px;
+  padding: 12px;
+  border: 1px solid #d5e5e5;
+  border-radius: 12px;
+  background: #f8fbfb;
+}
+
+.travel-smart-plan__conversion h4,
+.travel-smart-plan__conversion > p {
+  margin: 0;
+}
+
+.travel-smart-plan__conversion h4 {
+  color: var(--cd-ink);
+  font-size: 13px;
+}
+
+.travel-smart-plan__conversion > p,
+.travel-smart-plan__mapping p,
+.travel-smart-plan__mapping label {
+  color: #52616b;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.travel-smart-plan__mapping {
+  display: grid;
+  min-width: 0;
+  gap: 8px;
+  margin: 0;
+  padding: 10px;
+  border: 1px solid #e1eaea;
+  border-radius: 9px;
+  background: #fff;
+}
+
+.travel-smart-plan__mapping legend {
+  max-width: 100%;
+  padding: 0 4px;
+  color: #334155;
+  font-size: 11px;
+  font-weight: 700;
+  overflow-wrap: anywhere;
+}
+
+.travel-smart-plan__mapping p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.travel-smart-plan__mapping-search {
+  display: flex;
+  min-width: 0;
+  gap: 6px;
+}
+
+.travel-smart-plan__mapping-search input {
+  width: 100%;
+  min-width: 0;
+  padding: 8px;
+  border: 1px solid #d9e3e3;
+  border-radius: 8px;
+  font: inherit;
+  font-size: 11px;
+}
+
+.travel-smart-plan__mapping-search button,
+.travel-smart-plan__conversion-actions > button:first-child {
+  min-height: 38px;
+  padding: 7px 10px;
+  border: 1px solid #cfe0e0;
+  border-radius: 8px;
+  background: #fff;
+  color: var(--cd-teal-dark);
+  font: inherit;
+  font-size: 11px;
+  font-weight: 700;
+}
+
+.travel-smart-plan__mapping-options {
+  display: grid;
+  gap: 6px;
+  max-height: 180px;
+  overflow: auto;
+}
+
+.travel-smart-plan__mapping-options > label {
+  display: flex;
+  align-items: flex-start;
+  gap: 7px;
+  padding: 7px;
+  border-radius: 7px;
+  background: #f5f8f8;
+  cursor: pointer;
+}
+
+.travel-smart-plan__mapping-options input {
+  flex: 0 0 auto;
+  margin-top: 2px;
+  accent-color: var(--cd-teal);
+}
+
+.travel-smart-plan__mapping-options span {
+  display: grid;
+  min-width: 0;
+  gap: 2px;
+}
+
+.travel-smart-plan__mapping-options strong,
+.travel-smart-plan__mapping-options small {
+  overflow-wrap: anywhere;
+}
+
+.travel-smart-plan__conversion-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+}
+
 .travel-smart-plan__disclaimer {
   margin: 0;
   color: var(--cd-muted);

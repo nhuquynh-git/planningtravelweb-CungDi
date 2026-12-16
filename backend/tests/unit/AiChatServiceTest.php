@@ -52,10 +52,18 @@ final class AiChatServiceTest extends CIUnitTestCase
     {
         $gateway = new class implements AiGatewayInterface {
             public string $model = '';
+            public ?array $responseFormat = ['type' => 'json_object'];
 
-            public function complete(string $model, array $messages, int $maxTokens, string $modelSetting): string
+            public function complete(
+                string $model,
+                array $messages,
+                int $maxTokens,
+                string $modelSetting,
+                ?array $responseFormat = null
+            ): string
             {
                 $this->model = $model;
+                $this->responseFormat = $responseFormat;
 
                 return 'Trả lời';
             }
@@ -72,6 +80,7 @@ final class AiChatServiceTest extends CIUnitTestCase
         try {
             $this->assertSame('Trả lời', (new AiChatService($gateway))->reply('Câu hỏi', []));
             $this->assertSame('chat-model-test', $gateway->model);
+            $this->assertNull($gateway->responseFormat);
         } finally {
             putenv($hadEnv ? 'AI_CHAT_MODEL=' . $previousEnv : 'AI_CHAT_MODEL');
             if ($hadServer) {

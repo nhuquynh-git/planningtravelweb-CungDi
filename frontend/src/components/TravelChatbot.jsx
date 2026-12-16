@@ -1,5 +1,7 @@
 import { lazy, Suspense, useEffect, useRef, useState } from 'react';
+import { useNavigate } from 'react-router-dom';
 import { api } from '../services/api';
+import { useAuth } from '../contexts/AuthContext';
 import Icon from './Icons';
 import TravelSmartPlan from './TravelSmartPlan';
 import './TravelChatbot.css';
@@ -30,6 +32,13 @@ const SUGGESTIONS = [
 ];
 
 export default function TravelChatbot() {
+  const { user } = useAuth();
+
+  return <TravelChatbotPanel key={user?.id ?? 'guest'} user={user} />;
+}
+
+function TravelChatbotPanel({ user }) {
+  const navigate = useNavigate();
   const [isOpen, setIsOpen] = useState(false);
   const [mode, setMode] = useState('chat');
   const [plannerOpened, setPlannerOpened] = useState(false);
@@ -81,7 +90,7 @@ export default function TravelChatbot() {
 
   const sendMessage = async (value = draft) => {
     const message = value.trim();
-    if (!message || sendingRef.current) return;
+    if (!user?.id || !message || sendingRef.current) return;
 
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
@@ -162,6 +171,8 @@ export default function TravelChatbot() {
             </button>
           </header>
 
+          {user?.id ? (
+            <>
           <div className="travel-chatbot__tabs" role="tablist" aria-label="Chế độ trợ lý">
             <button
               id="travel-chatbot-tab-chat"
@@ -291,6 +302,13 @@ export default function TravelChatbot() {
               </button>
               <span className="travel-chatbot__hint">Enter để gửi · Shift + Enter để xuống dòng</span>
             </form>
+          )}
+            </>
+          ) : (
+            <div className="travel-smart-plan__login" role="status">
+              <p>Đăng nhập để sử dụng Chatbox AI và Smart Plan.</p>
+              <button type="button" onClick={() => navigate('/login')}>Đăng nhập</button>
+            </div>
           )}
         </section>
       )}

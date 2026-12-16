@@ -9,7 +9,13 @@ use JsonException;
 
 class AiGatewayService implements AiGatewayInterface
 {
-    public function complete(string $model, array $messages, int $maxTokens, string $modelSetting): string
+    public function complete(
+        string $model,
+        array $messages,
+        int $maxTokens,
+        string $modelSetting,
+        ?array $responseFormat = null
+    ): string
     {
         $provider = strtolower(trim((string) env('AI_PROVIDER', '')));
         $baseUrl = rtrim(trim((string) env('AI_BASE_URL', '')), '/');
@@ -47,12 +53,16 @@ class AiGatewayService implements AiGatewayInterface
         }
 
         try {
-            $payload = json_encode([
+            $request = [
                 'model' => $model,
                 'messages' => $messages,
                 'max_tokens' => $maxTokens,
                 'stream' => false,
-            ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
+            ];
+            if ($responseFormat !== null) {
+                $request['response_format'] = $responseFormat;
+            }
+            $payload = json_encode($request, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         } catch (JsonException) {
             throw new AiServiceException('Không thể chuẩn bị yêu cầu tới dịch vụ AI.', 500);
         }

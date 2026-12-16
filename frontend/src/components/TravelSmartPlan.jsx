@@ -2,6 +2,7 @@ import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { aiPlannerService } from '../services/aiPlannerService';
+import { locationService } from '../services/locationService';
 import Icon from './Icons';
 import TravelPlanAssistant from './TravelPlanAssistant';
 
@@ -58,9 +59,16 @@ export default function TravelSmartPlan() {
   const [itinerary, setItinerary] = useState(null);
   const [instruction, setInstruction] = useState('');
   const [draftId, setDraftId] = useState('');
+  const [savedPlanId, setSavedPlanId] = useState(null);
   const [draftsByUser, setDraftsByUser] = useState({});
+  const [conversion, setConversion] = useState(null);
+  const [locationMappings, setLocationMappings] = useState({});
+  const [locationQueries, setLocationQueries] = useState({});
+  const [locationOptions, setLocationOptions] = useState({});
+  const [locationSearchBusy, setLocationSearchBusy] = useState({});
   const [isPlanning, setIsPlanning] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
+  const [isConverting, setIsConverting] = useState(false);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
   const requestRef = useRef(null);
@@ -96,6 +104,7 @@ export default function TravelSmartPlan() {
   const updateTrip = (event) => {
     const { name, value } = event.target;
     setTrip((current) => ({ ...current, [name]: value }));
+    setConversion(null);
     setError('');
     setNotice('');
   };
@@ -111,6 +120,8 @@ export default function TravelSmartPlan() {
     setError('');
     setNotice('');
     setDraftId('');
+    setSavedPlanId(null);
+    setConversion(null);
 
     try {
       const result = await aiPlannerService.generate({
@@ -121,6 +132,7 @@ export default function TravelSmartPlan() {
       setTrip(fromApiTrip(result.trip));
       setItinerary(result.itinerary);
       setInstruction('');
+      setConversion(null);
     } catch (requestError) {
       if (!controller.signal.aborted) setError(requestError.message);
     } finally {
@@ -153,6 +165,7 @@ export default function TravelSmartPlan() {
       setTrip(fromApiTrip(result.trip));
       setItinerary(result.itinerary);
       setInstruction('');
+      setConversion(null);
       setNotice(draftId ? 'Bản nháp đã lưu chưa được cập nhật.' : '');
     } catch (requestError) {
       if (!controller.signal.aborted) setError(requestError.message);
@@ -167,6 +180,8 @@ export default function TravelSmartPlan() {
   const loadDraft = async (event) => {
     const id = event.target.value;
     setDraftId(id);
+    setSavedPlanId(null);
+    setConversion(null);
     setError('');
     setNotice('');
     if (!id) {
@@ -180,6 +195,7 @@ export default function TravelSmartPlan() {
       const saved = await aiPlannerService.draft(id);
       setTrip(fromApiTrip(saved.trip));
       setItinerary(saved.itinerary);
+      setSavedPlanId(saved.plan_id ?? null);
     } catch (requestError) {
       setError(requestError.message);
     } finally {
@@ -200,6 +216,7 @@ export default function TravelSmartPlan() {
         ? await aiPlannerService.updateDraft(draftId, payload)
         : await aiPlannerService.saveDraft(payload);
       setDraftId(String(saved.id));
+      setSavedPlanId(saved.plan_id ?? null);
       const result = await aiPlannerService.drafts();
       setDraftsByUser((current) => ({ ...current, [user.id]: result.drafts }));
       setNotice('Đã lưu lịch trình vào tài khoản. Đây là bản nháp AI, chưa tạo plan.');
@@ -210,8 +227,112 @@ export default function TravelSmartPlan() {
     }
   };
 
+  const beginPlanConversion = async () => {
+    if (!itinerary || !user?.id || isSaving || savedPlanId) return;
+
+    setIsSaving(true);
+    setError('');
+    setNotice('');
+    setConversion(null);
+    try {
+      const payload = { trip: toApiTrip(trip), itinerary };
+      const saved = draftId
+        ? await aiPlannerService.updateDraft(draftId, payload)
+        : await aiPlannerService.saveDraft(payload);
+      const nextDraftId = String(saved.id);
+      setDraftId(nextDraftId);
+      setSavedPlanId(saved.plan_id ?? null);
+      const result = await aiPlannerService.drafts();
+      setDraftsByUser((current) => ({ ...current, [user.id]: result.drafts }));
+
+      const preview = await aiPlannerService.draftConversionPreview(nextDraftId);
+      if (preview.plan_id) {
+        setSavedPlanId(preview.plan_id);
+        setNotice('Bản nháp này đã được chuyển thành plan.');
+      } else {
+        setConversion(preview);
+        setLocationMappings(Object.fromEntries(
+          preview.activities.map((activity) => [
+            activity.key,
+            activity.location_id === null ? '' : String(activity.location_id),
+          ]),
+        ));
+        setLocationQueries(Object.fromEntries(
+          preview.activities
+            .filter((activity) => activity.location_id === null)
+            .map((activity) => [
+              activity.key,
+              [activity.name, activity.area].filter(Boolean).join(' '),
+            ]),
+        ));
+        setLocationOptions({});
+      }
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setIsSaving(false);
+    }
+  };
+
+  const searchConversionLocations = async (activityKey) => {
+    const query = (locationQueries[activityKey] ?? '').trim();
+    if (!query || locationSearchBusy[activityKey]) return;
+
+    setLocationSearchBusy((current) => ({ ...current, [activityKey]: true }));
+    setError('');
+    try {
+      const result = await locationService.directory({
+        q: query,
+        page: 1,
+        per_page: 12,
+        sort: 'name',
+      });
+      setLocationOptions((current) => ({
+        ...current,
+        [activityKey]: result.locations ?? [],
+      }));
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setLocationSearchBusy((current) => ({ ...current, [activityKey]: false }));
+    }
+  };
+
+  const convertDraftToPlan = async () => {
+    if (!draftId || !conversion || isConverting || isSaving) return;
+    const locations = conversion.activities.map((activity) => ({
+      day_number: activity.day_number,
+      activity_index: activity.activity_index,
+      location_id: Number(locationMappings[activity.key]),
+    }));
+    if (locations.some((location) => !Number.isInteger(location.location_id) || location.location_id < 1)) {
+      setError('Hãy ghép mọi hoạt động với địa điểm đã duyệt trước khi tạo plan.');
+      return;
+    }
+
+    setIsConverting(true);
+    setError('');
+    setNotice('');
+    try {
+      const result = await aiPlannerService.convertDraftToPlan(draftId, { locations });
+      setSavedPlanId(result.plan_id);
+      setConversion(null);
+      setDraftsByUser((current) => ({
+        ...current,
+        [user.id]: (current[user.id] ?? []).map((draft) => (
+          String(draft.id) === draftId ? { ...draft, plan_id: result.plan_id } : draft
+        )),
+      }));
+      setNotice(result.already_created ? 'Bản nháp đã được chuyển thành plan.' : 'Đã tạo plan riêng tư từ bản nháp.');
+    } catch (requestError) {
+      setError(requestError.message);
+    } finally {
+      setIsConverting(false);
+    }
+  };
+
   const discardDraft = async () => {
-    if (!draftId || isSaving) return;
+    if (!draftId || isSaving || savedPlanId) return;
 
     setIsSaving(true);
     setError('');
@@ -223,6 +344,8 @@ export default function TravelSmartPlan() {
         [user.id]: current[user.id].filter((draft) => String(draft.id) !== draftId),
       }));
       setDraftId('');
+      setSavedPlanId(null);
+      setConversion(null);
       setItinerary(null);
       setTrip(INITIAL_TRIP);
       setNotice('Đã xóa lịch trình đã lưu.');
@@ -264,17 +387,14 @@ export default function TravelSmartPlan() {
         </button>
       </div>
 
-      {mode === 'edit' ? (
-        user?.id ? (
-          <TravelPlanAssistant user={user} />
-        ) : (
-          <p className="travel-smart-plan__login">
-            <button type="button" onClick={() => navigate('/login')}>Đăng nhập</button> để chọn và chỉnh plan của bạn.
-          </p>
-        )
+      {!user?.id ? (
+        <p className="travel-smart-plan__login">
+          <button type="button" onClick={() => navigate('/login')}>Đăng nhập</button> để sử dụng AI Chatbox và Smart Plan.
+        </p>
+      ) : mode === 'edit' ? (
+        <TravelPlanAssistant user={user} />
       ) : (
         <>
-      {user?.id ? (
         <div className="travel-smart-plan__saved">
           <label htmlFor="travel-smart-plan-saved">Lịch trình đã lưu</label>
           <select
@@ -288,21 +408,20 @@ export default function TravelSmartPlan() {
             </option>
             {drafts.map((draft) => (
               <option key={draft.id} value={draft.id}>
-                {draft.title} · {draft.destination}
+                {draft.title} · {draft.destination}{draft.plan_id ? ' · Đã tạo plan' : ''}
               </option>
             ))}
           </select>
-          {draftId && (
+          {draftId && savedPlanId ? (
+            <button type="button" onClick={() => navigate(`/plans/${savedPlanId}`)}>
+              Mở plan
+            </button>
+          ) : draftId ? (
             <button type="button" className="travel-smart-plan__discard" onClick={discardDraft} disabled={isSaving}>
               Xóa bản đã lưu
             </button>
-          )}
+          ) : null}
         </div>
-      ) : (
-        <p className="travel-smart-plan__login">
-          <button type="button" onClick={() => navigate('/login')}>Đăng nhập</button> để lưu lịch trình vào tài khoản.
-        </p>
-      )}
 
       <form className="travel-smart-plan__form" onSubmit={createItinerary}>
         <label>
@@ -377,6 +496,11 @@ export default function TravelSmartPlan() {
             <strong>{VND.format(itinerary.estimated_total_vnd)}</strong>
           </header>
           <p className="travel-smart-plan__budget-note">{itinerary.budget_note}</p>
+          {savedPlanId && (
+            <button type="button" className="travel-smart-plan__save" onClick={() => navigate(`/plans/${savedPlanId}`)}>
+              Mở plan đã tạo
+            </button>
+          )}
 
           {itinerary.days.map((day) => (
             <article className="travel-smart-plan__day" key={day.day_number}>
@@ -412,6 +536,87 @@ export default function TravelSmartPlan() {
             Chi phí và địa điểm chỉ mang tính tham khảo; hãy xác minh giá, giờ mở cửa và đường đi trước chuyến đi.
           </p>
 
+          {conversion && (
+            <section className="travel-smart-plan__conversion" aria-label="Ghép địa điểm cho plan">
+              <h4>Ghép hoạt động với danh bạ địa điểm</h4>
+              <p>
+                Tên khớp duy nhất đã được chọn tự động. Với hoạt động còn lại, hãy chọn địa điểm đã duyệt;
+                plan chỉ được tạo khi ghép đủ.
+              </p>
+              {conversion.activities.map((activity) => (
+                <fieldset className="travel-smart-plan__mapping" key={activity.key}>
+                  <legend>Ngày {activity.day_number} · {activity.time} · {activity.name}</legend>
+                  {activity.location_id ? (
+                    <p>
+                      Đã khớp: <strong>{activity.location_name}</strong>
+                      {activity.address ? ` · ${activity.address}` : ''}
+                    </p>
+                  ) : (
+                    <>
+                      <label htmlFor={`location-query-${activity.key}`}>Tìm địa điểm đã duyệt</label>
+                      <div className="travel-smart-plan__mapping-search">
+                        <input
+                          id={`location-query-${activity.key}`}
+                          value={locationQueries[activity.key] ?? ''}
+                          onChange={(event) => setLocationQueries((current) => ({
+                            ...current,
+                            [activity.key]: event.target.value,
+                          }))}
+                          maxLength={255}
+                        />
+                        <button
+                          type="button"
+                          onClick={() => searchConversionLocations(activity.key)}
+                          disabled={locationSearchBusy[activity.key]}
+                        >
+                          {locationSearchBusy[activity.key] ? 'Đang tìm...' : 'Tìm'}
+                        </button>
+                      </div>
+                      <div className="travel-smart-plan__mapping-options">
+                        {(locationOptions[activity.key] ?? []).map((location) => (
+                          <label key={location.id}>
+                            <input
+                              type="radio"
+                              name={`location-${activity.key}`}
+                              checked={locationMappings[activity.key] === String(location.id)}
+                              onChange={() => setLocationMappings((current) => ({
+                                ...current,
+                                [activity.key]: String(location.id),
+                              }))}
+                            />
+                            <span>
+                              <strong>{location.name}</strong>
+                              {location.address && <small>{location.address}</small>}
+                            </span>
+                          </label>
+                        ))}
+                        {locationOptions[activity.key]?.length === 0 && (
+                          <small>Chưa có kết quả. Hãy thử từ khóa khác.</small>
+                        )}
+                      </div>
+                    </>
+                  )}
+                </fieldset>
+              ))}
+              <div className="travel-smart-plan__conversion-actions">
+                <button type="button" onClick={() => setConversion(null)} disabled={isConverting}>
+                  Hủy
+                </button>
+                <button
+                  type="button"
+                  className="travel-smart-plan__primary"
+                  onClick={convertDraftToPlan}
+                  disabled={isConverting || isSaving || conversion.activities.some(
+                    (activity) => !locationMappings[activity.key],
+                  )}
+                >
+                  {isConverting ? 'Đang tạo plan...' : 'Tạo plan riêng tư'}
+                </button>
+              </div>
+            </section>
+          )}
+
+          {!savedPlanId && (
           <form className="travel-smart-plan__optimize" onSubmit={optimizeItinerary}>
             <label htmlFor="travel-smart-plan-instruction">Muốn chỉnh sửa lịch trình?</label>
             <textarea
@@ -427,8 +632,9 @@ export default function TravelSmartPlan() {
               {isPlanning ? 'Đang tối ưu...' : 'Tối ưu lịch trình'}
             </button>
           </form>
+          )}
 
-          {user?.id && (
+          {user?.id && !savedPlanId && (
             <button
               className="travel-smart-plan__save"
               type="button"
@@ -437,6 +643,16 @@ export default function TravelSmartPlan() {
             >
               <Icon name="bookmark" size={16} />
               {isSaving ? 'Đang lưu...' : draftId ? 'Cập nhật bản đã lưu' : 'Lưu lịch trình'}
+            </button>
+          )}
+          {user?.id && !savedPlanId && (
+            <button
+              className="travel-smart-plan__save"
+              type="button"
+              onClick={beginPlanConversion}
+              disabled={isPlanning || isSaving || isConverting}
+            >
+              {isSaving ? 'Đang chuẩn bị...' : 'Tạo plan từ bản nháp'}
             </button>
           )}
         </section>

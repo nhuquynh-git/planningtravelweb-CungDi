@@ -18,6 +18,91 @@ class AiPlanAssistantService
     private const MAX_MESSAGE_LENGTH = 500;
     private const MAX_CANDIDATES = 30;
     private const CATEGORIES = ['di_chuyen', 'noi_o', 'an_uong', 'ca_phe', 'vui_choi', 'mua_sam'];
+    private const INVALID_JSON_MESSAGE = 'AI trả về đề xuất không đúng định dạng. Vui lòng thử lại.';
+    private const INVALID_SHAPE_MESSAGE = 'AI trả về đề xuất chưa đầy đủ. Vui lòng thử lại.';
+    private const RESPONSE_FORMAT = [
+        'type' => 'json_schema',
+        'json_schema' => [
+            'name' => 'plan_assistant_response',
+            'strict' => true,
+            'schema' => [
+                'type' => 'object',
+                'properties' => [
+                    'reply' => ['type' => 'string'],
+                    'proposal' => [
+                        'anyOf' => [
+                            ['type' => 'null'],
+                            [
+                                'type' => 'object',
+                                'properties' => [
+                                    'days' => [
+                                        'type' => 'array',
+                                        'items' => [
+                                            'type' => 'object',
+                                            'properties' => [
+                                                'day_number' => ['type' => 'integer'],
+                                                'items' => [
+                                                    'type' => 'array',
+                                                    'items' => [
+                                                        'type' => 'object',
+                                                        'properties' => [
+                                                            'item_id' => [
+                                                                'anyOf' => [
+                                                                    ['type' => 'integer'],
+                                                                    ['type' => 'null'],
+                                                                ],
+                                                            ],
+                                                            'location_id' => ['type' => 'integer'],
+                                                            'category' => [
+                                                                'type' => 'string',
+                                                                'enum' => self::CATEGORIES,
+                                                            ],
+                                                            'estimated_cost' => ['type' => 'integer'],
+                                                            'time' => [
+                                                                'anyOf' => [
+                                                                    ['type' => 'string'],
+                                                                    ['type' => 'null'],
+                                                                ],
+                                                            ],
+                                                            'note' => [
+                                                                'anyOf' => [
+                                                                    ['type' => 'string'],
+                                                                    ['type' => 'null'],
+                                                                ],
+                                                            ],
+                                                        ],
+                                                        'required' => [
+                                                            'item_id',
+                                                            'location_id',
+                                                            'category',
+                                                            'estimated_cost',
+                                                            'time',
+                                                            'note',
+                                                        ],
+                                                        'additionalProperties' => false,
+                                                    ],
+                                                ],
+                                            ],
+                                            'required' => ['day_number', 'items'],
+                                            'additionalProperties' => false,
+                                        ],
+                                    ],
+                                    'removed_item_ids' => [
+                                        'type' => 'array',
+                                        'items' => ['type' => 'integer'],
+                                    ],
+                                ],
+                                'required' => ['days', 'removed_item_ids'],
+                                'additionalProperties' => false,
+                            ],
+                        ],
+                    ],
+                ],
+                'required' => ['reply', 'proposal'],
+                'additionalProperties' => false,
+            ],
+        ],
+    ];
 
     private const SYSTEM_INSTRUCTION = <<<'PROMPT'
 Bạn là Cùng Đi AI, trợ lý giúp Trưởng nhóm chỉnh lịch trình của plan đã chọn.
@@ -27,7 +112,10 @@ QUY TẮC:
 - Chỉ đề xuất thay đổi lịch trình: địa điểm, ngày, giờ, loại hoạt động, chi phí dự kiến và ghi chú.
 - Không đề xuất thay đổi chi phí thực tế, chia tiền, thành viên, quyền riêng tư, Premium hoặc thông tin cơ bản của plan.
 - Địa điểm mới chỉ được chọn bằng location_id trong danh sách địa điểm đã duyệt. Không tự tạo địa điểm hoặc bịa location_id.
-- Giữ nguyên địa điểm hiện có trừ khi người dùng yêu cầu xóa. Không được bỏ sót địa điểm: giữ trong items hoặc đưa item_id vào removed_item_ids.
+- Với yêu cầu chỉ sắp xếp lại hoặc đổi giờ, giữ tất cả địa điểm hiện có.
+- Với yêu cầu tối ưu chung, có thể đề xuất bỏ địa điểm trùng lặp hoặc không phù hợp nếu có lý do rõ ràng. Nêu tên từng địa điểm và lý do trong reply, đồng thời đưa item_id vào removed_item_ids.
+- Không được bỏ sót địa điểm hiện có: giữ trong items hoặc đưa item_id vào removed_item_ids. Chỉ proposal mới thay đổi lịch trình; không tự áp dụng.
+- proposal.days phải có đúng các day_number trong required_day_numbers của dữ liệu plan, mỗi ngày một lần.
 - Nếu cần hỏi thêm hoặc không có thay đổi rõ ràng, trả proposal=null và hỏi ngắn gọn trong reply.
 - Chi phí đề xuất là VND/người và chỉ mang tính ước tính. Không khẳng định giờ mở cửa, giá vé, quãng đường hoặc dữ liệu thời gian thực.
 - Chỉ trả một JSON object hợp lệ, không Markdown, không văn bản ngoài JSON. Reply tiếng Việt, tối đa 500 ký tự.
@@ -35,7 +123,7 @@ QUY TẮC:
 ĐỊNH DẠNG:
 {
   "reply": "Tóm tắt đề xuất hoặc câu hỏi làm rõ",
-  "proposal": null | {
+  "proposal": {
     "days": [
       {
         "day_number": 1,
@@ -55,6 +143,7 @@ QUY TẮC:
   }
 }
 
+Nếu cần hỏi thêm hoặc không có thay đổi rõ ràng, đặt proposal thành null.
 Với địa điểm mới, item_id phải là null và location_id phải thuộc danh sách đã cho.
 Với địa điểm hiện có, item_id và location_id phải khớp dữ liệu plan.
 Mỗi ngày hiện có phải xuất hiện đúng một lần; mỗi địa điểm hiện có phải được giữ đúng một lần hoặc được nêu rõ trong removed_item_ids.
@@ -124,7 +213,15 @@ PROMPT;
         $message = $this->validateMessage($content);
         $conversation = $this->findConversation($conversationId, $planId, $userId);
         $context = $this->plans->aiItineraryContext($planId, $userId);
-        $candidates = $this->approvedCandidates((string) ($plan['destination'] ?? ''));
+        $candidates = $this->approvedCandidates(
+            (string) ($plan['destination'] ?? ''),
+            $message
+        );
+        $requiredDayNumbers = array_values(array_unique(array_map(
+            static fn (array $route): int => (int) $route['day_number'],
+            $context['routes']
+        )));
+        sort($requiredDayNumbers);
         $model = trim((string) env('AI_PLANNER_MODEL', ''));
         if ($model === '') {
             throw new AiServiceException('AI_PLANNER_MODEL chưa được cấu hình.', 503);
@@ -137,14 +234,14 @@ PROMPT;
             ['role' => 'system', 'content' => $this->encode([
                 'selected_plan' => $this->formatPlan($plan),
                 'current_itinerary' => $context['routes'],
+                'required_day_numbers' => $requiredDayNumbers,
                 'approved_location_catalog' => $candidates,
             ])],
             ...$history,
             ['role' => 'user', 'content' => $message],
         ];
 
-        $response = $this->gateway->complete($model, $messages, 4500, 'AI_PLANNER_MODEL');
-        $decoded = $this->decodeAiResponse($response);
+        $decoded = $this->completeStructuredResponse($model, $messages, $requiredDayNumbers);
         $normalized = $decoded['proposal'] === null
             ? null
             : $this->validateProposal($decoded['proposal'], $context, $candidates);
@@ -412,24 +509,41 @@ PROMPT;
     }
 
     /** @return list<array{id:int,name:string,address:string}> */
-    private function approvedCandidates(string $destination): array
+    private function approvedCandidates(string $destination, string $message): array
     {
         $destination = trim($destination);
-        if ($destination === '') {
+        $message = trim($message);
+        if ($destination === '' && $message === '') {
             return [];
         }
-        $pattern = '%' . $destination . '%';
+        $pattern = $destination === '' ? null : '%' . $destination . '%';
+        $destinationMatch = $pattern === null ? '' : ' OR l.name LIKE ? OR l.address LIKE ?';
+        $destinationRank = $pattern === null ? '' : ' WHEN l.name LIKE ? THEN 1';
+        $params = [$message];
+        if ($pattern !== null) {
+            array_push($params, $pattern, $pattern);
+        }
+        array_push($params, 'manual', 'approved', $message);
+        if ($pattern !== null) {
+            $params[] = $pattern;
+        }
         $rows = $this->db->query(
             'SELECT l.id, l.name, l.address
              FROM locations l
-             WHERE (l.name LIKE ? OR l.address LIKE ?)
+             WHERE (
+                    (CHAR_LENGTH(l.name) >= 5 AND LOCATE(LOWER(l.name), LOWER(?)) > 0)'
+                    . $destinationMatch . '
+               )
                AND (l.provider <> ? OR EXISTS (
                     SELECT 1 FROM location_submissions ls
                     WHERE ls.location_id = l.id AND ls.status = ?
                ))
-             ORDER BY CASE WHEN l.name LIKE ? THEN 0 ELSE 1 END, l.name
+             ORDER BY CASE
+                WHEN CHAR_LENGTH(l.name) >= 5 AND LOCATE(LOWER(l.name), LOWER(?)) > 0 THEN 0'
+                    . $destinationRank . '
+                ELSE 2 END, l.name
              LIMIT ' . self::MAX_CANDIDATES,
-            [$pattern, $pattern, 'manual', 'approved', $pattern]
+            $params
         )->getResultArray();
 
         return array_map(static fn (array $row): array => [
@@ -439,32 +553,163 @@ PROMPT;
         ], $rows);
     }
 
+    /**
+     * @param list<array{role:string,content:string}> $messages
+     * @param list<int> $requiredDayNumbers
+     * @return array{reply:string,proposal:mixed}
+     */
+    private function completeStructuredResponse(string $model, array $messages, array $requiredDayNumbers): array
+    {
+        $responseFormat = $this->responseFormatForDays($requiredDayNumbers);
+        $response = $this->gateway->complete($model, $messages, 4500, 'AI_PLANNER_MODEL', $responseFormat);
+        try {
+            return $this->decodeAiResponse($response);
+        } catch (AiServiceException $exception) {
+            if (! in_array($exception->getMessage(), [
+                self::INVALID_JSON_MESSAGE,
+                self::INVALID_SHAPE_MESSAGE,
+            ], true)) {
+                throw $exception;
+            }
+        }
+
+        $repairMessages = [
+            ...$messages,
+            ['role' => 'assistant', 'content' => $response],
+            [
+                'role' => 'user',
+                'content' => 'Phản hồi trước chưa đúng schema. Hãy viết lại, chỉ có hai trường cấp cao nhất là reply (chuỗi) và proposal (null hoặc object theo schema hệ thống). proposal.days phải có đúng các day_number trong required_day_numbers, mỗi ngày một lần. Giữ nguyên ý định chỉnh lịch trình, không thêm nội dung ngoài JSON.',
+            ],
+        ];
+        $retryResponse = $this->gateway->complete(
+            $model,
+            $repairMessages,
+            4500,
+            'AI_PLANNER_MODEL',
+            $responseFormat
+        );
+
+        return $this->decodeAiResponse($retryResponse);
+    }
+
+    /**
+     * @param list<int> $dayNumbers
+     * @return array<string,mixed>
+     */
+    private function responseFormatForDays(array $dayNumbers): array
+    {
+        $responseFormat = self::RESPONSE_FORMAT;
+        $daysSchema = &$responseFormat['json_schema']['schema']['properties']['proposal']['anyOf'][1]['properties']['days'];
+        $daysSchema['minItems'] = count($dayNumbers);
+        $daysSchema['maxItems'] = count($dayNumbers);
+        $daysSchema['items']['properties']['day_number']['enum'] = $dayNumbers;
+
+        return $responseFormat;
+    }
+
     /** @return array{reply:string,proposal:mixed} */
     private function decodeAiResponse(string $response): array
     {
         $response = trim($response);
-        if (str_starts_with($response, '```')) {
-            $response = trim(preg_replace('/^```(?:json)?\s*|\s*```$/i', '', $response) ?? $response);
-        }
+        $extractedJson = $this->extractJsonObject($response);
+        $json = $extractedJson ?? $response;
         try {
-            $decoded = json_decode($response, true, 512, JSON_THROW_ON_ERROR);
-        } catch (JsonException) {
-            throw new AiServiceException('AI trả về đề xuất không đúng định dạng. Vui lòng thử lại.', 502);
+            $decoded = json_decode($json, true, 512, JSON_THROW_ON_ERROR);
+        } catch (JsonException $exception) {
+            $firstCharacter = $response[0] ?? '';
+            $firstCharacterType = match ($firstCharacter) {
+                '{' => 'object',
+                '[' => 'array',
+                '`' => 'markdown_fence',
+                '"' => 'quoted_text',
+                default => 'other',
+            };
+            log_message(
+                'error',
+                '[AI_PLAN_JSON_DIAGNOSTIC] Invalid model JSON (response_bytes={responseBytes}, candidate_bytes={candidateBytes}, extracted_object={extractedObject}, markdown_fence={markdownFence}, first_character_type={firstCharacterType}, ends_with_brace={endsWithBrace}, json_error_code={jsonErrorCode}, json_error={jsonError}).',
+                [
+                    'responseBytes' => strlen($response),
+                    'candidateBytes' => strlen($json),
+                    'extractedObject' => $extractedJson !== null ? 'true' : 'false',
+                    'markdownFence' => str_contains($response, '```') ? 'true' : 'false',
+                    'firstCharacterType' => $firstCharacterType,
+                    'endsWithBrace' => str_ends_with($response, '}') ? 'true' : 'false',
+                    'jsonErrorCode' => $exception->getCode(),
+                    'jsonError' => $exception->getMessage(),
+                ]
+            );
+            throw new AiServiceException(self::INVALID_JSON_MESSAGE, 502);
         }
+        $reply = is_array($decoded) ? ($decoded['reply'] ?? null) : null;
+        $proposal = is_array($decoded) ? ($decoded['proposal'] ?? null) : null;
+        $replyType = ! is_array($decoded)
+            ? 'not_object'
+            : (! array_key_exists('reply', $decoded) ? 'missing' : get_debug_type($reply));
+        $proposalType = ! is_array($decoded)
+            ? 'not_object'
+            : (! array_key_exists('proposal', $decoded) ? 'missing' : get_debug_type($proposal));
+
         if (
             ! is_array($decoded)
-            || ! is_string($decoded['reply'] ?? null)
-            || trim($decoded['reply']) === ''
-            || mb_strlen(trim($decoded['reply'])) > self::MAX_MESSAGE_LENGTH
-            || ! (array_key_exists('proposal', $decoded) && ($decoded['proposal'] === null || is_array($decoded['proposal'])))
+            || ! is_string($reply)
+            || trim($reply) === ''
+            || mb_strlen(trim($reply)) > self::MAX_MESSAGE_LENGTH
+            || ! (array_key_exists('proposal', $decoded) && ($proposal === null || is_array($proposal)))
         ) {
-            throw new AiServiceException('AI trả về đề xuất chưa đầy đủ. Vui lòng thử lại.', 502);
+            log_message(
+                'error',
+                '[AI_PLAN_JSON_DIAGNOSTIC] Parsed JSON has invalid shape (root_is_list={rootIsList}, reply_type={replyType}, reply_chars={replyCharacters}, proposal_type={proposalType}).',
+                [
+                    'rootIsList' => is_array($decoded) && array_is_list($decoded) ? 'true' : 'false',
+                    'replyType' => $replyType,
+                    'replyCharacters' => is_string($reply) ? mb_strlen(trim($reply)) : 0,
+                    'proposalType' => $proposalType,
+                ]
+            );
+            throw new AiServiceException(self::INVALID_SHAPE_MESSAGE, 502);
         }
 
         return [
-            'reply' => trim($decoded['reply']),
-            'proposal' => $decoded['proposal'],
+            'reply' => trim($reply),
+            'proposal' => $proposal,
         ];
+    }
+
+    private function extractJsonObject(string $response): ?string
+    {
+        $start = strpos($response, '{');
+        if ($start === false) {
+            return null;
+        }
+
+        $depth = 0;
+        $inString = false;
+        $escaped = false;
+        $length = strlen($response);
+
+        for ($index = $start; $index < $length; $index++) {
+            $character = $response[$index];
+            if ($inString) {
+                if ($escaped) {
+                    $escaped = false;
+                } elseif ($character === '\\') {
+                    $escaped = true;
+                } elseif ($character === '"') {
+                    $inString = false;
+                }
+                continue;
+            }
+
+            if ($character === '"') {
+                $inString = true;
+            } elseif ($character === '{') {
+                $depth++;
+            } elseif ($character === '}' && --$depth === 0) {
+                return substr($response, $start, $index - $start + 1);
+            }
+        }
+
+        return null;
     }
 
     /**
@@ -486,6 +731,14 @@ PROMPT;
         $candidateIds = array_fill_keys(array_map(static fn (array $candidate): int => $candidate['id'], $candidates), true);
         $days = $proposal['days'] ?? null;
         if (! is_array($days) || ! array_is_list($days) || count($days) !== count($routesByDay)) {
+            log_message(
+                'error',
+                '[AI_PLAN_DAY_COUNT_DIAGNOSTIC] Expected {expectedDayCount} days, received {receivedDayCount}.',
+                [
+                    'expectedDayCount' => count($routesByDay),
+                    'receivedDayCount' => is_array($days) ? count($days) : 0,
+                ]
+            );
             throw new AiServiceException('AI trả về số ngày không khớp với plan.', 502);
         }
 
@@ -557,7 +810,7 @@ PROMPT;
         }
         ksort($normalizedDays);
 
-        $removed = $proposal['removed_item_ids'] ?? null;
+        $removed = $proposal['removed_item_ids'] ?? [];
         if (! is_array($removed) || ! array_is_list($removed)) {
             throw new AiServiceException('AI chưa xác định địa điểm cần giữ hoặc xóa.', 502);
         }

@@ -75,6 +75,33 @@ class AiPlanner extends BaseApiController
         ));
     }
 
+    public function draftConversionPreview(int $draftId): ResponseInterface
+    {
+        return $this->handleDraft(fn () => $this->success(
+            (new AiDraftService())->conversionPreview($this->userId(), $draftId)
+        ));
+    }
+
+    public function createPlanFromDraft(int $draftId): ResponseInterface
+    {
+        return $this->handleDraft(function () use ($draftId) {
+            $data = $this->jsonBody();
+            if (! is_array($data)) {
+                throw new AiServiceException('Dữ liệu ghép địa điểm không hợp lệ.', 400);
+            }
+
+            return $this->success(
+                (new AiDraftService())->convertToPlan(
+                    $this->userId(),
+                    $draftId,
+                    $data['locations'] ?? null
+                ),
+                'Đã tạo plan từ bản nháp.',
+                201
+            );
+        });
+    }
+
     public function saveDraft(): ResponseInterface
     {
         return $this->handleDraft(function () {
@@ -149,6 +176,19 @@ class AiPlanner extends BaseApiController
             return $callback();
         } catch (AiDraftException|AiServiceException $exception) {
             return $this->error($exception->getMessage(), $exception->httpStatus());
+        } catch (\RuntimeException $exception) {
+            $status = (int) $exception->getCode();
+            if (in_array($status, [403, 404, 409, 422], true)) {
+                return $this->error($exception->getMessage(), $status);
+            }
+
+            log_message('error', 'AI planner draft request failed with {type} at {file}:{line}.', [
+                'type' => get_class($exception),
+                'file' => $exception->getFile(),
+                'line' => $exception->getLine(),
+            ]);
+
+            return $this->error('Không thể xử lý lịch trình đã lưu. Vui lòng thử lại sau.', 500);
         } catch (Throwable $exception) {
             log_message('error', 'AI planner draft request failed with {type} at {file}:{line}.', [
                 'type' => get_class($exception),
