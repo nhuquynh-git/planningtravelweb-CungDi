@@ -20,6 +20,7 @@ import MiniGameDetail from './pages/MiniGameDetail';
 import Premium from './pages/Premium';
 import PremiumHistory from './pages/PremiumHistory';
 import AdminCredits from './pages/AdminCredits';
+import AdminConsole from './pages/AdminConsole';
 import Notifications from './pages/Notifications';
 import './App.css';
 
@@ -45,7 +46,7 @@ function AdminRoute({ children }) {
   const { user, isAuthenticated, loading } = useAuth();
   if (loading) return <LoadingScreen />;
   if (!isAuthenticated) return <Navigate to="/login" replace />;
-  if (!user?.groups?.includes('admin')) return <Navigate to="/" replace />;
+  if (!user?.groups?.some((group) => ['admin', 'superadmin'].includes(group))) return <Navigate to="/" replace />;
   return children;
 }
 
@@ -88,6 +89,7 @@ function AppRoutes() {
         <Route path="/admin/locations" element={<AdminRoute><AdminLocations /></AdminRoute>} />
         <Route path="/admin/credit-orders" element={<AdminRoute><AdminCredits /></AdminRoute>} />
         <Route path="/admin/credit-orders/:orderId" element={<AdminRoute><AdminCredits /></AdminRoute>} />
+        <Route path="/admin" element={<AdminRoute><AdminConsole /></AdminRoute>} />
         <Route path="/plans/new" element={<ProtectedRoute><PlanCreate /></ProtectedRoute>} />
         <Route path="/plans/:id" element={<PlanDetail />} />
         <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />

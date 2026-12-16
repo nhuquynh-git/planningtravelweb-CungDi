@@ -369,6 +369,10 @@ class OAuthService
                 ]);
             }
         }
+
+        if ($user->isBanned()) {
+            throw new \RuntimeException($user->getBanMessage() ?: 'Tài khoản đang bị khóa');
+        }
         
         // Đồng bộ profile: avatar + cờ "chưa đặt mật khẩu" cho tài khoản mới
         try {

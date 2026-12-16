@@ -87,15 +87,18 @@ export default function AppHeader() {
               {userOpen && (
                 <div className="user-dropdown">
                   <strong>{user?.username || user?.email}</strong>
-                  <span>{user?.groups?.includes('admin') ? 'admin' : 'standard user'}</span>
+                  <span>{user?.groups?.some((group) => ['admin', 'superadmin'].includes(group)) ? 'admin' : 'standard user'}</span>
                   <button type="button" onClick={() => { setUserOpen(false); navigate('/my-plans'); }}>
                     <Icon name="plan" size={18} /> Plan của tôi
                   </button>
                   <button type="button" onClick={() => { setUserOpen(false); navigate('/profile'); }}>
                     <Icon name="users" size={18} /> Hồ sơ
                   </button>
-                  {user?.groups?.includes('admin') && (
+                  {user?.groups?.some((group) => ['admin', 'superadmin'].includes(group)) && (
                     <>
+                      <button type="button" onClick={() => { setUserOpen(false); navigate('/admin'); }}>
+                        <Icon name="users" size={18} /> Trang quản trị
+                      </button>
                       <button type="button" onClick={() => { setUserOpen(false); navigate('/admin/locations'); }}>
                         <Icon name="check" size={18} /> Duyệt địa điểm
                       </button>
