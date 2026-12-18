@@ -1,0 +1,17 @@
+{$DOMAIN:localhost} {
+	encode gzip
+
+	handle /api/* {
+		reverse_proxy php:80
+	}
+
+	handle /uploads/* {
+		reverse_proxy php:80
+	}
+
+	handle {
+		root * /srv
+		try_files {path} /index.html
+		file_server
+	}
+}
