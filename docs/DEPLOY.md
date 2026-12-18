@@ -62,6 +62,19 @@ docker compose --env-file .env.production -f compose.production.yaml run --rm ph
 docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark migrate -n App
 ```
 
+Nạp danh mục thành phố bắt buộc để tìm điểm đến:
+
+```bash
+docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark db:seed Cities5000Seeder
+```
+
+Nếu muốn có dữ liệu mẫu không dùng `DemoDataSeeder`, có thể seed riêng:
+
+```bash
+docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark db:seed MiniGameSampleSeeder
+docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark db:seed LocationSampleSeeder
+```
+
 Seed admin nếu migration chưa tạo admin:
 
 ```bash
@@ -106,13 +119,13 @@ Sau khi setup, dừng tunnel tạm thời; không để 9Router publish ra host.
 Google:
 
 ```text
-https://<DOMAIN>/api/oauth/google/callback
+https://<DOMAIN>/api/auth/oauth/google/callback
 ```
 
 Facebook:
 
 ```text
-https://<DOMAIN>/api/oauth/facebook/callback
+https://<DOMAIN>/api/auth/oauth/facebook/callback
 ```
 
 Điền `GOOGLE_*` hoặc `FACEBOOK_*` vào `.env.production`, recreate PHP.
