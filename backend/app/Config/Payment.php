@@ -14,7 +14,7 @@ use CodeIgniter\Config\BaseConfig;
  * cho đến khi nối cổng và có callback có chữ ký.
  *
  * Override bằng .env, ví dụ:
- *   payment.bankAccountNumber = 1049874955
+ *   payment.bankAccountNumber = replace-with-bank-account-number
  *   payment.webhookSecret = <chuỗi bí mật chia sẻ với dịch vụ biến động số dư>
  */
 class Payment extends BaseConfig
