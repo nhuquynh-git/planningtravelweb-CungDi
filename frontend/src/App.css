@@ -33,6 +33,7 @@
 .user-dropdown > span { color: var(--cd-muted); margin-bottom: 6px; }
 .user-dropdown button { display: flex; align-items: center; gap: 8px; border: 0; background: transparent; padding: 9px; border-radius: 8px; text-align: left; font-size: 13px; }
 .user-dropdown button:hover { background: var(--cd-bg); }
+.admin-queue-badge { display: inline-grid; min-width: 20px; height: 20px; place-items: center; margin-left: auto; padding: 0 6px; border-radius: 999px; background: #d92d20; color: #fff; font-size: 10px; font-weight: 800; line-height: 1; }
 .menu-toggle { display: none; }
 
 /* Shared */

@@ -106,6 +106,55 @@ final class AdminConsoleServiceTest extends DatabaseTestCase
         $this->assertArrayNotHasKey('content', $report['ai_messages']);
     }
 
+    public function testAdminUserListReturnsUserGroups(): void
+    {
+        $user = $this->createUser('user_list_target');
+
+        $result = (new AdminManagementService())->users(['page' => 1, 'per_page' => 20]);
+        $listed = array_values(array_filter(
+            $result['items'],
+            static fn (array $row): bool => (int) $row['id'] === (int) $user->id
+        ));
+
+        $this->assertCount(1, $listed);
+        $this->assertSame([], $listed[0]['groups']);
+    }
+
+    public function testAdminLocationDirectoryOnlyIncludesApprovedNonOsmLocations(): void
+    {
+        $submitter = $this->createUser('location_list_submitter');
+        $locationIds = [
+            $this->createSubmittedLocation((int) $submitter->id, 'manual', 'approved'),
+            $this->createSubmittedLocation((int) $submitter->id, 'manual', 'pending'),
+            $this->createSubmittedLocation((int) $submitter->id, 'osm', 'approved'),
+        ];
+        try {
+            $result = (new AdminManagementService())->locations(['page' => 1, 'per_page' => 20]);
+
+            $this->assertSame([$locationIds[0]], array_map(
+                static fn (array $row): int => (int) $row['id'],
+                $result['items']
+            ));
+        } finally {
+            $this->db->table('location_submissions')->whereIn('location_id', $locationIds)->delete();
+            $this->db->table('locations')->whereIn('id', $locationIds)->delete();
+        }
+    }
+
+    public function testAdminCanGrantUserCreditsAndLedgerBalance(): void
+    {
+        $user = $this->createUser('credit_grant_target');
+
+        $result = (new \App\Services\CreditService())->grantUserCredits((int) $user->id, 'credits_1', 'Bồi hoàn');
+
+        $this->assertSame(1, $result['credits']);
+        $this->assertSame(1, $result['balance']);
+        $ledger = $this->db->table('credit_ledger')->where('user_id', $user->id)->get()->getRowArray();
+        $this->assertSame('adjust', $ledger['type']);
+        $this->assertSame(1, (int) $ledger['delta']);
+        $this->assertSame(1, (int) $ledger['balance_after']);
+    }
+
     private function createUser(string $username): User
     {
         $user = new User([
@@ -120,5 +169,28 @@ final class AdminConsoleServiceTest extends DatabaseTestCase
         $user->id = (int) $row['id'];
 
         return $user;
+    }
+
+    private function createSubmittedLocation(int $userId, string $provider, string $status): int
+    {
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('locations')->insert([
+            'provider' => $provider,
+            'provider_place_id' => 'admin-location-' . bin2hex(random_bytes(5)),
+            'name' => 'Điểm thử',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        $locationId = (int) $this->db->insertID();
+        $this->db->table('location_submissions')->insert([
+            'location_id' => $locationId,
+            'submitted_by_user_id' => $userId,
+            'status' => $status,
+            'proposed_name' => 'Điểm thử',
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+
+        return $locationId;
     }
 }

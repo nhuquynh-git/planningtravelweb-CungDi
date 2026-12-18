@@ -15,6 +15,7 @@ export default function AdminCredits() {
   const [receivedAmount, setReceivedAmount] = useState('');
   const [note, setNote] = useState('');
   const [grantPackage, setGrantPackage] = useState('credits_1');
+  const [pendingCount, setPendingCount] = useState(0);
   const [loading, setLoading] = useState(true);
   const [busy, setBusy] = useState('');
   const [error, setError] = useState('');
@@ -32,6 +33,7 @@ export default function AdminCredits() {
     try {
       const data = await creditService.adminOrders({ status: 'pending_review', per_page: 50 });
       setOrders(data.orders ?? []);
+      setPendingCount(data.pagination?.total ?? 0);
       if (orderId) {
         const detail = await creditService.adminOrder(orderId);
         setSelected(detail);
@@ -73,6 +75,7 @@ export default function AdminCredits() {
     try {
       await creditService.approveReview(selected.order_id, Number(receivedAmount), note);
       setNotice('Đã duyệt thanh toán và cộng lượt.');
+      window.dispatchEvent(new Event('admin-queues:changed'));
       await load();
     } catch (err) {
       setError(err.message);
@@ -88,6 +91,7 @@ export default function AdminCredits() {
     try {
       await creditService.rejectReview(selected.order_id, note);
       setNotice('Đã từ chối báo lỗi; đơn chuyển sang Hủy.');
+      window.dispatchEvent(new Event('admin-queues:changed'));
       await load();
     } catch (err) {
       setError(err.message);
@@ -131,7 +135,7 @@ export default function AdminCredits() {
       <div className="admin-credits-head">
         <div>
           <span className="admin-credits-eyebrow">QUẢN TRỊ THANH TOÁN</span>
-          <h1>Đơn mua lượt Premium</h1>
+          <h1>Đơn mua lượt Premium {pendingCount > 0 && <span className="admin-page-count" aria-label={`${pendingCount} đơn chờ đối soát`}>{pendingCount > 99 ? '99+' : pendingCount}</span>}</h1>
         </div>
         <div className="admin-grant-card">
           <strong>Cộng lượt cho tài khoản admin</strong>

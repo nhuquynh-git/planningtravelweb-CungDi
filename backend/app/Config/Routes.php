@@ -92,6 +92,7 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->post('location-reviews/(:num)/report', 'Api\Location::reportReview/$1');
 
         $routes->get('admin/locations/submissions', 'Api\AdminLocation::submissions');
+        $routes->get('admin/locations/pending-counts', 'Api\AdminLocation::pendingCounts');
         $routes->get('admin/locations', 'Api\AdminConsole::locations');
         $routes->post('admin/locations/submissions/(:num)/approve', 'Api\AdminLocation::approve/$1');
         $routes->post('admin/locations/submissions/(:num)/reject', 'Api\AdminLocation::reject/$1');
@@ -111,6 +112,7 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->post('admin/users/(:num)/suspend', 'Api\AdminConsole::suspendUser/$1');
         $routes->post('admin/users/(:num)/restore', 'Api\AdminConsole::restoreUser/$1');
         $routes->post('admin/users/(:num)/admin-role', 'Api\AdminConsole::userRole/$1');
+        $routes->post('admin/users/(:num)/credits', 'Api\AdminCredit::grantUser/$1');
         $routes->get('admin/reports', 'Api\AdminConsole::reports');
         $routes->post('admin/reports/(:num)/resolve', 'Api\AdminConsole::resolveReport/$1');
         $routes->get('admin/minigames/posts', 'Api\AdminConsole::minigamePosts');

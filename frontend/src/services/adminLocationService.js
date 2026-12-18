@@ -6,6 +6,7 @@ function unwrap(response) {
 }
 
 export const adminLocationService = {
+  pendingCounts: () => api.get('/admin/locations/pending-counts').then(unwrap),
   submissions: () => api.get('/admin/locations/submissions').then(unwrap),
   approve: (id, fields, photo) => {
     const form = new FormData();

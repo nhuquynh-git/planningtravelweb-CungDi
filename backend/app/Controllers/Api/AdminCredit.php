@@ -126,6 +126,26 @@ class AdminCredit extends BaseApiController
         });
     }
 
+    public function grantUser($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id): ResponseInterface {
+            $adminId = $this->adminId();
+            $body = $this->body();
+            $package = $body['package'] ?? null;
+            $note = $body['note'] ?? '';
+            if (! is_string($package) || ! is_string($note)) {
+                throw new \RuntimeException('Thông tin cộng lượt không hợp lệ', 422);
+            }
+            $result = $this->credits->grantUserCredits((int) $id, $package, trim($note));
+            $this->audit->record($adminId, 'update', 'user', (int) $id, [
+                'credit_package' => $package,
+                'note' => trim($note),
+            ]);
+
+            return $this->success($result, 'Đã cộng lượt cho người dùng');
+        });
+    }
+
     public function messages($id): ResponseInterface
     {
         if (strtolower($this->request->getMethod()) === 'post') {
@@ -152,7 +172,7 @@ class AdminCredit extends BaseApiController
         if ($user === null) {
             throw new \RuntimeException('Vui lòng đăng nhập', 401);
         }
-        if (! in_array('admin', $user['groups'] ?? [], true)) {
+        if (! array_intersect(['admin', 'superadmin'], $user['groups'] ?? [])) {
             throw new \RuntimeException('Bạn không có quyền đối soát thanh toán', 403);
         }
 

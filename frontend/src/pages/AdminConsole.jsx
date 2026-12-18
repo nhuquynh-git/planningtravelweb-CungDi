@@ -2,6 +2,9 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { adminConsoleService } from '../services/adminConsoleService';
+import { creditService } from '../services/creditService';
+import { Modal } from '../components';
+import { CREDIT_PACKAGE_LABELS } from '../constants/labels';
 import './AdminConsole.css';
 
 const SECTIONS = [
@@ -12,9 +15,15 @@ const SECTIONS = [
   ['users', 'Người dùng'],
   ['catalog', 'Danh mục mini game'],
   ['affiliates', 'Affiliate'],
-  ['posts', 'Bài mini game cộng đồng'],
   ['ai', 'Thống kê AI'],
   ['audit', 'Nhật ký quản trị'],
+];
+
+const DASHBOARD_TABS = [
+  ['plans', 'Kế hoạch'],
+  ['community', 'Cộng đồng'],
+  ['revenue', 'Tài chính'],
+  ['queues', 'Chờ xử lý'],
 ];
 
 const numberFormat = new Intl.NumberFormat('vi-VN');
@@ -201,12 +210,19 @@ function GameForm({ game, onSave, onCancel, busy }) {
 export default function AdminConsole() {
   const { user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
-  const section = searchParams.get('section') || 'dashboard';
+  const requestedSection = searchParams.get('section') || 'dashboard';
+  const section = SECTIONS.some(([id]) => id === requestedSection) ? requestedSection : 'dashboard';
   const isSuperadmin = user?.groups?.includes('superadmin');
   const [data, setData] = useState(null);
   const [loadedKey, setLoadedKey] = useState('');
   const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
+  const [notice, setNotice] = useState('');
+  const [grantError, setGrantError] = useState('');
+  const [dashboardTab, setDashboardTab] = useState('plans');
+  const [grantingUser, setGrantingUser] = useState(null);
+  const [grantPackage, setGrantPackage] = useState('credits_1');
+  const [grantNote, setGrantNote] = useState('');
   const [queryInput, setQueryInput] = useState('');
   const [query, setQuery] = useState('');
   const [status, setStatus] = useState('');
@@ -231,7 +247,6 @@ export default function AdminConsole() {
     else if (section === 'locations') request = adminConsoleService.locations(filters);
     else if (section === 'users') request = adminConsoleService.users(filters);
     else if (section === 'reports') request = adminConsoleService.reports(filters);
-    else if (section === 'posts') request = adminConsoleService.minigamePosts(filters);
     else if (section === 'catalog') request = adminConsoleService.catalog(filters);
     else if (section === 'affiliates') request = adminConsoleService.affiliates(filters);
     else if (section === 'audit') request = adminConsoleService.audit(filters);
@@ -248,6 +263,7 @@ export default function AdminConsole() {
   const runAction = async (action, successMessage) => {
     setBusy(true);
     setError('');
+    setNotice('');
     try {
       await action();
       if (successMessage) window.alert(successMessage);
@@ -265,6 +281,7 @@ export default function AdminConsole() {
     setStatus('');
     setPage(1);
     setEditingGame(null);
+    setGrantingUser(null);
   };
   const search = (event) => {
     event.preventDefault();
@@ -304,6 +321,37 @@ export default function AdminConsole() {
     ['year', 'Theo năm'],
   ];
 
+  const grantUserCredits = async (event) => {
+    event.preventDefault();
+    if (!grantingUser) return;
+    setBusy(true);
+    setGrantError('');
+    setNotice('');
+    try {
+      const result = await creditService.grantUserCredits(grantingUser.id, grantPackage, grantNote.trim());
+      setNotice(`Đã cộng ${numberFormat.format(result.credits)} lượt. Số dư mới: ${numberFormat.format(result.balance)} lượt.`);
+      setGrantingUser(null);
+      setGrantNote('');
+      setRefreshKey((key) => key + 1);
+    } catch (cause) {
+      setGrantError(cause.message || 'Không thể cộng lượt cho người dùng.');
+    } finally {
+      setBusy(false);
+    }
+  };
+  const navigateDashboardTab = (event, index) => {
+    let nextIndex = index;
+    if (event.key === 'ArrowRight') nextIndex = (index + 1) % DASHBOARD_TABS.length;
+    else if (event.key === 'ArrowLeft') nextIndex = (index - 1 + DASHBOARD_TABS.length) % DASHBOARD_TABS.length;
+    else if (event.key === 'Home') nextIndex = 0;
+    else if (event.key === 'End') nextIndex = DASHBOARD_TABS.length - 1;
+    else return;
+    event.preventDefault();
+    const nextTab = DASHBOARD_TABS[nextIndex][0];
+    setDashboardTab(nextTab);
+    document.getElementById(`dashboard-tab-${nextTab}`)?.focus();
+  };
+
   return (
     <div className="admin-console page-shell">
       <header className="admin-console-heading">
@@ -339,10 +387,10 @@ export default function AdminConsole() {
           {!['dashboard', 'ai'].includes(section) && (
             <form className="admin-list-filters" onSubmit={search}>
               <label className="admin-search">Tìm kiếm<input value={queryInput} onChange={(event) => setQueryInput(event.target.value)} placeholder="Nhập từ khóa…" /></label>
-              {['plans', 'posts'].includes(section) && (
+              {section === 'plans' && (
                 <label>Trạng thái<select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
                   <option value="">Tất cả</option>
-                  {(section === 'plans' ? ['active', 'hidden_by_admin', 'deleted'] : ['pending', 'approved', 'hidden', 'deleted'])
+                  {['active', 'hidden_by_admin', 'deleted']
                     .map((value) => <option value={value} key={value}>{statusLabel(value)}</option>)}
                 </select></label>
               )}
@@ -351,45 +399,80 @@ export default function AdminConsole() {
           )}
 
           {error && <div className="inline-error" role="alert">{error}</div>}
+          {notice && <div className="inline-success" role="status">{notice}</div>}
           {loading && <div className="admin-loading"><span className="loading-spinner" />Đang tải dữ liệu…</div>}
 
           {!loading && section === 'dashboard' && data && (
             <>
-              <section className="admin-metrics">
-                <MetricCard label="Plan mới" value={numberFormat.format(data.summary.plans_created)} />
-                <MetricCard label="Người dùng mới" value={numberFormat.format(data.summary.users_created)} />
-                <MetricCard label="Địa điểm đóng góp" value={numberFormat.format(data.summary.locations_contributed)} />
-                <MetricCard label="Bài mini game đóng góp" value={numberFormat.format(data.summary.minigame_posts)} />
-                <MetricCard label="Doanh thu lượt" value={moneyFormat.format(data.summary.credit_revenue)} note={`${numberFormat.format(data.summary.paid_orders)} đơn thành công`} />
-                <MetricCard label="Lượt gọi AI" value={numberFormat.format(data.summary.ai_requests)} />
-              </section>
-              <section className="admin-metrics admin-queue">
-                <MetricCard label="Báo cáo chờ xử lý" value={numberFormat.format(data.summary.pending_reports)} />
-                <MetricCard label="Đề xuất địa điểm" value={numberFormat.format(data.summary.pending_submissions)} />
-                <MetricCard label="Đánh giá chờ duyệt" value={numberFormat.format(data.summary.pending_reviews)} />
-                <MetricCard label="Bài mini game chờ duyệt" value={numberFormat.format(data.summary.pending_minigames)} />
-              </section>
-              <div className="admin-dashboard-grid">
-                <TrendChart title="Plan tạo mới" rows={trendData} />
-                <TrendChart title="Người dùng đăng ký" rows={data.user_trend} />
-                <TrendChart title="Doanh thu theo thời gian (VND)" rows={data.credit_trend} />
-                <section className="admin-panel">
-                  <h3>Plan được thích nhiều</h3>
-                  <div className="admin-compact-list">{data.top_plans.map((plan) => <div key={plan.id}><strong>{plan.title}</strong><span>{plan.destination} · {numberFormat.format(plan.likes)} lượt thích</span></div>)}</div>
-                  {!data.top_plans.length && <p className="admin-empty">Chưa có plan công khai trong khoảng thời gian này.</p>}
-                </section>
-                <section className="admin-panel">
-                  <h3>Plan theo điểm đến</h3>
-                  <div className="admin-compact-list">{data.destinations.map((destination) => <div key={`${destination.city_id}-${destination.destination}`}><strong>{destination.destination}</strong><span>{numberFormat.format(destination.plans)} plan</span></div>)}</div>
-                  {!data.destinations.length && <p className="admin-empty">Chưa có dữ liệu.</p>}
-                </section>
-                <section className="admin-panel">
-                  <h3>Người dùng đóng góp nhiều</h3>
-                  <div className="admin-compact-list">{data.contributors.map((person) => <div key={person.id}><strong>{person.display_name}</strong><span>{person.plans_created} plan · {person.locations_contributed} địa điểm · {person.minigames_contributed} mini game</span></div>)}</div>
-                  {!data.contributors.length && <p className="admin-empty">Chưa có dữ liệu.</p>}
-                </section>
+              <div className="admin-dashboard-tabs" role="tablist" aria-label="Nhóm thống kê tổng quan">
+                {DASHBOARD_TABS.map(([id, label], index) => (
+                  <button
+                    type="button"
+                    role="tab"
+                    id={`dashboard-tab-${id}`}
+                    aria-controls={`dashboard-panel-${id}`}
+                    aria-selected={dashboardTab === id}
+                    tabIndex={dashboardTab === id ? 0 : -1}
+                    key={id}
+                    onClick={() => setDashboardTab(id)}
+                    onKeyDown={(event) => navigateDashboardTab(event, index)}
+                  >{label}</button>
+                ))}
               </div>
-              <p className="admin-footnote">Không có số liệu lượt xem plan vì hệ thống chưa ghi nhận view tracking.</p>
+              {dashboardTab === 'plans' && (
+                <section className="admin-dashboard-panel" role="tabpanel" id="dashboard-panel-plans" aria-labelledby="dashboard-tab-plans">
+                  <div className="admin-metrics"><MetricCard label="Plan mới" value={numberFormat.format(data.summary.plans_created)} /></div>
+                  <div className="admin-dashboard-grid">
+                    <TrendChart title="Plan tạo mới" rows={trendData} />
+                    <section className="admin-panel">
+                      <h3>Plan được thích nhiều</h3>
+                      <div className="admin-compact-list">{data.top_plans.map((plan) => <div key={plan.id}><strong>{plan.title}</strong><span>{plan.destination} · {numberFormat.format(plan.likes)} lượt thích</span></div>)}</div>
+                      {!data.top_plans.length && <p className="admin-empty">Chưa có plan công khai trong khoảng thời gian này.</p>}
+                    </section>
+                    <section className="admin-panel">
+                      <h3>Plan theo điểm đến</h3>
+                      <div className="admin-compact-list">{data.destinations.map((destination) => <div key={`${destination.city_id}-${destination.destination}`}><strong>{destination.destination}</strong><span>{numberFormat.format(destination.plans)} plan</span></div>)}</div>
+                      {!data.destinations.length && <p className="admin-empty">Chưa có dữ liệu.</p>}
+                    </section>
+                  </div>
+                  <p className="admin-footnote">Không có số liệu lượt xem plan vì hệ thống chưa ghi nhận view tracking.</p>
+                </section>
+              )}
+              {dashboardTab === 'community' && (
+                <section className="admin-dashboard-panel" role="tabpanel" id="dashboard-panel-community" aria-labelledby="dashboard-tab-community">
+                  <div className="admin-metrics">
+                    <MetricCard label="Người dùng mới" value={numberFormat.format(data.summary.users_created)} />
+                    <MetricCard label="Địa điểm đóng góp" value={numberFormat.format(data.summary.locations_contributed)} />
+                    <MetricCard label="Bài mini game đóng góp" value={numberFormat.format(data.summary.minigame_posts)} />
+                  </div>
+                  <div className="admin-dashboard-grid">
+                    <TrendChart title="Người dùng đăng ký" rows={data.user_trend} />
+                    <section className="admin-panel">
+                      <h3>Người dùng đóng góp nhiều</h3>
+                      <div className="admin-compact-list">{data.contributors.map((person) => <div key={person.id}><strong>{person.display_name}</strong><span>{person.plans_created} plan · {person.locations_contributed} địa điểm · {person.minigames_contributed} mini game</span></div>)}</div>
+                      {!data.contributors.length && <p className="admin-empty">Chưa có dữ liệu.</p>}
+                    </section>
+                  </div>
+                </section>
+              )}
+              {dashboardTab === 'revenue' && (
+                <section className="admin-dashboard-panel" role="tabpanel" id="dashboard-panel-revenue" aria-labelledby="dashboard-tab-revenue">
+                  <div className="admin-metrics">
+                    <MetricCard label="Doanh thu lượt" value={moneyFormat.format(data.summary.credit_revenue)} note={`${numberFormat.format(data.summary.paid_orders)} đơn thành công`} />
+                  </div>
+                  <div className="admin-dashboard-grid"><TrendChart title="Doanh thu theo thời gian (VND)" rows={data.credit_trend} /></div>
+                </section>
+              )}
+              {dashboardTab === 'queues' && (
+                <section className="admin-dashboard-panel" role="tabpanel" id="dashboard-panel-queues" aria-labelledby="dashboard-tab-queues">
+                  <section className="admin-metrics admin-queue">
+                    <MetricCard label="Báo cáo chờ xử lý" value={numberFormat.format(data.summary.pending_reports)} />
+                    <MetricCard label="Đề xuất địa điểm" value={numberFormat.format(data.summary.pending_submissions)} />
+                    <MetricCard label="Đánh giá chờ duyệt" value={numberFormat.format(data.summary.pending_reviews)} />
+                    <MetricCard label="Bài mini game chờ duyệt" value={numberFormat.format(data.summary.pending_minigames)} />
+                  </section>
+                </section>
+              )}
             </>
           )}
 
@@ -413,8 +496,8 @@ export default function AdminConsole() {
           {!loading && section === 'plans' && (
             <section className="admin-panel">
               <h2>Quản lý plan <span className="admin-count">{numberFormat.format(pagination?.total || 0)}</span></h2>
-              <DataTable><thead><tr><th>Plan</th><th>Chủ plan</th><th>Điểm đến</th><th>Loại</th><th>Trạng thái</th><th>Thích</th><th>Thao tác</th></tr></thead>
-                <tbody>{rows.map((plan) => <tr key={plan.id}><td><Link to={`/plans/${plan.id}`}>{plan.title}</Link><small>#{plan.id} · {displayDate(plan.created_at)}</small></td><td>{plan.owner_name}</td><td>{plan.destination || '—'}</td><td>{plan.plan_tier}{isEnabled(plan.is_official) ? ' · Official' : ''}</td><td>{statusLabel(plan.status)}</td><td>{numberFormat.format(plan.likes)}</td><td className="admin-actions">
+              <DataTable><thead><tr><th>Plan</th><th>Chủ plan</th><th>Điểm đến</th><th>Loại</th><th>Riêng tư</th><th>Trạng thái</th><th>Thích</th><th>Thao tác</th></tr></thead>
+                <tbody>{rows.map((plan) => <tr key={plan.id}><td><Link to={`/plans/${plan.id}`}>{plan.title}</Link><small>#{plan.id} · {displayDate(plan.created_at)}</small></td><td>{plan.owner_name}</td><td>{plan.destination || '—'}</td><td>{plan.plan_tier}{isEnabled(plan.is_official) ? ' · Official' : ''}</td><td><span className={`admin-visibility ${plan.visibility === 'public' ? 'is-public' : 'is-private'}`}>{plan.visibility === 'public' ? 'Public' : 'Private'}</span></td><td>{statusLabel(plan.status)}</td><td>{numberFormat.format(plan.likes)}</td><td className="admin-actions">
                   {plan.status === 'active' && <button className="btn btn-danger-ghost btn-sm" disabled={busy} onClick={() => { const reason = askNote('Lý do ẩn plan:'); if (reason !== null) runAction(() => adminConsoleService.hidePlan(plan.id, reason)); }}>Ẩn</button>}
                   {plan.status === 'hidden_by_admin' && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.restorePlan(plan.id))}>Khôi phục</button>}
                   {plan.status !== 'deleted' && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.setOfficial(plan.id, !isEnabled(plan.is_official)))}>{isEnabled(plan.is_official) ? 'Bỏ official' : 'Đặt official'}</button>}
@@ -426,7 +509,7 @@ export default function AdminConsole() {
 
           {!loading && section === 'locations' && (
             <section className="admin-panel">
-              <div className="admin-panel-head"><div><h2>Danh bạ địa điểm</h2><p>Xem và tìm kiếm địa điểm công khai; dữ liệu OpenStreetMap không thể chỉnh sửa tại đây.</p></div><Link className="btn btn-primary btn-sm" to="/admin/locations">Duyệt đề xuất, ảnh và chọn ảnh bìa</Link></div>
+              <div className="admin-panel-head"><div><h2>Danh bạ địa điểm</h2><p>Chỉ hiển thị địa điểm công khai đã được duyệt, không gồm dữ liệu OpenStreetMap.</p></div><Link className="btn btn-primary btn-sm" to="/admin/locations">Duyệt đề xuất, ảnh và chọn ảnh bìa</Link></div>
               <DataTable><thead><tr><th>Địa điểm</th><th>Nguồn</th><th>Địa chỉ</th><th>Ảnh bìa</th><th>Tạo lúc</th></tr></thead>
                 <tbody>{rows.map((location) => <tr key={location.id}><td>{location.name}<small>#{location.id}</small></td><td>{location.provider}</td><td>{location.address || '—'}</td><td>{location.cover_url ? <a href={location.cover_url} target="_blank" rel="noreferrer">Xem ảnh</a> : '—'}</td><td>{displayDate(location.created_at)}</td></tr>)}</tbody>
               </DataTable>
@@ -447,25 +530,11 @@ export default function AdminConsole() {
           {!loading && section === 'users' && (
             <section className="admin-panel">
               <h2>Người dùng <span className="admin-count">{numberFormat.format(pagination?.total || 0)}</span></h2>
-              <DataTable><thead><tr><th>Tài khoản</th><th>Vai trò / trạng thái</th><th>Đóng góp</th><th>Ngày tham gia</th><th>Thao tác</th></tr></thead>
-                <tbody>{rows.map((person) => <tr key={person.id}><td><strong>{person.display_name || person.username}</strong><small>{person.email || person.username} · #{person.id}</small></td><td>{person.groups.join(', ') || 'user'}<small>{person.is_banned ? `Đã khóa${person.status_message ? `: ${person.status_message}` : ''}` : 'Đang hoạt động'}</small></td><td>{person.plans_created} plan · {person.locations_contributed} địa điểm · {person.minigames_contributed} mini game</td><td>{displayDate(person.created_at)}</td><td className="admin-actions">
+              <DataTable><thead><tr><th>Tài khoản</th><th>Vai trò / trạng thái</th><th>Lượt Premium</th><th>Đóng góp</th><th>Ngày tham gia</th><th>Thao tác</th></tr></thead>
+                <tbody>{rows.map((person) => <tr key={person.id}><td><strong>{person.display_name || person.username}</strong><small>{person.email || person.username} · #{person.id}</small></td><td>{person.groups.join(', ') || 'user'}<small>{person.is_banned ? `Đã khóa${person.status_message ? `: ${person.status_message}` : ''}` : 'Đang hoạt động'}</small></td><td><strong>{numberFormat.format(person.premium_credits)}</strong> lượt</td><td>{person.plans_created} plan · {person.locations_contributed} địa điểm · {person.minigames_contributed} mini game</td><td>{displayDate(person.created_at)}</td><td className="admin-actions">
+                  <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => { setGrantingUser(person); setGrantPackage('credits_1'); setGrantNote(''); setGrantError(''); }}>Cộng lượt</button>
                   {person.is_banned ? <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.restoreUser(person.id))}>Mở khóa</button> : <button className="btn btn-danger-ghost btn-sm" disabled={busy || person.groups.includes('superadmin')} onClick={() => { const reason = askNote('Lý do khóa tài khoản:'); if (reason !== null) runAction(() => adminConsoleService.suspendUser(person.id, reason)); }}>Khóa</button>}
                   {isSuperadmin && !person.groups.includes('superadmin') && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { const grant = !person.groups.includes('admin'); if (window.confirm(grant ? 'Cấp quyền admin cho tài khoản này?' : 'Thu hồi quyền admin?')) runAction(() => adminConsoleService.setAdminRole(person.id, grant)); }}>{person.groups.includes('admin') ? 'Thu hồi admin' : 'Cấp admin'}</button>}
-                </td></tr>)}</tbody>
-              </DataTable>
-              <Pagination pagination={pagination} onChange={setPage} />
-            </section>
-          )}
-
-          {!loading && section === 'posts' && (
-            <section className="admin-panel">
-              <h2>Bài mini game cộng đồng <span className="admin-count">{numberFormat.format(pagination?.total || 0)}</span></h2>
-              <DataTable><thead><tr><th>Bài đăng</th><th>Tác giả</th><th>Người chơi</th><th>Trạng thái</th><th>Ngày gửi</th><th>Thao tác</th></tr></thead>
-                <tbody>{rows.map((post) => <tr key={post.id}><td>{post.title}<small>{post.description}</small></td><td>{post.author_name}</td><td>{post.min_players || '—'}–{post.max_players || '—'} · {post.duration_minutes || '—'} phút</td><td>{statusLabel(post.status)}</td><td>{displayDate(post.created_at)}</td><td className="admin-actions">
-                  {['pending', 'hidden'].includes(post.status) && <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.moderateMinigamePost(post.id, 'approve'))}>Duyệt / khôi phục</button>}
-                  {['pending', 'approved'].includes(post.status) && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.moderateMinigamePost(post.id, 'hide'))}>Ẩn / từ chối</button>}
-                  {post.status !== 'deleted' && <button className="btn btn-danger-ghost btn-sm" disabled={busy} onClick={() => { if (window.confirm('Xóa mềm bài đăng này?')) runAction(() => adminConsoleService.moderateMinigamePost(post.id, 'delete')); }}>Xóa mềm</button>}
-                  {post.status === 'deleted' && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.moderateMinigamePost(post.id, 'restore'))}>Khôi phục</button>}
                 </td></tr>)}</tbody>
               </DataTable>
               <Pagination pagination={pagination} onChange={setPage} />
@@ -519,6 +588,25 @@ export default function AdminConsole() {
           {!loading && section === 'affiliates' && <p className="admin-footnote">Địa điểm phải là bản ghi có sẵn; không thể tạo địa điểm công khai từ trang này.</p>}
         </main>
       </div>
+      {grantingUser && (
+        <Modal title={`Cộng lượt cho ${grantingUser.display_name || grantingUser.username}`} onClose={() => setGrantingUser(null)}>
+          <form className="admin-form" onSubmit={grantUserCredits}>
+            {grantError && <div className="inline-error" role="alert">{grantError}</div>}
+            <label>Gói lượt
+              <select value={grantPackage} onChange={(event) => setGrantPackage(event.target.value)}>
+                {Object.entries(CREDIT_PACKAGE_LABELS).map(([value, label]) => <option key={value} value={value}>{label}</option>)}
+              </select>
+            </label>
+            <label>Ghi chú (không bắt buộc)
+              <textarea rows="3" maxLength="1000" value={grantNote} onChange={(event) => setGrantNote(event.target.value)} />
+            </label>
+            <div className="admin-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setGrantingUser(null)}>Hủy</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Đang cộng…' : 'Xác nhận cộng lượt'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
     </div>
   );
 }

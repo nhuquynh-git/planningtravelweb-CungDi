@@ -52,6 +52,10 @@ export const creditService = {
     package: packageName,
     note,
   })),
+  grantUserCredits: (userId, packageName, note = '') => unwrap(api.post(`/admin/users/${userId}/credits`, {
+    package: packageName,
+    note,
+  })),
   adminMessages: (orderId) => unwrap(api.get(`/admin/credit-orders/${orderId}/messages`)),
   sendAdminMessage: (orderId, message) => unwrap(api.post(`/admin/credit-orders/${orderId}/messages`, { message })),
 };

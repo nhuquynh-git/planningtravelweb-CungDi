@@ -63,6 +63,9 @@ class AdminManagementService
         [$page, $perPage] = $this->pagination($filters);
         $query = trim((string) ($filters['q'] ?? ''));
         $builder = $this->db->table('locations l');
+        $builder->join('location_submissions ls', 'ls.location_id = l.id')
+            ->where('ls.status', 'approved')
+            ->where('l.provider !=', 'osm');
         if ($query !== '') {
             $builder->groupStart()
                 ->like('l.name', $query)
@@ -144,9 +147,9 @@ class AdminManagementService
             array_push($params, $like, $like, $like, $like);
         }
         $rows = $this->db->query(
-            'SELECT u.id, u.username, COALESCE(u.email, ei.email) AS email,
+            'SELECT u.id, u.username, u.premium_credits, COALESCE(u.email, ei.email) AS email,
                     up.display_name, u.created_at, u.status, u.status_message,
-                    COALESCE(gu.groups, \'\') AS groups,
+                    COALESCE(gu.user_groups, \'\') AS user_groups,
                     COALESCE(pc.total, 0) AS plans_created,
                     COALESCE(lc.total, 0) AS locations_contributed,
                     COALESCE(mc.total, 0) AS minigames_contributed
@@ -157,7 +160,7 @@ class AdminManagementService
                  WHERE type = \'email_password\' GROUP BY user_id
              ) ei ON ei.user_id = u.id
              LEFT JOIN (
-                 SELECT user_id, GROUP_CONCAT(`group` ORDER BY `group` SEPARATOR \',\') AS groups
+                 SELECT user_id, GROUP_CONCAT(`group` ORDER BY `group` SEPARATOR \',\') AS user_groups
                  FROM auth_groups_users GROUP BY user_id
              ) gu ON gu.user_id = u.id
              LEFT JOIN (
@@ -176,7 +179,8 @@ class AdminManagementService
             array_merge($params, [$perPage, ($page - 1) * $perPage])
         )->getResultArray();
         foreach ($rows as &$row) {
-            $row['groups'] = $row['groups'] === '' ? [] : explode(',', $row['groups']);
+            $row['groups'] = $row['user_groups'] === '' ? [] : explode(',', $row['user_groups']);
+            unset($row['user_groups']);
             $row['is_banned'] = $row['status'] === 'banned';
         }
         unset($row);

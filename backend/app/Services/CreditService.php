@@ -796,15 +796,46 @@ class CreditService
             throw new \RuntimeException('Gói lượt không hợp lệ', 422);
         }
 
-        $credits = (int) $selected['credits'];
+        return $this->adjustUserCredits($adminId, (int) $selected['credits'], $note);
+    }
+
+    /** Admin cộng lượt theo gói cho một tài khoản. */
+    public function grantUserCredits(int $userId, string $package, string $note = ''): array
+    {
+        $selected = $this->packages->find($package);
+        if ($selected === null) {
+            throw new \RuntimeException('Gói lượt không hợp lệ', 422);
+        }
+
+        return $this->adjustUserCredits($userId, (int) $selected['credits'], $note);
+    }
+
+    /** @return array{credits:int,balance:int,note:string} */
+    private function adjustUserCredits(int $userId, int $credits, string $note): array
+    {
+        if ($userId < 1 || $credits < 1 || mb_strlen($note) > 1000) {
+            throw new \RuntimeException('Thông tin cộng lượt không hợp lệ', 422);
+        }
+
         $now = date('Y-m-d H:i:s');
         $balance = 0;
         $this->db->transBegin();
         try {
-            $this->db->query('UPDATE users SET premium_credits = premium_credits + ? WHERE id = ?', [$credits, $adminId]);
-            $balance = $this->balance($adminId);
+            $user = $this->db->query(
+                'SELECT premium_credits FROM users WHERE id = ? FOR UPDATE',
+                [$userId]
+            )->getRowArray();
+            if ($user === null) {
+                throw new \RuntimeException('Không tìm thấy người dùng', 404);
+            }
+            if ((int) $user['premium_credits'] > 4294967295 - $credits) {
+                throw new \RuntimeException('Số lượt vượt giới hạn tài khoản', 422);
+            }
+
+            $this->db->query('UPDATE users SET premium_credits = premium_credits + ? WHERE id = ?', [$credits, $userId]);
+            $balance = $this->balance($userId);
             $ledgerInserted = $this->db->table('credit_ledger')->insert([
-                'user_id'       => $adminId,
+                'user_id'       => $userId,
                 'order_id'      => null,
                 'type'          => 'adjust',
                 'delta'         => $credits,

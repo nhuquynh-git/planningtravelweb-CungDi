@@ -31,6 +31,15 @@ class AdminLocation extends BaseApiController
         });
     }
 
+    public function pendingCounts(): ResponseInterface
+    {
+        return $this->handle(function () {
+            $this->adminId();
+
+            return $this->success($this->directory->pendingQueueCounts());
+        });
+    }
+
     public function approve($id): ResponseInterface
     {
         return $this->handle(function () use ($id) {

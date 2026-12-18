@@ -534,6 +534,19 @@ class LocationDirectoryService
             ->get()->getResultArray();
     }
 
+    /** @return array{submissions:int,reviews:int} */
+    public function pendingQueueCounts(): array
+    {
+        return [
+            'submissions' => (int) $this->db->table('location_submissions')
+                ->where('status', 'pending')->countAllResults(),
+            'reviews' => (int) $this->db->table('location_reviews')
+                ->where('status', 'pending')
+                ->where('pending_photo_key IS NOT NULL', null, false)
+                ->countAllResults(),
+        ];
+    }
+
     /** @return array{path:string,mime:string} */
     public function pendingReviewPhoto(int $reviewId): array
     {
