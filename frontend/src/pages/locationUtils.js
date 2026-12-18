@@ -1,4 +1,4 @@
-const API_ORIGIN = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001/api').replace(/\/api\/?$/, '');
+import { API_ORIGIN } from '../services/apiConfig';
 
 const TYPE_LABELS = {
   restaurant: 'Nhà hàng',

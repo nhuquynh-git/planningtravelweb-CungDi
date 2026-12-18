@@ -27,7 +27,7 @@ class Database extends Config
      */
     public array $default = [
         'DSN'          => '',
-        'hostname'     => 'localhost',
+        'hostname'     => '',
         'username'     => '',
         'password'     => '',
         'database'     => '',
@@ -198,6 +198,14 @@ class Database extends Config
         // Dùng lại credential phát triển (từ .env) cho DB test cô lập; không hard-code.
         $this->tests['username'] = env('database.tests.username', env('database.default.username', ''));
         $this->tests['password'] = env('database.tests.password', env('database.default.password', ''));
+
+        if (ENVIRONMENT === 'production') {
+            foreach (['hostname', 'username', 'password', 'database'] as $field) {
+                if (trim((string) $this->default[$field]) === '') {
+                    throw new \RuntimeException("Thiếu biến môi trường database.default.{$field} cho production.");
+                }
+            }
+        }
 
         // Ensure that we always set the database group to 'tests' if
         // we are currently running an automated test suite, so that

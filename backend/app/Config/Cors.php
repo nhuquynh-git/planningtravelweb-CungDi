@@ -25,10 +25,7 @@ class Cors extends BaseConfig
      *  }
      */
     public array $default = [
-        'allowedOrigins' => [
-            'http://localhost:5173',
-            'http://127.0.0.1:5173',
-        ],
+        'allowedOrigins' => [],
 
         'allowedOriginsPatterns' => [],
 
@@ -70,15 +67,17 @@ class Cors extends BaseConfig
             explode(',', (string) env('FRONTEND_ORIGIN', ''))
         ));
 
-        if ($configuredOrigins !== []) {
-            $localOrigins = env('CI_ENVIRONMENT') === 'development'
-                ? ['http://localhost:5173', 'http://127.0.0.1:5173']
-                : [];
-
-            $this->default['allowedOrigins'] = array_values(array_unique([
-                ...$configuredOrigins,
-                ...$localOrigins,
-            ]));
+        if ($configuredOrigins === [] && ENVIRONMENT === 'production') {
+            throw new \RuntimeException('Thiếu biến môi trường FRONTEND_ORIGIN cho production.');
         }
+
+        $localOrigins = ENVIRONMENT === 'development'
+            ? ['http://localhost:5173', 'http://127.0.0.1:5173']
+            : [];
+
+        $this->default['allowedOrigins'] = array_values(array_unique([
+            ...$configuredOrigins,
+            ...$localOrigins,
+        ]));
     }
 }

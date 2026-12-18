@@ -341,7 +341,10 @@ class Auth extends BaseApiController
 
     protected function getFrontendUrl(): string
     {
-        $frontendUrl = env('FRONTEND_URL') ?: (getenv('FRONTEND_URL') ?: 'http://localhost:5173');
+        $frontendUrl = trim((string) (env('FRONTEND_URL') ?: getenv('FRONTEND_URL')));
+        if ($frontendUrl === '') {
+            throw new \RuntimeException('Thiếu biến môi trường FRONTEND_URL.');
+        }
         return rtrim($frontendUrl, '/');
     }
 

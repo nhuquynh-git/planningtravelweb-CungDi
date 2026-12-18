@@ -16,7 +16,25 @@ class App extends BaseConfig
      *
      * E.g., http://example.com/
      */
-    public string $baseURL = 'http://localhost:8080/';
+    public string $baseURL = 'https://example.invalid/';
+
+    public function __construct()
+    {
+        parent::__construct();
+        $baseUrl = trim((string) (
+            $_SERVER['app.baseURL']
+            ?? $_ENV['app.baseURL']
+            ?? env('app.baseURL')
+            ?? getenv('app.baseURL')
+            ?? ''
+        ));
+        if ($baseUrl !== '') {
+            $this->baseURL = $baseUrl;
+        }
+        if (ENVIRONMENT === 'production' && trim($this->baseURL) === 'https://example.invalid/') {
+            throw new \RuntimeException('Thiếu biến môi trường app.baseURL cho production.');
+        }
+    }
 
     /**
      * Allowed Hostnames in the Site URL other than the hostname in the baseURL.
