@@ -13,8 +13,8 @@ if [ ! -f vendor/autoload.php ] && [ -f composer.json ]; then
     composer install --no-interaction --prefer-dist || echo "[entrypoint] composer install thất bại"
 fi
 
-mkdir -p writable/cache writable/logs writable/session writable/uploads
-chown -R www-data:www-data writable 2>/dev/null || true
+mkdir -p writable/cache writable/logs writable/session writable/uploads public/uploads
+chown -R www-data:www-data writable public/uploads 2>/dev/null || true
 
 if [ "${AUTO_MIGRATE:-true}" = "true" ] && [ -f spark ]; then
     echo "[entrypoint] Chạy migrate..."

@@ -4,7 +4,7 @@ services:
   php:
     build:
       context: .
-      dockerfile: docker/php/Dockerfile
+      dockerfile: docker/php/Dockerfile.production
     env_file:
       - ${APP_ENV_FILE:-.env.production}
     environment:
@@ -18,13 +18,16 @@ services:
       database.default.DBDriver: MySQLi
       database.default.DBPrefix: ""
       database.default.port: "3306"
-      AI_PROVIDER: 9router
-      AI_BASE_URL: http://9router:20128/v1
+      AI_PROVIDER: ${AI_PROVIDER}
+      AI_BASE_URL: ${AI_BASE_URL}
       AI_API_KEY: ${AI_API_KEY}
       AI_CHAT_MODEL: ${AI_CHAT_MODEL}
       AI_PLANNER_MODEL: ${AI_PLANNER_MODEL}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN}
       FRONTEND_URL: ${FRONTEND_URL}
+      cookie.secure: ${COOKIE_SECURE:-true}
+      cookie.httponly: ${COOKIE_HTTPONLY:-true}
+      cookie.samesite: ${COOKIE_SAMESITE:-Lax}
       LOCATION_PROVIDER: nominatim
       LOCATION_CONTACT_EMAIL: ${LOCATION_CONTACT_EMAIL}
       email.protocol: smtp
@@ -53,12 +56,19 @@ services:
       payment.orderTtlMinutes: "15"
       payment.webhookSecret: ${PAYMENT_WEBHOOK_SECRET}
     volumes:
-      - ./backend:/var/www/html
       - backend_public_uploads:/var/www/html/public/uploads
       - backend_writable:/var/www/html/writable
     depends_on:
       db:
         condition: service_healthy
+      9router:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@file_get_contents(\"http://localhost/api/health\") ? 0 : 1);'"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
     restart: unless-stopped
 
   db:
@@ -80,8 +90,6 @@ services:
 
   9router:
     image: decolua/9router:latest
-    ports:
-      - "127.0.0.1:20128:20128"
     environment:
       DATA_DIR: /app/data
       PORT: "20128"
@@ -96,6 +104,12 @@ services:
       NEXT_PUBLIC_BASE_URL: http://localhost:20128
     volumes:
       - 9router_data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:20128/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
     restart: unless-stopped
 
   caddy:
@@ -103,7 +117,8 @@ services:
       context: ./frontend
       dockerfile: Dockerfile
       args:
-        VITE_API_BASE_URL: /api
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+        VITE_PUBLIC_BASE_URL: ${VITE_PUBLIC_BASE_URL}
     environment:
       DOMAIN: ${DOMAIN}
     ports:
@@ -113,7 +128,14 @@ services:
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
-      - php
+      php:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- --header=\"Host: $${DOMAIN}\" http://127.0.0.1/api/health >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
     restart: unless-stopped
 
 volumes:
