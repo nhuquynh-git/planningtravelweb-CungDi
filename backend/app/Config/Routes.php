@@ -61,6 +61,22 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
 
     // Protected API Routes (require authentication)
     $routes->group('', ['filter' => 'token'], function ($routes) {
+        $routes->post('ai/chat', 'Api\AiChat::send');
+        $routes->match(['get', 'put', 'patch', 'delete'], 'ai/chat', 'Api\AiChat::methodNotAllowed');
+        $routes->post('ai/planner', 'Api\AiPlanner::generate');
+        $routes->match(['get', 'put', 'patch', 'delete'], 'ai/planner', 'Api\AiPlanner::methodNotAllowed');
+        $routes->get('ai/planner/drafts', 'Api\AiPlanner::drafts');
+        $routes->post('ai/planner/drafts', 'Api\AiPlanner::saveDraft');
+        $routes->get('ai/planner/drafts/(:num)', 'Api\AiPlanner::showDraft/$1');
+        $routes->put('ai/planner/drafts/(:num)', 'Api\AiPlanner::updateDraft/$1');
+        $routes->delete('ai/planner/drafts/(:num)', 'Api\AiPlanner::discardDraft/$1');
+        $routes->get('ai/planner/drafts/(:num)/conversion', 'Api\AiPlanner::draftConversionPreview/$1');
+        $routes->post('ai/planner/drafts/(:num)/plan', 'Api\AiPlanner::createPlanFromDraft/$1');
+        $routes->get('ai/plans/(:num)/assistant', 'Api\AiPlanAssistant::show/$1');
+        $routes->post('ai/plans/(:num)/assistant', 'Api\AiPlanAssistant::send/$1');
+        $routes->post('ai/plans/(:num)/proposals/(:num)/apply', 'Api\AiPlanAssistant::apply/$1/$2');
+        $routes->post('ai/plans/(:num)/proposals/(:num)/dismiss', 'Api\AiPlanAssistant::dismiss/$1/$2');
+
         $routes->get('auth/me', 'Api\Auth::me');
         $routes->put('auth/profile', 'Api\Auth::profile');
         $routes->post('auth/avatar', 'Api\Auth::avatar');
@@ -76,6 +92,8 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->post('location-reviews/(:num)/report', 'Api\Location::reportReview/$1');
 
         $routes->get('admin/locations/submissions', 'Api\AdminLocation::submissions');
+        $routes->get('admin/locations/pending-counts', 'Api\AdminLocation::pendingCounts');
+        $routes->get('admin/locations', 'Api\AdminConsole::locations');
         $routes->post('admin/locations/submissions/(:num)/approve', 'Api\AdminLocation::approve/$1');
         $routes->post('admin/locations/submissions/(:num)/reject', 'Api\AdminLocation::reject/$1');
         $routes->get('admin/location-reviews', 'Api\AdminLocation::pendingReviews');
@@ -87,6 +105,27 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->post('admin/locations/(:num)/cover', 'Api\AdminLocation::chooseCover/$1');
         $routes->post('admin/plans/(:num)/hide', 'Api\AdminPlan::hide/$1');
         $routes->post('admin/plans/(:num)/restore', 'Api\AdminPlan::restore/$1');
+        $routes->get('admin/dashboard', 'Api\AdminConsole::dashboard');
+        $routes->get('admin/plans', 'Api\AdminConsole::plans');
+        $routes->post('admin/plans/(:num)/official', 'Api\AdminConsole::official/$1');
+        $routes->get('admin/users', 'Api\AdminConsole::users');
+        $routes->post('admin/users/(:num)/suspend', 'Api\AdminConsole::suspendUser/$1');
+        $routes->post('admin/users/(:num)/restore', 'Api\AdminConsole::restoreUser/$1');
+        $routes->post('admin/users/(:num)/admin-role', 'Api\AdminConsole::userRole/$1');
+        $routes->post('admin/users/(:num)/credits', 'Api\AdminCredit::grantUser/$1');
+        $routes->get('admin/reports', 'Api\AdminConsole::reports');
+        $routes->post('admin/reports/(:num)/resolve', 'Api\AdminConsole::resolveReport/$1');
+        $routes->get('admin/minigames/posts', 'Api\AdminConsole::minigamePosts');
+        $routes->post('admin/minigames/posts/(:num)/moderate', 'Api\AdminConsole::moderateMinigamePost/$1');
+        $routes->get('admin/minigames/catalog', 'Api\AdminConsole::catalog');
+        $routes->post('admin/minigames/catalog', 'Api\AdminConsole::saveCatalog');
+        $routes->put('admin/minigames/catalog/(:num)', 'Api\AdminConsole::saveCatalog/$1');
+        $routes->post('admin/minigames/catalog/(:num)/publish', 'Api\AdminConsole::publishCatalog/$1');
+        $routes->get('admin/minigames/affiliates', 'Api\AdminConsole::affiliates');
+        $routes->post('admin/minigames/affiliates', 'Api\AdminConsole::saveAffiliate');
+        $routes->put('admin/minigames/affiliates/(:num)', 'Api\AdminConsole::saveAffiliate/$1');
+        $routes->post('admin/minigames/affiliates/(:num)/active', 'Api\AdminConsole::activateAffiliate/$1');
+        $routes->get('admin/audit', 'Api\AdminConsole::audit');
 
         // Plan / route / địa điểm (GĐ1)
         $routes->post('plans', 'Api\Plan::create');

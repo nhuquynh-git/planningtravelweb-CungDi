@@ -1,14 +1,15 @@
-.admin-credits-page { max-width: 1180px; }
+.admin-credits-page { max-width: 1440px; }
 .admin-credits-head { display:flex; align-items:flex-end; justify-content:space-between; gap:24px; margin-bottom:24px; }
 .admin-credits-eyebrow { color:#7c6b45; font-size:.78rem; font-weight:800; letter-spacing:.12em; }
 .admin-credits-head h1 { margin:6px 0 0; }
 .admin-grant-card { display:grid; grid-template-columns:minmax(180px,1fr) 160px auto; align-items:center; gap:10px; padding:14px; border:1px solid #eadfca; border-radius:14px; background:#fffdf8; }
 .admin-grant-card select, .admin-order-fields input, .admin-order-fields textarea, .admin-chat-compose input { width:100%; border:1px solid #d9d2c4; border-radius:10px; padding:10px 12px; background:white; color:#27231d; }
-.admin-credits-layout { display:grid; grid-template-columns:260px minmax(0,1fr); gap:16px; }
+.admin-credits-layout { display:grid; grid-template-columns:320px minmax(0,1fr); gap:20px; }
 .admin-order-list { display:flex; flex-direction:column; gap:8px; }
 .admin-order-item { border:1px solid #e8e1d4; border-radius:12px; background:white; padding:12px; text-align:left; display:flex; flex-direction:column; gap:5px; cursor:pointer; }
 .admin-order-item.is-selected { border-color:#9c7a3d; box-shadow:0 0 0 2px rgba(156,122,61,.12); }
-.admin-order-detail { border:1px solid #e8e1d4; border-radius:16px; background:white; padding:18px; }
+.admin-order-detail { border:1px solid #e8e1d4; border-radius:16px; background:white; padding:24px; }
+.admin-page-count { display:inline-grid; min-width:22px; height:22px; place-items:center; margin-left:6px; padding:0 6px; border-radius:999px; background:#d92d20; color:#fff; font-size:11px; vertical-align:middle; }
 .admin-order-summary { display:flex; justify-content:space-between; gap:12px; border-bottom:1px solid #eee8dc; padding-bottom:14px; }
 .admin-order-summary h2, .admin-order-summary p { margin:0 0 4px; }
 .admin-review-status { height:max-content; border-radius:999px; background:#fff1c7; color:#7a5b12; padding:6px 10px; font-size:.82rem; font-weight:800; }

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import Icon from '../components/Icons';
+import { API_ORIGIN } from '../services/apiConfig';
 import { LoadingStatus } from '../components';
 import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
 
@@ -50,7 +51,7 @@ export default function Profile() {
   const profile = user.profile ?? {};
   const stats = user.stats ?? {};
   const avatar = profile.avatar || stats.avatar_url || '';
-  const apiOrigin = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001/api').replace(/\/api\/?$/, '');
+  const apiOrigin = API_ORIGIN;
   const avatarSrc = avatar ? (avatar.startsWith('/') ? apiOrigin + avatar : avatar) : '';
   const displayName = profile.display_name || stats.name || user.username || user.email;
 

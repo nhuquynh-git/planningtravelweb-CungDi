@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icons';
+import { API_ORIGIN } from '../services/apiConfig';
 import { AffiliateSection, LoadingStatus } from '../components';
 import { miniGameService } from '../services/miniGameService';
 
@@ -24,7 +25,7 @@ export default function MiniGameDetail() {
   const { game, tags, rules, rule_steps: steps, affiliates } = data;
   const equipment = tags.find((t) => t.tag_type === 'equipment');
   const setting = tags.find((t) => t.tag_type === 'setting');
-  const apiOrigin = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001/api').replace(/\/api\/?$/, '');
+  const apiOrigin = API_ORIGIN;
   const coverUrl = game.cover_url
     ? (game.cover_url.startsWith('/') ? `${apiOrigin}${game.cover_url}` : game.cover_url)
     : '';

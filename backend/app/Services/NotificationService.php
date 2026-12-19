@@ -329,6 +329,27 @@ class NotificationService
         }
     }
 
+    public function notifyPlanUpdated(int $planId, int $ownerId, string $planTitle): void
+    {
+        $members = $this->db->table('plan_members')
+            ->select('user_id')
+            ->where('plan_id', $planId)
+            ->where('status', 'active')
+            ->where('user_id !=', $ownerId)
+            ->get()->getResultArray();
+
+        foreach ($members as $member) {
+            $recipientId = (int) $member['user_id'];
+            $this->push($recipientId, [
+                'actor_id' => $ownerId,
+                'type' => 'plan_updated',
+                'plan_id' => $planId,
+                'data' => ['plan_title' => $planTitle],
+                'group_key' => 'plan_updated:' . $planId . ':' . $recipientId,
+            ]);
+        }
+    }
+
     public function notifyCreditPurchased(int $userId, int $orderId, int $credits, int $balance, int $amountPaid, string $package): void
     {
         $this->push($userId, [

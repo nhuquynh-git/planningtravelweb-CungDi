@@ -1,0 +1,37 @@
+name: Deploy production
+
+on:
+  workflow_dispatch:
+  push:
+    tags:
+      - "v*"
+
+permissions:
+  contents: read
+
+jobs:
+  deploy:
+    runs-on: ubuntu-latest
+    environment: production
+
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Deploy over SSH
+        uses: appleboy/ssh-action@v1.2.0
+        with:
+          host: ${{ secrets.SSH_HOST }}
+          username: ${{ secrets.SSH_USER }}
+          key: ${{ secrets.SSH_KEY }}
+          port: ${{ secrets.SSH_PORT }}
+          script: |
+            set -euo pipefail
+            cd /opt/cungdi
+            git pull --ff-only origin main
+            docker compose --env-file .env.production -f compose.production.yaml pull db 9router
+            docker compose --env-file .env.production -f compose.production.yaml build php caddy
+            docker compose --env-file .env.production -f compose.production.yaml up -d db 9router
+            docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark migrate -n "CodeIgniter\Shield"
+            docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark migrate -n "CodeIgniter\Settings"
+            docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark migrate -n App
+            docker compose --env-file .env.production -f compose.production.yaml up -d php caddy

@@ -193,7 +193,9 @@
 .location-report-button { flex: 0 0 auto; border: 0; background: transparent; color: var(--cd-muted); font-size: 10px; text-decoration: underline; }
 .sr-only { position: absolute; width: 1px; height: 1px; padding: 0; margin: -1px; overflow: hidden; clip: rect(0,0,0,0); white-space: nowrap; border: 0; }
 .admin-location-tabs { margin: 0 0 18px; }
-.admin-location-tabs span { display: inline-grid; min-width: 18px; height: 18px; place-items: center; padding: 0 5px; border-radius: 999px; background: rgba(14,107,115,.12); font-size: 10px; }
+.admin-location-tabs span { display: inline-grid; min-width: 20px; height: 20px; place-items: center; padding: 0 6px; border-radius: 999px; background: #d92d20; color: #fff; font-size: 10px; font-weight: 800; }
+.admin-locations-page { max-width: 1440px; }
+.admin-locations-page .admin-queue-badge { margin-left: 8px; vertical-align: middle; }
 .admin-location-list { display: grid; gap: 11px; }
 .admin-location-card { display: flex; align-items: center; gap: 14px; padding: 16px; border: 1px solid var(--cd-border); border-radius: 14px; background: #fff; box-shadow: var(--shadow-sm); }
 .admin-location-icon { display: grid; flex: 0 0 42px; width: 42px; height: 42px; place-items: center; border-radius: 11px; background: #eaf4f4; color: var(--cd-teal); }

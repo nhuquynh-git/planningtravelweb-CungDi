@@ -1,11 +1,12 @@
 import { Link } from 'react-router-dom';
 import Icon from './Icons';
+import { API_ORIGIN } from '../services/apiConfig';
 import { PLAN_TYPE_LABELS, formatVnd } from '../constants/labels';
 import { getPlanDurationDays } from '../pages/homeUtils';
 
 export default function PlanCard({ plan, showStats = true, interactive = true, budgetMode = 'default' }) {
   const stats = plan.interactions ?? {};
-  const apiOrigin = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001/api').replace(/\/api\/?$/, '');
+  const apiOrigin = API_ORIGIN;
   const photo = plan.plan_photo_url
     ? (plan.plan_photo_url.startsWith('/') ? apiOrigin + plan.plan_photo_url : plan.plan_photo_url)
     : '';

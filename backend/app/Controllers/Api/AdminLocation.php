@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers\Api;
 
 use App\Services\AuthService;
+use App\Services\AdminAuditService;
 use App\Services\LocationDirectoryService;
 use CodeIgniter\HTTP\ResponseInterface;
 
@@ -12,11 +13,13 @@ class AdminLocation extends BaseApiController
 {
     private AuthService $auth;
     private LocationDirectoryService $directory;
+    private AdminAuditService $audit;
 
     public function __construct()
     {
         $this->auth = new AuthService();
         $this->directory = new LocationDirectoryService();
+        $this->audit = new AdminAuditService();
     }
 
     public function submissions(): ResponseInterface
@@ -25,6 +28,15 @@ class AdminLocation extends BaseApiController
             $this->adminId();
 
             return $this->success(['submissions' => $this->directory->pendingSubmissions()]);
+        });
+    }
+
+    public function pendingCounts(): ResponseInterface
+    {
+        return $this->handle(function () {
+            $this->adminId();
+
+            return $this->success($this->directory->pendingQueueCounts());
         });
     }
 
@@ -38,6 +50,7 @@ class AdminLocation extends BaseApiController
                 $photo = null;
             }
             $this->directory->moderateSubmission((int) $id, $adminId, true, '', $data, $photo);
+            $this->audit->record($adminId, 'approve', 'location_submission', (int) $id);
 
             return $this->success(null, 'Đã công khai địa điểm');
         });
@@ -53,6 +66,7 @@ class AdminLocation extends BaseApiController
             }
             $reason = trim($reason);
             $this->directory->moderateSubmission((int) $id, $adminId, false, $reason);
+            $this->audit->record($adminId, 'reject', 'location_submission', (int) $id, ['reason' => $reason]);
 
             return $this->success(null, 'Đã từ chối đề xuất');
         });
@@ -72,6 +86,7 @@ class AdminLocation extends BaseApiController
         return $this->handle(function () use ($id) {
             $adminId = $this->adminId();
             $this->directory->moderateReviewPhoto((int) $id, $adminId, true);
+            $this->audit->record($adminId, 'approve', 'location_review', (int) $id);
 
             return $this->success(null, 'Đã duyệt đánh giá và ảnh');
         });
@@ -85,7 +100,9 @@ class AdminLocation extends BaseApiController
             if (! is_string($reason)) {
                 throw new \RuntimeException('Lý do từ chối không hợp lệ', 422);
             }
-            $this->directory->moderateReviewPhoto((int) $id, $adminId, false, trim($reason));
+            $reason = trim($reason);
+            $this->directory->moderateReviewPhoto((int) $id, $adminId, false, $reason);
+            $this->audit->record($adminId, 'reject', 'location_review', (int) $id, ['reason' => $reason]);
 
             return $this->success(null, 'Đã từ chối đánh giá');
         });
@@ -119,6 +136,10 @@ class AdminLocation extends BaseApiController
                 $action === 'hide',
                 trim($note)
             );
+            $this->audit->record($adminId, $action === 'hide' ? 'resolve' : 'dismiss', 'report', (int) $id, [
+                'target_type' => 'review',
+                'note' => trim($note),
+            ]);
 
             return $this->success(null, $action === 'hide' ? 'Đã ẩn đánh giá' : 'Đã bỏ qua báo cáo');
         });
@@ -133,7 +154,9 @@ class AdminLocation extends BaseApiController
                 || ! ctype_digit((string) $reviewId) || (int) $reviewId < 1) {
                 throw new \RuntimeException('Ảnh bìa không hợp lệ', 422);
             }
+            $adminId = $this->adminId();
             $this->directory->chooseCover((int) $id, (int) $reviewId);
+            $this->audit->record($adminId, 'cover', 'location', (int) $id, ['review_id' => (int) $reviewId]);
 
             return $this->success(null, 'Đã chọn ảnh bìa');
         });

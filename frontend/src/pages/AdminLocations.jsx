@@ -8,6 +8,8 @@ import { locationImageUrl, locationTypeLabel } from './locationUtils';
 import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
 import './Locations.css';
 
+const notifyAdminQueuesChanged = () => window.dispatchEvent(new Event('admin-queues:changed'));
+
 export default function AdminLocations() {
   const [searchParams, setSearchParams] = useSearchParams();
   const requestedTab = searchParams.get('tab');
@@ -77,6 +79,7 @@ export default function AdminLocations() {
       setNotice('Địa điểm đã được cập nhật và công khai.');
       setEditing(null);
       setPhoto(null);
+      notifyAdminQueuesChanged();
       await load();
     } catch (err) {
       setError(err.message);
@@ -102,6 +105,7 @@ export default function AdminLocations() {
       setNotice(kind === 'submission' ? 'Đã từ chối đề xuất địa điểm.' : 'Đã từ chối đánh giá có ảnh.');
       setRejecting(null);
       setReason('');
+      notifyAdminQueuesChanged();
       await load();
     } catch (err) {
       setError(err.message);
@@ -117,6 +121,7 @@ export default function AdminLocations() {
     try {
       await adminLocationService.approveReview(item.review_id);
       setNotice('Đã duyệt đánh giá và công khai ảnh.');
+      notifyAdminQueuesChanged();
       await load();
     } catch (err) {
       setError(err.message);
@@ -157,7 +162,7 @@ export default function AdminLocations() {
       <header className="locations-heading">
         <div>
           <span className="section-eyebrow">QUẢN TRỊ CỘNG ĐỒNG</span>
-          <h1>Duyệt địa điểm</h1>
+          <h1>Duyệt địa điểm {submissions.length + reviews.length > 0 && <span className="admin-queue-badge" role="status" aria-atomic="true" aria-label={`${submissions.length + reviews.length} mục chờ duyệt`}>{submissions.length + reviews.length > 99 ? '99+' : submissions.length + reviews.length}</span>}</h1>
           <p>Đề xuất mới chỉ xuất hiện công khai sau khi được duyệt.</p>
         </div>
         <Link className="btn btn-ghost" to="/locations">Xem danh bạ</Link>
@@ -165,13 +170,13 @@ export default function AdminLocations() {
 
       <div className="locations-tabs admin-location-tabs" role="tablist" aria-label="Hàng đợi kiểm duyệt">
         <button type="button" role="tab" aria-selected={activeTab === 'submissions'} onClick={() => changeTab('submissions')}>
-          Đề xuất địa điểm <span>{submissions.length}</span>
+          Đề xuất địa điểm {submissions.length > 0 && <span role="status" aria-label={`${submissions.length} đề xuất chờ duyệt`}>{submissions.length > 99 ? '99+' : submissions.length}</span>}
         </button>
         <button type="button" role="tab" aria-selected={activeTab === 'reviews'} onClick={() => changeTab('reviews')}>
-          Đánh giá có ảnh <span>{reviews.length}</span>
+          Đánh giá có ảnh {reviews.length > 0 && <span role="status" aria-label={`${reviews.length} ảnh đánh giá chờ duyệt`}>{reviews.length > 99 ? '99+' : reviews.length}</span>}
         </button>
         <button type="button" role="tab" aria-selected={activeTab === 'reports'} onClick={() => changeTab('reports')}>
-          Báo cáo đánh giá <span>{reports.length}</span>
+          Báo cáo đánh giá {reports.length > 0 && <span role="status" aria-label={`${reports.length} báo cáo đánh giá chờ xử lý`}>{reports.length > 99 ? '99+' : reports.length}</span>}
         </button>
       </div>
 

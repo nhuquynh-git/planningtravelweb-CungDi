@@ -618,7 +618,7 @@ SPEC §4 và §14 cấm drop/ghi đè bảng đã có. Các bảng dưới đây
 
 | Bảng | Mục đích | Khuyến nghị |
 |---|---|---|
-| `admin_audit_events` | Audit hành động admin (`create|update|delete`, target plan/expense) | Giữ; hữu ích cho kiểm duyệt. Không có `created_at` (dùng `occurred_at`). |
+| `admin_audit_events` | Audit thao tác admin trên plan, user, địa điểm, báo cáo, mini game, affiliate và đơn credit; dùng `occurred_at` | Giữ; không có `created_at`. Migration `2026-12-16-120000_ExpandAdminAuditEvents` mở rộng action/target và target id lên BIGINT, giữ dữ liệu cũ. |
 | `user_profiles` | `display_name`, `avatar`, `phone`, `bio`, `password_set` | Giữ; là nguồn `name`/`avatar_url` tạm thời. Map sang `users` nếu thêm cột. |
 | `email_otps` | OTP đăng ký/reset, rate limit | Giữ; là nguồn `verification_codes` tạm thời. **Không log `payload`** vì chứa `password_hash`. |
 

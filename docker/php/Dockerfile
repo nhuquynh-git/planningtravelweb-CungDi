@@ -4,12 +4,14 @@ FROM php:8.4-apache
 RUN apt-get update && apt-get install -y --no-install-recommends \
     libicu-dev \
     libonig-dev \
+    libcurl4-openssl-dev \
     libzip-dev \
     unzip \
     git \
     && docker-php-ext-install \
     intl \
     mbstring \
+    curl \
     mysqli \
     pdo_mysql \
     zip \

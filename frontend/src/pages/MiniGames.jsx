@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Icon from '../components/Icons';
 import { AffiliateSection, LoadingStatus, EmptyState } from '../components';
+import { API_ORIGIN } from '../services/apiConfig';
 import { miniGameService } from '../services/miniGameService';
 
 const DURATIONS = [
@@ -26,7 +27,7 @@ export default function MiniGames() {
   const [affiliates, setAffiliates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
-  const apiOrigin = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001/api').replace(/\/api\/?$/, '');
+  const apiOrigin = API_ORIGIN;
 
   useEffect(() => {
     let alive = true;
@@ -93,9 +94,9 @@ export default function MiniGames() {
               </div>
               <div className="game-body">
                 <strong>{game.name}</strong>
+                <p className="game-player-count">{game.min_players}–{game.max_players} người</p>
                 <p>{game.description}</p>
                 <div className="game-meta">
-                  <span>{game.min_players}–{game.max_players} người</span>
                   <span>{game.min_minutes}–{game.max_minutes} phút</span>
                 </div>
                 <span className="game-more">Xem luật chơi <Icon name="back" size={13} /></span>

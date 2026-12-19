@@ -200,6 +200,9 @@ class AuthService
                 'Tài khoản chưa được xác minh email. Hãy dùng "Quên mật khẩu" để xác minh qua email, hoặc đăng ký lại.'
             );
         }
+        if ($user->isBanned()) {
+            throw new \RuntimeException($user->getBanMessage() ?: 'Tài khoản đang bị khóa');
+        }
 
         $lifetime = $remember ? (30 * 86400) : (7 * 86400);
         $token    = $this->generateToken($user, $lifetime);
@@ -230,7 +233,7 @@ class AuthService
         }
 
         $user = $this->auth->user();
-        if ($user === null || ! $user->isActivated()) {
+        if ($user === null || ! $user->isActivated() || $user->isBanned()) {
             return null;
         }
 
@@ -253,7 +256,7 @@ class AuthService
         }
 
         $user = $this->userProvider->findById($identity->user_id);
-        if ($user === null || ! $user->isActivated()) {
+        if ($user === null || ! $user->isActivated() || $user->isBanned()) {
             return null;
         }
 

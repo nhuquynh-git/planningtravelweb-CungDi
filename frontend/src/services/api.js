@@ -1,5 +1,4 @@
-const rawBaseUrl = import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001/api';
-const API_BASE_URL = rawBaseUrl.replace(/\/+$/, '');
+import { API_BASE_URL } from './apiConfig';
 
 // Token storage key
 const TOKEN_KEY = 'auth_token';

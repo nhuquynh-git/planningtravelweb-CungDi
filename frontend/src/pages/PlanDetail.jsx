@@ -1,9 +1,11 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icons';
+import { API_ORIGIN } from '../services/apiConfig';
 import { Modal, LoadingStatus, EmptyState } from '../components';
 import ActualExpenseSection from '../components/ActualExpenseSection';
 import CityPicker from '../components/CityPicker';
+import TravelPlanAssistant from '../components/TravelPlanAssistant';
 import { cityLabel } from '../services/cityService';
 import { planService } from '../services/planService';
 import { locationService } from '../services/locationService';
@@ -376,7 +378,7 @@ export default function PlanDetail() {
   if (error && !plan) return <div className="page-shell"><div className="inline-error">{error}</div></div>;
   if (!plan) return null;
 
-  const apiOrigin = (import.meta.env.VITE_API_BASE_URL || 'http://localhost:8001/api').replace(/\/api\/?$/, '');
+  const apiOrigin = API_ORIGIN;
   const photoSrc = plan.plan_photo_url
     ? (plan.plan_photo_url.startsWith('/') ? apiOrigin + plan.plan_photo_url : plan.plan_photo_url)
     : '';
@@ -647,6 +649,10 @@ export default function PlanDetail() {
         </div>
         {plan.routes.length === 0 && <EmptyState title="Chưa có route" message="Thêm route để bắt đầu lịch trình." />}
       </section>
+
+      {isPremiumPlan && plan.can_edit && (
+        <TravelPlanAssistant key={id} planId={id} planTitle={plan.title} />
+      )}
 
       <section className="detail-section" id="plan-cost">
         <div className="plan-section-heading plan-budget-heading">

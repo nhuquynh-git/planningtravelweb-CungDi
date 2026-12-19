@@ -3,6 +3,7 @@
 .env
 .env.*
 !.env.example
+!.env.production.example
 
 # Node.js / React
 frontend/node_modules/
@@ -18,7 +19,8 @@ npm-debug.log*
 yarn-debug.log*
 
 # IDE
-.vscode/
+.vscode/*
+!.vscode/mcp.json
 .idea/
 
 # OS
@@ -34,11 +36,11 @@ desktop.ini
 # Docker
 # Do not ignore compose.yaml or Dockerfile
 
-# Uploaded plan covers (giữ lại thư mục, không commit ảnh người dùng)
-backend/public/uploads/plans/*
-!backend/public/uploads/plans/.gitkeep
-backend/public/uploads/avatars/*
-!backend/public/uploads/avatars/.gitkeep
+# Uploaded user media (giữ lại .gitkeep để tạo thư mục)
+backend/public/uploads/*
+!backend/public/uploads/.gitkeep
+backend/public/uploads/*/*
+!backend/public/uploads/*/.gitkeep
 
 # Testing / coverage
 coverage/

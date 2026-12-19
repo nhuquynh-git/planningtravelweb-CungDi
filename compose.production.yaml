@@ -1,0 +1,147 @@
+name: cungdi
+
+services:
+  php:
+    build:
+      context: .
+      dockerfile: docker/php/Dockerfile.production
+    env_file:
+      - ${APP_ENV_FILE:-.env.production}
+    environment:
+      CI_ENVIRONMENT: production
+      AUTO_MIGRATE: "false"
+      app.baseURL: ${APP_BASE_URL}
+      database.default.hostname: db
+      database.default.database: ${MYSQL_DATABASE}
+      database.default.username: ${MYSQL_USER}
+      database.default.password: ${MYSQL_PASSWORD}
+      database.default.DBDriver: MySQLi
+      database.default.DBPrefix: ""
+      database.default.port: "3306"
+      AI_PROVIDER: ${AI_PROVIDER}
+      AI_BASE_URL: ${AI_BASE_URL}
+      AI_API_KEY: ${AI_API_KEY}
+      AI_CHAT_MODEL: ${AI_CHAT_MODEL}
+      AI_PLANNER_MODEL: ${AI_PLANNER_MODEL}
+      FRONTEND_ORIGIN: ${FRONTEND_ORIGIN}
+      FRONTEND_URL: ${FRONTEND_URL}
+      cookie.secure: ${COOKIE_SECURE:-true}
+      cookie.httponly: ${COOKIE_HTTPONLY:-true}
+      cookie.samesite: ${COOKIE_SAMESITE:-Lax}
+      LOCATION_PROVIDER: nominatim
+      LOCATION_CONTACT_EMAIL: ${LOCATION_CONTACT_EMAIL}
+      email.protocol: smtp
+      email.SMTPHost: ${EMAIL_SMTP_HOST}
+      email.SMTPPort: ${EMAIL_SMTP_PORT}
+      email.SMTPAuthMethod: login
+      email.SMTPUser: ${EMAIL_SMTP_USER}
+      email.SMTPPass: ${EMAIL_SMTP_PASS}
+      email.SMTPCrypto: tls
+      email.fromEmail: ${EMAIL_FROM}
+      email.fromName: ${EMAIL_FROM_NAME}
+      GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
+      GOOGLE_CLIENT_SECRET: ${GOOGLE_CLIENT_SECRET}
+      GOOGLE_REDIRECT_URI: ${GOOGLE_REDIRECT_URI}
+      FACEBOOK_APP_ID: ${FACEBOOK_APP_ID}
+      FACEBOOK_APP_SECRET: ${FACEBOOK_APP_SECRET}
+      FACEBOOK_REDIRECT_URI: ${FACEBOOK_REDIRECT_URI}
+      ADMIN_EMAIL: ${ADMIN_EMAIL}
+      ADMIN_USERNAME: ${ADMIN_USERNAME}
+      ADMIN_PASSWORD: ${ADMIN_PASSWORD}
+      payment.enabledMethods: bank
+      payment.bankCode: VCB
+      payment.bankName: Vietcombank
+      payment.bankAccountNumber: ${BANK_ACCOUNT_NUMBER}
+      payment.bankAccountName: ${BANK_ACCOUNT_NAME}
+      payment.orderTtlMinutes: "15"
+      payment.webhookSecret: ${PAYMENT_WEBHOOK_SECRET}
+    volumes:
+      - backend_public_uploads:/var/www/html/public/uploads
+      - backend_writable:/var/www/html/writable
+    depends_on:
+      db:
+        condition: service_healthy
+      9router:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "php -r 'exit(@file_get_contents(\"http://localhost/api/health\") ? 0 : 1);'"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  db:
+    image: mysql:8.4
+    environment:
+      MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
+      MYSQL_DATABASE: ${MYSQL_DATABASE}
+      MYSQL_USER: ${MYSQL_USER}
+      MYSQL_PASSWORD: ${MYSQL_PASSWORD}
+    volumes:
+      - mysql_data:/var/lib/mysql
+    healthcheck:
+      test: ["CMD-SHELL", "mysqladmin ping -h 127.0.0.1 -uroot -p\"$${MYSQL_ROOT_PASSWORD}\" --silent"]
+      interval: 5s
+      timeout: 5s
+      retries: 20
+      start_period: 30s
+    restart: unless-stopped
+
+  9router:
+    image: decolua/9router:latest
+    environment:
+      DATA_DIR: /app/data
+      PORT: "20128"
+      HOSTNAME: 0.0.0.0
+      JWT_SECRET: ${ROUTER_JWT_SECRET}
+      INITIAL_PASSWORD: ${ROUTER_INITIAL_PASSWORD}
+      API_KEY_SECRET: ${ROUTER_API_KEY_SECRET}
+      MACHINE_ID_SALT: ${ROUTER_MACHINE_ID_SALT}
+      REQUIRE_API_KEY: "true"
+      AUTH_COOKIE_SECURE: "true"
+      BASE_URL: http://localhost:20128
+      NEXT_PUBLIC_BASE_URL: http://localhost:20128
+    volumes:
+      - 9router_data:/app/data
+    healthcheck:
+      test: ["CMD-SHELL", "node -e \"fetch('http://localhost:20128/api/health').then(r=>process.exit(r.ok?0:1)).catch(()=>process.exit(1))\""]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+  caddy:
+    build:
+      context: ./frontend
+      dockerfile: Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+        VITE_PUBLIC_BASE_URL: ${VITE_PUBLIC_BASE_URL}
+    environment:
+      DOMAIN: ${DOMAIN}
+    ports:
+      - "80:80"
+      - "443:443"
+    volumes:
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      php:
+        condition: service_healthy
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- --header=\"Host: $${DOMAIN}\" http://127.0.0.1/api/health >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+
+volumes:
+  mysql_data:
+  backend_public_uploads:
+  backend_writable:
+  9router_data:
+  caddy_data:
+  caddy_config:

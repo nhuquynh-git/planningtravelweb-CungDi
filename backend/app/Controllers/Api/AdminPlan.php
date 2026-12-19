@@ -5,6 +5,7 @@ declare(strict_types=1);
 namespace App\Controllers\Api;
 
 use App\Services\AuthService;
+use App\Services\AdminAuditService;
 use App\Services\PlanService;
 use CodeIgniter\HTTP\ResponseInterface;
 
@@ -13,11 +14,13 @@ class AdminPlan extends BaseApiController
 {
     private AuthService $auth;
     private PlanService $plans;
+    private AdminAuditService $audit;
 
     public function __construct()
     {
         $this->auth = new AuthService();
         $this->plans = new PlanService();
+        $this->audit = new AdminAuditService();
     }
 
     public function hide($id): ResponseInterface
@@ -29,10 +32,13 @@ class AdminPlan extends BaseApiController
                 throw new \RuntimeException('Lý do ẩn plan không hợp lệ', 422);
             }
 
-            return $this->success(
-                $this->plans->adminHide((int) $id, $adminId, trim($reason)),
-                'Đã ẩn plan'
-            );
+            $result = $this->plans->adminHide((int) $id, $adminId, trim($reason));
+            $this->audit->record($adminId, 'hide', 'plan', (int) $id, [
+                'reason' => trim($reason),
+                'refunded' => $result['refunded'] ?? false,
+            ]);
+
+            return $this->success($result, 'Đã ẩn plan');
         });
     }
 
@@ -41,7 +47,10 @@ class AdminPlan extends BaseApiController
         return $this->handle(function () use ($id) {
             $this->adminId();
 
-            return $this->success($this->plans->adminRestore((int) $id), 'Đã khôi phục plan');
+            $result = $this->plans->adminRestore((int) $id);
+            $this->audit->record($this->adminId(), 'restore', 'plan', (int) $id);
+
+            return $this->success($result, 'Đã khôi phục plan');
         });
     }
 

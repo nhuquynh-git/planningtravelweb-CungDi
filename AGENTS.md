@@ -5,7 +5,7 @@
 
 ---
 
-## Trạng thái (cập nhật 14/12/2026)
+## Trạng thái (cập nhật 16/12/2026)
 
 - **Schema local:** 27 bảng nghiệp vụ SPEC cùng danh mục hỗ trợ `cities`; các migration `2026-11-30-100000` → `100900`, `2026-12-06-100000_AddNotificationActionTypes`, `2026-12-11-100000_AddCreateIdempotencyKeyToPlans`, `2026-12-12-100000_AddBankTransferPaymentFlow`, `2026-12-13-100000_AddCreditOrderCustomerReport`, `2026-12-13-110000_AddCreditOrderReviewAndChat`, `2026-12-14-100000_AddCityCatalogToPlans`, `2026-12-14-101000_AddLocationReviewImageModeration` và `2026-12-14-102000_AddDestinationRegionsAndVietnameseNames` đã chạy thành công trên `travel_planner_db`.
 - Kiểm tra gần nhất: `docker compose exec -T php php spark check:schema` → **PASS 13/13**; API health báo database connected. Test hồi quy city catalog/alias đã pass; `composer test` toàn bộ bị timeout sau 300 giây trong phiên gần nhất.
@@ -16,6 +16,7 @@
 - **Danh mục thành phố/kiểm duyệt ảnh:** các migration `2026-12-14-100000_AddCityCatalogToPlans`, `2026-12-14-101000_AddLocationReviewImageModeration` và `2026-12-14-102000_AddDestinationRegionsAndVietnameseNames` đã chạy trên DB local `travel_planner_db` ngày 14/12/2026; `Cities5000Seeder` đã nạp/cập nhật 70.222 thành phố, thêm Hokkaido và 15 bí danh Việt, gắn 7 điểm dừng cũ trong phạm vi 50 km. Chưa xác nhận đã chạy trên DB triển khai; cần snapshot/đối chiếu riêng trước khi triển khai.
 - **Danh bạ địa điểm:** migrations bổ sung `location_submissions`, thông tin đề xuất riêng tư và ảnh ban đầu (ảnh chờ duyệt nằm trong `writable`, chỉ phát hành sau khi duyệt), metadata OSM và ảnh bìa do admin chọn. Migrations `2026-12-01-220000`, `2026-12-01-223000` và `2026-12-02-143000` mới được thêm trong nhánh làm việc; chưa tuyên bố đã chạy trên DB, cần snapshot/đối chiếu DB theo mục 9 trước khi triển khai.
 - **Mua lượt Premium (đã đổi khỏi mock):** chuyển khoản thật tới Vietcombank trong `TKNH.jpg` (VU THI NHU QUYNH – 1049874955). `POST /api/credits/purchase` chỉ tạo đơn `pending` 15 phút + hướng dẫn VietQR, **không cộng lượt**; webhook `POST /api/payments/bank/webhook` (HMAC-SHA256 header `X-Payment-Signature`) hoặc admin xác nhận theo sao kê mới cộng lượt. Cấu hình ở `backend/app/Config/Payment.php` + `backend/.env` (`payment.*`), nhật ký `credit_payment_logs`, command `credits:expire-orders`. Migration `2026-12-12-100000_AddBankTransferPaymentFlow` đã chạy trên `travel_planner_db`; endpoint admin: `GET/POST /api/admin/credit-orders[...]`. Nút "Tôi đã chuyển khoản" gọi `POST /api/credits/orders/{id}/claim` chỉ ghi nhận báo cáo (`credit_orders.customer_reported_at/count` + log `customer_claimed`), không cộng lượt; đơn quá hạn/đã trả trả 409 kèm hướng dẫn. Migration `2026-12-13-100000_AddCreditOrderCustomerReport` bổ sung hai cột này.
+- **Quản trị:** trang mới `/admin` có dashboard và quản lý plan, danh bạ, báo cáo, người dùng, mini game/affiliate, thống kê AI và nhật ký. Nguồn quyền là Shield `auth_groups_users`; chỉ superadmin quản lý nhóm admin. Bootstrap superadmin bằng `php spark admin:bootstrap-superadmin <email>` chỉ khi chưa có superadmin. Khóa tài khoản dùng `banned` của Shield; không đổi `users.active`. Migration `2026-12-16-120000_ExpandAdminAuditEvents` đã được thêm vào source nhưng **chưa chạy trên DB local/triển khai**; cần snapshot/đối chiếu bảng `migrations` trước khi migrate.
 - Lưu ý: rollback (`down()`) của các migration Nhóm 1 đã được làm idempotent để PHPUnit `refresh` chạy được; **không đổi `up()`** đã áp dụng.
 
 ---
@@ -26,7 +27,7 @@
 - Actor: Khách, Người dùng, Thành viên, Trưởng nhóm (TN), admin, hệ thống ngoài (Google/Facebook, Maps, thanh toán, AI).
 - Premium gắn với **plan**, không gắn tài khoản; gói 1/10/20 lượt; tạo hoặc nâng cấp Premium = 1 lượt; không hạ cấp.
 - Tham gia plan chỉ bằng mã mời + TN duyệt; plan private không tìm được bằng ID; số tiền lưu số nguyên VND.
-- AI là công cụ thao tác dữ liệu plan (function calling), không phải chat chung; đề xuất chỉ ghi khi TN bấm "Áp dụng".
+- Trợ lý AI trong plan là công cụ thao tác dữ liệu plan (function calling); Cùng Đi AI Chatbox tư vấn du lịch và Smart Plan là hai chế độ riêng, đều bắt buộc đăng nhập ở frontend và backend. Chatbox dùng `AI_CHAT_MODEL`, Smart Plan dùng `AI_PLANNER_MODEL` qua cùng gateway 9Router. Smart Plan tạo/lưu lịch trình trong `ai_drafts`; người dùng có thể chuyển nháp thành plan Standard/private, ghép mọi hoạt động với danh bạ đã duyệt. Khi chỉnh plan hiện có, chỉ chủ plan/Trưởng nhóm được xem đề xuất và bấm áp dụng qua `ai_proposals`. Yêu cầu chỉ sắp xếp lại phải giữ mọi địa điểm; yêu cầu tối ưu chung được phép đề xuất bỏ điểm dư/không phù hợp kèm lý do, nhưng chỉ cập nhật khi chủ plan/Trưởng nhóm xác nhận. Không gửi chi phí thực tế hay dữ liệu thành viên cho AI.
 - Stack thực tế (từ `docs/AUDIT.md`): CodeIgniter `4.7.6` + Shield `1.4.1`, PHP `^8.2` (Docker 8.4), MySQL `8.4` (SPEC yêu cầu ≥ `8.0.16`), React `19` + Vite `8` + Oxlint, Docker Compose, PHPUnit `10.5`.
 - API dùng tiền tố `/api` theo deviation đã chấp thuận; hiện có auth, health, plan và danh bạ địa điểm cộng đồng. SPEC §11 vẫn ghi đích đến `/api/v1` (xem mục 12).
 
@@ -178,7 +179,8 @@ Frontend: dùng **một** file hằng số dùng chung `frontend/src/constants/e
 - [ ] **Webhook thanh toán idempotent**: verify HMAC + số tiền + `transaction_ref`; chỉ cộng lượt khi `UPDATE credit_orders ... WHERE status='pending'` trả `affected=1`; gọi lại không cộng lần hai; hoàn tiền → đơn `refunded` + ledger `adjust`.
 - [ ] **Duyệt thành viên Premium / thêm địa điểm**: trong transaction tạo ô chi phí trống cho thành viên mới / mọi thành viên active.
 - [ ] **Lưu review có ảnh**: transaction khóa theo `location` để kiểm tra ≤10 ảnh.
-- [ ] **AI KHÔNG tự ghi vào plan** (SPEC §10): lưu `ai_proposals(pending)`, chỉ TN bấm "Áp dụng" mới ghi + tính lại chi phí/quãng đường + gửi `plan_updated`; không gửi bảng đóng tiền/thông tin thành viên cho AI.
+- [ ] **AI KHÔNG tự ghi vào plan** (SPEC §10): lưu `ai_proposals(pending)`, chỉ chủ plan/TN bấm "Áp dụng" mới ghi lịch trình + tính lại tổng chi phí dự kiến/quãng đường nếu Premium + gửi `plan_updated`; không đổi chi phí thực tế/chia tiền/thành viên/quyền plan và không gửi dữ liệu thành viên cho AI.
+- [ ] Smart Plan chỉ lưu lịch trình mới vào `ai_drafts` sau thao tác lưu rõ ràng. Khi chỉnh plan hiện có, mọi thay đổi phải qua proposal; địa điểm mới chỉ được chọn từ danh bạ đã duyệt, không ghi địa điểm chưa kiểm chứng vào danh bạ hoặc plan.
 
 ---
 
