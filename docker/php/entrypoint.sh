@@ -2,7 +2,7 @@
 # Tự động chuẩn bị backend mỗi khi container php khởi động:
 #   1) composer install nếu chưa có vendor/
 #   2) đảm bảo thư mục writable ghi được
-#   3) php spark migrate (kèm tạo admin mặc định qua migration SeedDefaultAdmin)
+#   3) migrate Shield trước, rồi migrate App (kèm tạo admin mặc định)
 # Tắt bước migrate bằng cách đặt AUTO_MIGRATE=false trong .env
 
 set -u
@@ -20,7 +20,8 @@ if [ "${AUTO_MIGRATE:-true}" = "true" ] && [ -f spark ]; then
     echo "[entrypoint] Chạy migrate..."
     tries=0
     # Chạy bằng www-data để file log/cache tạo ra Apache vẫn ghi được
-    until runuser -u www-data -- php spark migrate; do
+    until runuser -u www-data -- php spark migrate -n "CodeIgniter\Shield" \
+        && runuser -u www-data -- php spark migrate -n App; do
         tries=$((tries + 1))
         if [ "$tries" -ge 15 ]; then
             echo "[entrypoint] migrate vẫn lỗi sau 15 lần thử, tiếp tục khởi động Apache (xem log phía trên)."
