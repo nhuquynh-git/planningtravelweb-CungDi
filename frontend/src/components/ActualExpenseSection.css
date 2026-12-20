@@ -401,21 +401,18 @@
   text-align: center;
 }
 
-.foot-item-btn {
-  padding: 4px 10px;
-  border: 1px solid transparent;
-  border-radius: 8px;
-  background: transparent;
-  color: var(--cd-ink);
-  font-weight: 700;
-  cursor: pointer;
-  transition: background 180ms ease, border-color 180ms ease;
+.foot-item-stack {
+  display: grid;
+  justify-items: center;
+  gap: 4px;
 }
 
-.foot-item-btn:hover {
-  background: rgba(14, 107, 115, 0.1);
-  border-color: rgba(14, 107, 115, 0.3);
-  color: var(--cd-teal-dark);
+.foot-item-warning {
+  max-width: 150px;
+  color: #b42318;
+  font-size: 10px;
+  font-weight: 600;
+  line-height: 1.35;
 }
 
 /* 3 thẻ tổng hợp phía dưới bảng */

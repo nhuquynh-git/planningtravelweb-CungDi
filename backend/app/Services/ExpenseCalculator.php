@@ -219,8 +219,15 @@ class ExpenseCalculator
         }
 
         $itemStats = [];
+        $estimatedByItem = [];
+        $actualByItem = [];
+        $advancedMemberByItem = [];
         foreach ($items as $item) {
             $itemId             = (int) $item['id'];
+            $estimatedByItem[$itemId] = max(0, (int) ($item['estimated_cost'] ?? 0));
+            $actualByItem[$itemId] = array_key_exists('actual_cost', $item) && $item['actual_cost'] !== null
+                ? max(0, (int) $item['actual_cost'])
+                : null;
             $itemStats[$itemId] = [
                 'total_owed'       => 0,
                 'total_collected'  => 0,
@@ -256,6 +263,9 @@ class ExpenseCalculator
             $itemId     = (int) $share['location_item_id'];
             $memberId   = (int) $share['plan_member_id'];
             $status     = self::normalizeStatus($share['status'] ?? null);
+            if (($actualByItem[$itemId] ?? null) === 0) {
+                $status = 'waived';
+            }
             $rawOwed    = array_key_exists('amount_owed', $share) && $share['amount_owed'] !== null
                 ? max(0, (int) $share['amount_owed'])
                 : null;
@@ -264,7 +274,9 @@ class ExpenseCalculator
                 ? (int) $share['covered_by_share_id']
                 : null;
 
-            $owed        = $status === 'waived' ? 0 : ($rawOwed ?? 0);
+            $owed        = $status === 'waived'
+                ? 0
+                : ($rawOwed ?? ($status === 'unpaid' ? ($estimatedByItem[$itemId] ?? 0) : 0));
             $paid        = 0;
             $collected   = 0;
             $outstanding = 0;
@@ -302,10 +314,10 @@ class ExpenseCalculator
                     break;
 
                 case 'advanced':
-                    $paid        = max($rawPaid, $owed);
-                    $collected   = min($paid, $owed);
+                    $paid        = $rawPaid;
+                    $collected   = $rawPaid;
                     $outstanding = 0;
-                    $refundDue   = max(0, $paid - $owed);
+                    $advancedMemberByItem[$itemId] = $memberId;
                     break;
 
                 case 'covers_other':
@@ -372,6 +384,25 @@ class ExpenseCalculator
                 'outstanding'         => $outstanding,
                 'refund_due'          => $refundDue,
             ];
+        }
+
+        foreach ($itemStats as $itemId => &$itemStat) {
+            $itemStat['total_outstanding'] = max(0, $itemStat['total_owed'] - $itemStat['total_collected']);
+            $itemStat['total_refund_due'] = max(0, $itemStat['total_collected'] - $itemStat['total_owed']);
+            if (isset($advancedMemberByItem[$itemId]) && $itemStat['total_refund_due'] > 0) {
+                $advancedMemberId = $advancedMemberByItem[$itemId];
+                $memberSummaries[$advancedMemberId]['refund_due'] += $itemStat['total_refund_due'];
+            }
+        }
+        unset($itemStat);
+
+        $totalCollected = 0;
+        $totalOutstanding = 0;
+        $totalRefundDue = 0;
+        foreach ($itemStats as $itemStat) {
+            $totalCollected += $itemStat['total_collected'];
+            $totalOutstanding += $itemStat['total_outstanding'];
+            $totalRefundDue += $itemStat['total_refund_due'];
         }
 
         foreach ($memberSummaries as &$memberSummary) {

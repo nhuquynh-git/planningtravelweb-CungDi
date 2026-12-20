@@ -1832,6 +1832,9 @@ class PlanService
             if ($isPremium) {
                 $expenseService = new ExpenseService();
                 $expenseService->ensureBlankSharesForItem($planId, (int) $id, $now);
+                if ($actualCost === 0) {
+                    $expenseService->setZeroCostSharesWaived($planId, (int) $id, $now);
+                }
                 if ($actualCost !== null) {
                     $expenseService->recalculatePlanActualTotal($planId);
                 }
@@ -2091,15 +2094,38 @@ class PlanService
         $estimated = 0;
         $actual    = 0;
         $hasActual = false;
-        $resultRows = [];
+        $grouped = [];
+        $locationOrder = [];
         foreach ($rows as $row) {
-            $estimated += (int) ($row['estimated_cost'] ?? 0);
-            if ($canViewActual) {
-                $hasActual = $hasActual || $row['actual_cost'] !== null;
-                $actual += (int) ($row['actual_cost'] ?? 0);
+            $locationId = (int) ($row['location_id'] ?? 0);
+            $estimatedCost = (int) ($row['estimated_cost'] ?? 0);
+            $estimated += $estimatedCost;
+            $key = $locationId > 0 ? 'location:' . $locationId : 'item:' . (int) $row['id'];
+            if (! isset($grouped[$key])) {
+                $locationOrder[] = $key;
+                $grouped[$key] = $row;
+                $grouped[$key]['estimated_cost'] = 0;
+                $grouped[$key]['actual_cost'] = null;
+                $grouped[$key]['categories'] = [];
+                $grouped[$key]['location_item_ids'] = [(int) $row['id']];
+            } else {
+                $grouped[$key]['location_item_ids'][] = (int) $row['id'];
             }
-            $resultRows[] = $row;
+            $category = (string) ($row['category'] ?? '');
+            if ($category !== '' && ! in_array($category, $grouped[$key]['categories'], true)) {
+                $grouped[$key]['categories'][] = $category;
+            }
+            $grouped[$key]['estimated_cost'] = (int) $grouped[$key]['estimated_cost'] + $estimatedCost;
+            if ($canViewActual) {
+                $itemActual = $row['actual_cost'] !== null ? (int) $row['actual_cost'] : null;
+                if ($itemActual !== null) {
+                    $hasActual = true;
+                    $grouped[$key]['actual_cost'] = (int) ($grouped[$key]['actual_cost'] ?? 0) + $itemActual;
+                    $actual += $itemActual;
+                }
+            }
         }
+        $resultRows = array_map(static fn (string $key): array => $grouped[$key], $locationOrder);
 
         return [
             'currency'                => 'VND',

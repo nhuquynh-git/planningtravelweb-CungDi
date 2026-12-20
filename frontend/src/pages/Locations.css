@@ -11,6 +11,10 @@
 .locations-search { display: flex; align-items: center; gap: 9px; width: min(460px, 100%); min-height: 44px; padding: 4px 5px 4px 13px; border: 1px solid var(--cd-border); border-radius: 12px; background: #fff; color: var(--cd-muted); }
 .locations-search input { flex: 1; min-width: 0; border: 0; outline: 0; color: var(--cd-ink); font-size: 13px; }
 .locations-search .btn { padding: 8px 13px; }
+.recent-location-searches { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: -4px 0 14px; color: var(--cd-muted); font-size: 11px; }
+.recent-location-searches > span { font-weight: 700; }
+.recent-location-searches button { min-height: 28px; max-width: 180px; overflow: hidden; padding: 0 9px; border: 1px solid var(--cd-border); border-radius: 999px; background: #fff; color: var(--cd-teal); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.recent-location-searches button:hover { border-color: var(--cd-teal); background: #f1f8f8; }
 .locations-filters { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin: 16px 0; }
 .locations-filter { min-height: 36px; padding: 0 13px; border: 1px solid var(--cd-border); border-radius: 999px; background: #fff; color: var(--cd-muted); font-size: 12px; font-weight: 700; transition: background 160ms ease, color 160ms ease, border-color 160ms ease; }
 .locations-filter:hover { border-color: var(--cd-teal); color: var(--cd-teal); }

@@ -5,6 +5,7 @@ import Icon from '../components/Icons';
 import SubmissionPhoto from '../components/SubmissionPhoto';
 import { useAuth } from '../contexts/AuthContext';
 import { locationService } from '../services/locationService';
+import { getRecentLocationSearches, rememberLocationSearch } from '../utils/recentLocationSearches';
 import { locationImageUrl, locationTypeLabel, formatRating } from './locationUtils';
 import './Locations.css';
 
@@ -23,6 +24,7 @@ export default function Locations() {
   const routeLocation = useLocation();
   const [activeTab, setActiveTab] = useState(routeLocation.state?.activeTab === 'mine' ? 'mine' : 'discover');
   const [query, setQuery] = useState('');
+  const [recentSearches, setRecentSearches] = useState(() => getRecentLocationSearches());
   const [appliedQuery, setAppliedQuery] = useState('');
   const [providerClass, setProviderClass] = useState('');
   const [sort, setSort] = useState('newest');
@@ -65,8 +67,10 @@ export default function Locations() {
 
   const searchDirectory = (event) => {
     event.preventDefault();
+    const cleanedQuery = query.trim();
     setPage(1);
-    setAppliedQuery(query.trim());
+    setAppliedQuery(cleanedQuery);
+    if (cleanedQuery) setRecentSearches(rememberLocationSearch(cleanedQuery));
   };
 
   return (
@@ -104,6 +108,25 @@ export default function Locations() {
           </form>
         )}
       </div>
+      {visibleTab === 'discover' && recentSearches.length > 0 && (
+        <div className="recent-location-searches" aria-label="Tên địa điểm đã tìm gần đây">
+          <span>Tìm gần đây:</span>
+          {recentSearches.map((name) => (
+            <button
+              type="button"
+              key={name}
+              onClick={() => {
+                setQuery(name);
+                setPage(1);
+                setAppliedQuery(name);
+                setRecentSearches(rememberLocationSearch(name));
+              }}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
 
       {error && <div className="inline-error" role="alert">{error}</div>}
 
