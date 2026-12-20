@@ -214,7 +214,7 @@ final class AdminConsoleServiceTest extends DatabaseTestCase
         }
     }
 
-    public function testAdminLocationDirectoryOnlyIncludesApprovedNonOsmLocations(): void
+    public function testAdminLocationDirectoryIncludesManualApprovedAndPendingLocations(): void
     {
         $submitter = $this->createUser('location_list_submitter');
         $locationIds = [
@@ -225,7 +225,7 @@ final class AdminConsoleServiceTest extends DatabaseTestCase
         try {
             $result = (new AdminManagementService())->locations(['page' => 1, 'per_page' => 20]);
 
-            $this->assertSame([$locationIds[0]], array_map(
+            $this->assertSame([$locationIds[1], $locationIds[0]], array_map(
                 static fn (array $row): int => (int) $row['id'],
                 $result['items']
             ));

@@ -64,8 +64,8 @@ class AdminManagementService
         $query = trim((string) ($filters['q'] ?? ''));
         $builder = $this->db->table('locations l');
         $builder->join('location_submissions ls', 'ls.location_id = l.id')
-            ->whereIn('ls.status', ['approved', 'rejected'])
-            ->where('l.provider !=', 'osm');
+            ->whereIn('ls.status', ['pending', 'approved', 'rejected'])
+            ->whereIn('l.provider', ['manual', 'google', 'goong']);
         if ($query !== '') {
             $builder->groupStart()
                 ->like('l.name', $query)
@@ -75,7 +75,9 @@ class AdminManagementService
         }
         $total = $builder->countAllResults(false);
         $rows = $builder
-            ->select('l.id, l.name, l.address, l.provider, l.provider_place_id, l.created_at, l.cover_review_id,
+            ->select('l.id, COALESCE(NULLIF(ls.proposed_name, \'\'), l.name) AS name,
+                COALESCE(ls.proposed_address, l.address) AS address,
+                l.provider, l.provider_place_id, l.created_at, l.cover_review_id,
                 ls.status AS submission_status, ls.rejection_reason,
                 COALESCE(l.initial_photo_url, lr.photo_url) AS cover_url', false)
             ->join('location_reviews lr', 'lr.id = l.cover_review_id', 'left')
