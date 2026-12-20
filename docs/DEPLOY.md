@@ -2,6 +2,8 @@
 
 Tài liệu này dùng một VM Ubuntu, Docker Compose, Caddy và domain chung cho frontend/API; áp dụng được cho Google Compute Engine. Không chạy `DemoDataSeeder`; chỉ seed admin bằng `AdminSeeder`.
 
+Production PHP container dùng PHP built-in server theo `docker/php/Dockerfile.production`, ở port nội bộ 80. Caddy tiếp tục làm HTTPS/reverse proxy ở phía ngoài. Cách này ưu tiên staging đơn máy; production nhiều replica nên dùng FPM/Apache/nginx có worker pool phù hợp.
+
 ## 1. Chuẩn bị VM
 
 - Ubuntu 22.04/24.04, public IPv4 cố định, SSH.
