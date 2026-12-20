@@ -64,12 +64,13 @@ class AdminManagementService
         $query = trim((string) ($filters['q'] ?? ''));
         $builder = $this->db->table('locations l');
         $builder->join('location_submissions ls', 'ls.location_id = l.id')
-            ->whereIn('ls.status', ['pending', 'approved', 'rejected'])
-            ->whereIn('l.provider', ['manual', 'google', 'goong']);
+            ->whereIn('ls.status', ['pending', 'approved', 'rejected']);
         if ($query !== '') {
             $builder->groupStart()
                 ->like('l.name', $query)
                 ->orLike('l.address', $query)
+                ->orLike('ls.proposed_name', $query)
+                ->orLike('ls.proposed_address', $query)
                 ->orLike('l.provider_place_id', $query)
                 ->groupEnd();
         }

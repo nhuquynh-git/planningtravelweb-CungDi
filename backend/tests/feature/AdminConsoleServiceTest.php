@@ -214,7 +214,7 @@ final class AdminConsoleServiceTest extends DatabaseTestCase
         }
     }
 
-    public function testAdminLocationDirectoryIncludesManualApprovedAndPendingLocations(): void
+    public function testAdminLocationDirectoryIncludesSubmittedLocationsForEveryProvider(): void
     {
         $submitter = $this->createUser('location_list_submitter');
         $locationIds = [
@@ -225,10 +225,13 @@ final class AdminConsoleServiceTest extends DatabaseTestCase
         try {
             $result = (new AdminManagementService())->locations(['page' => 1, 'per_page' => 20]);
 
-            $this->assertSame([$locationIds[1], $locationIds[0]], array_map(
+            $listedIds = array_map(
                 static fn (array $row): int => (int) $row['id'],
                 $result['items']
-            ));
+            );
+            $this->assertContains($locationIds[0], $listedIds);
+            $this->assertContains($locationIds[1], $listedIds);
+            $this->assertContains($locationIds[2], $listedIds);
         } finally {
             $this->db->table('location_submissions')->whereIn('location_id', $locationIds)->delete();
             $this->db->table('locations')->whereIn('id', $locationIds)->delete();
