@@ -30,8 +30,15 @@ class AiPlanner extends BaseApiController
         }
 
         try {
+            $user = $this->auth->getCurrentUser();
+            if ($user === null) {
+                throw new AiServiceException('Vui lòng đăng nhập để sử dụng Smart Plan.', 401);
+            }
+
             $data = $this->jsonBody();
-            $result = (new AiPlannerService())->plan($data);
+            $groups = is_array($user['groups'] ?? null) ? $user['groups'] : [];
+            $isAdmin = in_array('admin', $groups, true) || in_array('superadmin', $groups, true);
+            $result = (new AiPlannerService())->plan($data, (int) $user['id'], $isAdmin);
 
             return $this->response->setJSON([
                 'success' => true,

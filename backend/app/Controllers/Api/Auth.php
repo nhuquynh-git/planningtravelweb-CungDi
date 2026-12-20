@@ -100,7 +100,11 @@ class Auth extends BaseApiController
         try {
             $credentials = $this->request->getJSON(true) ?? [];
 
-            $result = $this->authService->login($credentials);
+            $result = $this->authService->login(
+                $credentials,
+                $this->request->getIPAddress(),
+                $this->request->getHeaderLine('User-Agent')
+            );
 
             // If account needs email verification first
             if (isset($result['status']) && $result['status'] === 'need_verification') {

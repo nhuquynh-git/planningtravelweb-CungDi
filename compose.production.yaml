@@ -8,6 +8,7 @@ services:
       args:
         VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
         VITE_PUBLIC_BASE_URL: ${VITE_PUBLIC_BASE_URL}
+        VITE_TURNSTILE_SITE_KEY: ${VITE_TURNSTILE_SITE_KEY:-}
     expose:
       - "80"
     healthcheck:
@@ -44,6 +45,8 @@ services:
       AI_PLANNER_MODEL: ${AI_PLANNER_MODEL}
       FRONTEND_ORIGIN: ${FRONTEND_ORIGIN}
       FRONTEND_URL: ${FRONTEND_URL}
+      captcha.enabled: ${CAPTCHA_ENABLED:-false}
+      captcha.secretKey: ${CAPTCHA_SECRET_KEY:-}
       cookie.secure: ${COOKIE_SECURE:-true}
       cookie.httponly: ${COOKIE_HTTPONLY:-true}
       cookie.samesite: ${COOKIE_SAMESITE:-Lax}
@@ -81,7 +84,8 @@ services:
       payment.contentPrefix: ${PAYMENT_CONTENT_PREFIX:-CD}
       payment.qrTemplate: ${PAYMENT_QR_TEMPLATE:-https://img.vietqr.io/image/{bank}-{account}-compact2.png}
       payment.webhookSecret: ${PAYMENT_WEBHOOK_SECRET}
-      payment.webhookSignatureHeader: ${PAYMENT_WEBHOOK_SIGNATURE_HEADER:-X-Payment-Signature}
+      payment.webhookSignatureHeader: ${PAYMENT_WEBHOOK_SIGNATURE_HEADER:-X-SePay-Signature}
+      payment.webhookTimestampHeader: ${PAYMENT_WEBHOOK_TIMESTAMP_HEADER:-X-SePay-Timestamp}
     volumes:
       - backend_public_uploads:/var/www/html/public/uploads
       - backend_writable:/var/www/html/writable

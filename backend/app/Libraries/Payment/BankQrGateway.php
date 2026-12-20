@@ -69,17 +69,22 @@ class BankQrGateway implements PaymentGatewayInterface
         ];
     }
 
-    public function verifySignature(string $rawBody, string $signature): bool
+    public function verifySignature(string $rawBody, string $signature, string $timestamp): bool
     {
         $secret = trim($this->config->webhookSecret);
-        if ($secret === '') {
+        if ($secret === '' || ! ctype_digit($timestamp) || strlen($timestamp) > 12) {
             return false;
         }
 
-        $expected = hash_hmac('sha256', $rawBody, $secret);
+        if (abs(time() - (int) $timestamp) > 300) {
+            return false;
+        }
+
+        $expected = 'sha256=' . hash_hmac('sha256', $timestamp . '.' . $rawBody, $secret);
         $actual   = strtolower(trim($signature));
 
-        return $actual !== '' && hash_equals($expected, $actual);
+        return preg_match('/^sha256=[a-f0-9]{64}$/', $actual) === 1
+            && hash_equals($expected, $actual);
     }
 
     public function parseCallback(string $rawBody): array
@@ -92,6 +97,10 @@ class BankQrGateway implements PaymentGatewayInterface
         // Một số cổng bọc payload trong `data`; gộp để đọc chung một bộ khoá.
         if (isset($data['data']) && is_array($data['data'])) {
             $data = array_merge($data, $data['data']);
+        }
+
+        if (strtolower($this->firstString($data, ['transferType', 'transfer_type'])) !== 'in') {
+            throw new \RuntimeException('Webhook không phải giao dịch tiền vào', 422);
         }
 
         $content = $this->firstString($data, [
@@ -110,7 +119,7 @@ class BankQrGateway implements PaymentGatewayInterface
 
         return [
             'gateway_transaction_id' => $this->firstString($data, [
-                'referenceCode', 'transactionId', 'transaction_id', 'reference_number', 'id',
+                'id', 'referenceCode', 'transactionId', 'transaction_id', 'reference_number',
             ]),
             'content'    => $content,
             'amount'     => $amount,

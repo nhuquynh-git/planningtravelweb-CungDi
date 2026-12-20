@@ -7,6 +7,7 @@ namespace Tests\Feature;
 use App\Libraries\Payment\BankQrGateway;
 use App\Services\CreditService;
 use Config\Payment;
+use CodeIgniter\Test\FeatureTestTrait;
 use Tests\Support\DatabaseTestCase;
 
 /**
@@ -16,6 +17,8 @@ use Tests\Support\DatabaseTestCase;
  */
 final class CreditPaymentTest extends DatabaseTestCase
 {
+    use FeatureTestTrait;
+
     protected $namespace = ['CodeIgniter\Settings', 'CodeIgniter\Shield', 'App'];
 
     private const SECRET = 'test-webhook-secret';
@@ -66,12 +69,13 @@ final class CreditPaymentTest extends DatabaseTestCase
         $order   = $service->createOrder($userId, 'credits_10', 'bank');
 
         $raw = $this->payload($order, 80000, 'BANK-TXN-1');
-        $result = $service->handleBankWebhook($raw, hash_hmac('sha256', $raw, self::SECRET));
+        $timestamp = (string) time();
+        $result = $service->handleBankWebhook($raw, $this->signature($raw, $timestamp), '', $timestamp);
 
         $this->assertSame('success', $result['status']);
         $this->assertSame(10, $service->balance($userId));
 
-        $again = $service->handleBankWebhook($raw, hash_hmac('sha256', $raw, self::SECRET));
+        $again = $service->handleBankWebhook($raw, $this->signature($raw, $timestamp), '', $timestamp);
         $this->assertSame('duplicate', $again['status']);
         $this->assertSame(10, $service->balance($userId), 'Webhook lặp không cộng lượt lần hai');
         $this->assertSame(1, $this->db->table('credit_ledger')
@@ -86,7 +90,51 @@ final class CreditPaymentTest extends DatabaseTestCase
 
         $this->expectException(\RuntimeException::class);
         $this->expectExceptionCode(401);
-        $service->handleBankWebhook($raw, 'sai-chu-ky');
+        $service->handleBankWebhook($raw, 'sai-chu-ky', '', (string) time());
+    }
+
+    public function testWebhookRejectsExpiredTimestampAndOutgoingTransfer(): void
+    {
+        $service = $this->service();
+        $order = $service->createOrder($this->createUser(), 'credits_1', 'bank');
+        $raw = $this->payload($order, 10000, 'BANK-TXN-OLD');
+        $expiredTimestamp = (string) (time() - 301);
+
+        try {
+            $service->handleBankWebhook(
+                $raw,
+                $this->signature($raw, $expiredTimestamp),
+                '',
+                $expiredTimestamp
+            );
+            $this->fail('Webhook quá hạn phải bị từ chối');
+        } catch (\RuntimeException $e) {
+            $this->assertSame(401, $e->getCode());
+        }
+
+        $outgoing = $this->payload($order, 10000, 'BANK-TXN-OUT', 'out');
+        $timestamp = (string) time();
+        $this->expectException(\RuntimeException::class);
+        $this->expectExceptionCode(422);
+        $service->handleBankWebhook($outgoing, $this->signature($outgoing, $timestamp), '', $timestamp);
+    }
+
+    public function testSePayWebhookReturnsExpectedSuccessBody(): void
+    {
+        $userId = $this->createUser();
+        $service = $this->service();
+        $order = $service->createOrder($userId, 'credits_1', 'bank');
+        $raw = $this->payload($order, 10000, 'BANK-TXN-HTTP');
+        $timestamp = (string) time();
+
+        $response = $this->withHeaders([
+            'X-SePay-Signature' => $this->signature($raw, $timestamp),
+            'X-SePay-Timestamp' => $timestamp,
+        ])->withBody($raw)->post('/api/payments/bank/webhook');
+
+        $response->assertStatus(200);
+        $response->assertJSONFragment(['success' => true]);
+        $this->assertSame(1, $service->balance($userId));
     }
 
     public function testInsufficientTransferWaitsForTopUpThenConfirms(): void
@@ -96,7 +144,8 @@ final class CreditPaymentTest extends DatabaseTestCase
         $order   = $service->createOrder($userId, 'credits_1', 'bank');
 
         $raw    = $this->payload($order, 5000, 'BANK-TXN-3');
-        $result = $service->handleBankWebhook($raw, hash_hmac('sha256', $raw, self::SECRET));
+        $timestamp = (string) time();
+        $result = $service->handleBankWebhook($raw, $this->signature($raw, $timestamp), '', $timestamp);
 
         $this->assertSame('insufficient', $result['status']);
         $this->assertSame(0, $service->balance($userId));
@@ -106,7 +155,7 @@ final class CreditPaymentTest extends DatabaseTestCase
 
         // Chuyển bù phần thiếu bằng giao dịch khác -> cộng dồn đủ thì xác nhận.
         $topUp = $this->payload($order, 5000, 'BANK-TXN-3B');
-        $done  = $service->handleBankWebhook($topUp, hash_hmac('sha256', $topUp, self::SECRET));
+        $done  = $service->handleBankWebhook($topUp, $this->signature($topUp, $timestamp), '', $timestamp);
 
         $this->assertSame('success', $done['status']);
         $this->assertSame(1, $service->balance($userId));
@@ -124,7 +173,8 @@ final class CreditPaymentTest extends DatabaseTestCase
             ->update(['expires_at' => date('Y-m-d H:i:s', time() - 60)]);
 
         $raw    = $this->payload($order, 10000, 'BANK-TXN-4');
-        $result = $service->handleBankWebhook($raw, hash_hmac('sha256', $raw, self::SECRET));
+        $timestamp = (string) time();
+        $result = $service->handleBankWebhook($raw, $this->signature($raw, $timestamp), '', $timestamp);
 
         $this->assertSame('late', $result['status']);
         $this->assertSame(0, $service->balance($userId), 'Tiền về muộn không tự cộng lượt');
@@ -233,13 +283,20 @@ final class CreditPaymentTest extends DatabaseTestCase
     }
 
     /** @param array<string,mixed> $order */
-    private function payload(array $order, int $amount, string $bankTransactionId): string
+    private function payload(array $order, int $amount, string $bankTransactionId, string $transferType = 'in'): string
     {
         return json_encode([
+            'id'             => $bankTransactionId,
             'content'        => 'CK ' . $order['transaction_ref'],
             'transferAmount' => $amount,
             'referenceCode'  => $bankTransactionId,
+            'transferType'   => $transferType,
         ], JSON_UNESCAPED_UNICODE);
+    }
+
+    private function signature(string $rawBody, string $timestamp): string
+    {
+        return 'sha256=' . hash_hmac('sha256', $timestamp . '.' . $rawBody, self::SECRET);
     }
 
     private function createUser(): int

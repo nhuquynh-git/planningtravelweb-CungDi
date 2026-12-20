@@ -27,8 +27,8 @@ interface PaymentGatewayInterface
      */
     public function instruction(array $order): array;
 
-    /** Kiểm tra chữ ký của webhook (HMAC) trên raw body. */
-    public function verifySignature(string $rawBody, string $signature): bool;
+    /** Kiểm tra chữ ký HMAC và timestamp trên raw body. */
+    public function verifySignature(string $rawBody, string $signature, string $timestamp): bool;
 
     /**
      * Chuẩn hoá payload webhook thành sự kiện chung.

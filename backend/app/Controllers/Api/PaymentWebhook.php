@@ -11,7 +11,8 @@ use CodeIgniter\HTTP\ResponseInterface;
  * Webhook biến động số dư ngân hàng (công khai, xác thực bằng HMAC).
  *
  * Hợp đồng: POST /api/payments/bank/webhook
- * - Header `X-Payment-Signature`: hex HMAC-SHA256 của raw body với `payment.webhookSecret`.
+ * - Header `X-SePay-Signature`: HMAC-SHA256 của `{timestamp}.{raw body}` với `payment.webhookSecret`.
+ * - Header `X-SePay-Timestamp`: Unix timestamp, chỉ nhận trong vòng ±5 phút.
  * - Body JSON tối thiểu: {content, transferAmount, referenceCode}
  *   (chấp nhận thêm description/amount/transactionId và object `data` lồng nhau).
  * - Không cộng lượt nếu chữ ký sai, số tiền thiếu, mã đơn không khớp hoặc đơn hết hạn.
@@ -22,10 +23,17 @@ class PaymentWebhook extends BaseApiController
     {
         try {
             $rawBody   = $this->request->getBody() ?? '';
-            $signature = $this->request->getHeaderLine(config('Payment')->webhookSignatureHeader);
-            $result    = (new CreditService())->handleBankWebhook($rawBody, $signature, $this->request->getIPAddress());
+            $config    = config('Payment');
+            $signature = $this->request->getHeaderLine($config->webhookSignatureHeader);
+            $timestamp = $this->request->getHeaderLine($config->webhookTimestampHeader);
+            $result    = (new CreditService())->handleBankWebhook(
+                $rawBody,
+                $signature,
+                $this->request->getIPAddress(),
+                $timestamp
+            );
 
-            return $this->success($result, $result['message'] ?? 'Webhook đã xử lý');
+            return $this->response->setJSON(['success' => true, 'data' => $result]);
         } catch (\RuntimeException $e) {
             $code   = $e->getCode();
             $status = in_array($code, [401, 403, 404, 409, 422, 503], true) ? $code : 400;

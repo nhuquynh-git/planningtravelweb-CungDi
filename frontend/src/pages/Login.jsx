@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { API_BASE_URL } from '../services/apiConfig';
@@ -18,6 +18,10 @@ export default function Login() {
     const [loading, setLoading] = useState(false);
     const [oauthError, setOauthError] = useState(null);
     const [fieldErrors, setFieldErrors] = useState({});
+    const [captchaToken, setCaptchaToken] = useState(null);
+    const captchaRef = useRef(null);
+    const captchaWidgetIdRef = useRef(null);
+    const turnstileSiteKey = import.meta.env.VITE_TURNSTILE_SITE_KEY;
 
     const from = location.state?.from?.pathname || '/';
 
@@ -52,6 +56,41 @@ export default function Login() {
         }
     }, [location.search, location.pathname, from, navigate, fetchCurrentUser]);
 
+    useEffect(() => {
+        if (!turnstileSiteKey) return undefined;
+
+        const renderCaptcha = () => {
+            if (!captchaRef.current || !window.turnstile) return;
+            captchaWidgetIdRef.current = window.turnstile.render(captchaRef.current, {
+                sitekey: turnstileSiteKey,
+                callback: setCaptchaToken,
+                'expired-callback': () => setCaptchaToken(null),
+                'error-callback': () => setCaptchaToken(null),
+            });
+        };
+
+        if (window.turnstile) {
+            renderCaptcha();
+        } else {
+            let script = document.getElementById('turnstile-script');
+            if (!script) {
+                script = document.createElement('script');
+                script.id = 'turnstile-script';
+                script.src = 'https://challenges.cloudflare.com/turnstile/v0/api.js?render=explicit';
+                script.async = true;
+                document.head.appendChild(script);
+            }
+            script.addEventListener('load', renderCaptcha, { once: true });
+        }
+
+        return () => {
+            if (captchaWidgetIdRef.current !== null && window.turnstile) {
+                window.turnstile.remove(captchaWidgetIdRef.current);
+                captchaWidgetIdRef.current = null;
+            }
+        };
+    }, [turnstileSiteKey]);
+
     const validate = () => {
         const errors = {};
         if (!loginInput.trim()) {
@@ -59,6 +98,9 @@ export default function Login() {
         }
         if (!password) {
             errors.password = 'Vui lòng nhập mật khẩu';
+        }
+        if (turnstileSiteKey && !captchaToken) {
+            errors.captcha = 'Vui lòng xác minh CAPTCHA';
         }
         setFieldErrors(errors);
         return Object.keys(errors).length === 0;
@@ -76,9 +118,14 @@ export default function Login() {
             login: loginInput.trim(),
             password,
             remember_me: rememberMe,
+            captcha_token: captchaToken,
         });
 
         setLoading(false);
+        if (turnstileSiteKey && captchaWidgetIdRef.current !== null && window.turnstile) {
+            window.turnstile.reset(captchaWidgetIdRef.current);
+            setCaptchaToken(null);
+        }
 
         // Tài khoản chưa xác nhận email -> sang bước nhập OTP
         if (result.needVerification) {
@@ -210,6 +257,15 @@ export default function Login() {
                                 Quên mật khẩu
                             </Link>
                         </div>
+
+                        {turnstileSiteKey && (
+                            <div className="auth-field">
+                                <div ref={captchaRef}></div>
+                                {fieldErrors.captcha && (
+                                    <span className="auth-field-error-msg">{fieldErrors.captcha}</span>
+                                )}
+                            </div>
+                        )}
 
                         {/* Submit Button */}
                         <button
