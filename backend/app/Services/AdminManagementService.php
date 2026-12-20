@@ -64,7 +64,7 @@ class AdminManagementService
         $query = trim((string) ($filters['q'] ?? ''));
         $builder = $this->db->table('locations l');
         $builder->join('location_submissions ls', 'ls.location_id = l.id')
-            ->where('ls.status', 'approved')
+            ->whereIn('ls.status', ['approved', 'rejected'])
             ->where('l.provider !=', 'osm');
         if ($query !== '') {
             $builder->groupStart()
@@ -76,6 +76,7 @@ class AdminManagementService
         $total = $builder->countAllResults(false);
         $rows = $builder
             ->select('l.id, l.name, l.address, l.provider, l.provider_place_id, l.created_at, l.cover_review_id,
+                ls.status AS submission_status, ls.rejection_reason,
                 COALESCE(l.initial_photo_url, lr.photo_url) AS cover_url', false)
             ->join('location_reviews lr', 'lr.id = l.cover_review_id', 'left')
             ->orderBy('l.created_at', 'desc')
@@ -124,7 +125,7 @@ class AdminManagementService
 
     public function bulkLocations(array $ids, string $action, int $adminId): void
     {
-        if (! in_array($action, ['soft_hide', 'hard_delete'], true)) {
+        if (! in_array($action, ['soft_hide', 'restore', 'hard_delete'], true)) {
             throw new \RuntimeException('Thao tác địa điểm không hợp lệ', 422);
         }
         foreach ($ids as $id) {
@@ -142,7 +143,20 @@ class AdminManagementService
                             'updated_at' => date('Y-m-d H:i:s'),
                         ]);
                     $this->audit->record($adminId, 'hide', 'location', $id, ['name' => $location['name'], 'bulk' => true, 'mode' => 'soft']);
+                } elseif ($action === 'restore') {
+                    $this->db->table('location_submissions')->where('location_id', $id)
+                        ->where('status', 'rejected')->update([
+                            'status' => 'approved',
+                            'reviewed_by_user_id' => $adminId,
+                            'reviewed_at' => date('Y-m-d H:i:s'),
+                            'rejection_reason' => null,
+                            'updated_at' => date('Y-m-d H:i:s'),
+                        ]);
+                    $this->audit->record($adminId, 'restore', 'location', $id, ['name' => $location['name'], 'bulk' => true]);
                 } else {
+                    if ($this->db->tableExists('location_items')) {
+                        $this->db->table('location_items')->where('location_id', $id)->delete();
+                    }
                     $this->db->table('locations')->where('id', $id)->delete();
                     $this->audit->record($adminId, 'delete', 'location', $id, ['name' => $location['name'], 'bulk' => true]);
                 }
@@ -576,6 +590,7 @@ class AdminManagementService
                 $this->db->transBegin();
                 try {
                     $this->audit->record($adminId, 'delete', 'user', $id, ['bulk' => true]);
+                    $this->deleteUserRelatedRows($id);
                     if (! $this->db->table('users')->where('id', $id)->delete()) {
                         throw new \RuntimeException('Không thể xóa tài khoản khỏi cơ sở dữ liệu', 409);
                     }
@@ -634,6 +649,34 @@ class AdminManagementService
     private function findUserOrNull(int $userId): ?\CodeIgniter\Shield\Entities\User
     {
         return model(\CodeIgniter\Shield\Models\UserModel::class)->findById($userId);
+    }
+
+    private function deleteUserRelatedRows(int $userId): void
+    {
+        $rows = $this->db->query(
+            "SELECT kcu.TABLE_NAME AS table_name, kcu.COLUMN_NAME AS column_name, rc.DELETE_RULE AS delete_rule
+             FROM information_schema.REFERENTIAL_CONSTRAINTS rc
+             JOIN information_schema.KEY_COLUMN_USAGE kcu
+               ON kcu.CONSTRAINT_SCHEMA = rc.CONSTRAINT_SCHEMA
+              AND kcu.CONSTRAINT_NAME = rc.CONSTRAINT_NAME
+             WHERE rc.CONSTRAINT_SCHEMA = DATABASE()
+               AND kcu.REFERENCED_TABLE_NAME = 'users'
+               AND kcu.REFERENCED_COLUMN_NAME = 'id'"
+        )->getResultArray();
+
+        foreach ($rows as $row) {
+            $table = (string) $row['table_name'];
+            $column = (string) $row['column_name'];
+            $deleteRule = strtoupper((string) $row['delete_rule']);
+
+            if (! $this->db->tableExists($table) || ! $this->db->fieldExists($column, $table)) continue;
+
+            if ($deleteRule === 'SET NULL') {
+                $this->db->table($table)->where($column, $userId)->update([$column => null]);
+            } elseif ($deleteRule !== 'CASCADE') {
+                $this->db->table($table)->where($column, $userId)->delete();
+            }
+        }
     }
 
     /** @return array{0:int,1:int} */

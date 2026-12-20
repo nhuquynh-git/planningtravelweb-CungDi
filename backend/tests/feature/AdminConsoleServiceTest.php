@@ -168,6 +168,32 @@ final class AdminConsoleServiceTest extends DatabaseTestCase
         $this->assertSame(['active', 'active'], array_column($statuses, 'status'));
     }
 
+    public function testAdminCanSoftHideRestoreAndHardDeleteLocation(): void
+    {
+        $submitter = $this->createUser('location_bulk_submitter');
+        $admin = $this->createUser('location_bulk_admin');
+        $admin->addGroup('admin');
+        $locationId = $this->createSubmittedLocation((int) $submitter->id, 'manual', 'approved');
+
+        try {
+            $management = new AdminManagementService();
+            $management->bulkLocations([$locationId], 'soft_hide', (int) $admin->id);
+
+            $submission = $this->db->table('location_submissions')->where('location_id', $locationId)->get()->getRowArray();
+            $this->assertSame('rejected', $submission['status']);
+
+            $management->bulkLocations([$locationId], 'restore', (int) $admin->id);
+            $submission = $this->db->table('location_submissions')->where('location_id', $locationId)->get()->getRowArray();
+            $this->assertSame('approved', $submission['status']);
+
+            $management->bulkLocations([$locationId], 'hard_delete', (int) $admin->id);
+            $this->assertNull($this->db->table('locations')->where('id', $locationId)->get()->getRowArray());
+        } finally {
+            $this->db->table('location_submissions')->where('location_id', $locationId)->delete();
+            $this->db->table('locations')->where('id', $locationId)->delete();
+        }
+    }
+
     public function testAdminLocationDirectoryOnlyIncludesApprovedNonOsmLocations(): void
     {
         $submitter = $this->createUser('location_list_submitter');
