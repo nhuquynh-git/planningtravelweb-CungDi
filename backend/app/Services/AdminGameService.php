@@ -120,7 +120,7 @@ class AdminGameService
                 $this->db->transBegin();
                 try {
                     $this->db->table('mini_games')->where('id', $id)->delete();
-                    $this->audit->record($adminId, 'hard_delete', 'mini_game', $id, ['name' => $game['name']]);
+                    $this->audit->record($adminId, 'delete', 'mini_game', $id, ['name' => $game['name'], 'bulk' => true]);
                     $this->db->transCommit();
                 } catch (\Throwable $e) {
                     $this->db->transRollback();

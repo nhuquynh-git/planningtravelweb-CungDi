@@ -97,7 +97,7 @@ class AdminManagementService
                 $plan = $this->db->table('plans')->select('id,status')->where('id', $id)->get()->getRowArray();
                 if ($plan === null || $plan['status'] === 'deleted' || $plan['status'] === 'hidden_by_admin') continue;
                 $adminPlans->hidePlan($id, $adminId, trim($reason));
-                $this->audit->record($adminId, 'bulk_hide', 'plan', $id);
+                $this->audit->record($adminId, 'hide', 'plan', $id, ['bulk' => true]);
             } elseif ($action === 'restore') {
                 $plan = $this->db->table('plans')->select('id,status')->where('id', $id)->get()->getRowArray();
                 if ($plan === null || $plan['status'] === 'deleted' || $plan['status'] !== 'hidden_by_admin') continue;
@@ -108,7 +108,7 @@ class AdminManagementService
                 $this->db->transBegin();
                 try {
                     $this->db->table('plans')->where('id', $id)->delete();
-                    $this->audit->record($adminId, 'hard_delete', 'plan', $id, ['title' => $plan['title']]);
+                    $this->audit->record($adminId, 'delete', 'plan', $id, ['title' => $plan['title'], 'bulk' => true]);
                     $this->db->transCommit();
                 } catch (\Throwable $e) {
                     $this->db->transRollback();
@@ -141,10 +141,10 @@ class AdminManagementService
                             'rejection_reason' => 'Ẩn bởi quản trị viên',
                             'updated_at' => date('Y-m-d H:i:s'),
                         ]);
-                    $this->audit->record($adminId, 'soft_hide', 'location', $id, ['name' => $location['name']]);
+                    $this->audit->record($adminId, 'hide', 'location', $id, ['name' => $location['name'], 'bulk' => true, 'mode' => 'soft']);
                 } else {
                     $this->db->table('locations')->where('id', $id)->delete();
-                    $this->audit->record($adminId, 'hard_delete', 'location', $id, ['name' => $location['name']]);
+                    $this->audit->record($adminId, 'delete', 'location', $id, ['name' => $location['name'], 'bulk' => true]);
                 }
                 $this->db->transCommit();
             } catch (\Throwable $e) {
@@ -543,7 +543,7 @@ class AdminManagementService
             if ($action === 'hard_delete') {
                 if (! $this->db->table('reports')->select('id')->where('id', $id)->get()->getRowArray()) continue;
                 $this->db->table('reports')->where('id', $id)->delete();
-                $this->audit->record($adminId, 'hard_delete', 'report', $id);
+                $this->audit->record($adminId, 'delete', 'report', $id, ['bulk' => true]);
             } else {
                 $report = $this->db->table('reports')->select('id,status')->where('id', $id)->get()->getRowArray();
                 if ($report === null || $report['status'] !== 'pending') continue;
@@ -575,7 +575,7 @@ class AdminManagementService
                 }
                 $this->db->transBegin();
                 try {
-                    $this->audit->record($adminId, 'hard_delete', 'user', $id);
+                    $this->audit->record($adminId, 'delete', 'user', $id, ['bulk' => true]);
                     if (! $this->db->table('users')->where('id', $id)->delete()) {
                         throw new \RuntimeException('Không thể xóa tài khoản khỏi cơ sở dữ liệu', 409);
                     }
