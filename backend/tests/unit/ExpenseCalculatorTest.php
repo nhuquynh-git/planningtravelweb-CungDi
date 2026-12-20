@@ -89,15 +89,14 @@ final class ExpenseCalculatorTest extends CIUnitTestCase
         $this->assertSame(1600000, $summary['actual_total_cost']);
         $this->assertSame(1600000, $summary['total_owed']);
 
-        // Đã thu: Item 10 = 100k (covers_other) + 100k (covered) + 100k (paid) = 300k;
-        // Item 11 = 200k*3 (short) + 300k (min(paid,owed) của advanced) = 900k -> Tổng collected = 1.200k.
-        $this->assertSame(1200000, $summary['collected']);
-        // Còn thiếu: 100k (unpaid) + 100k*3 (short) = 400k.
-        $this->assertSame(400000, $summary['outstanding']);
+        // Đã thu: Item 10 = 300k; Item 11 = 200k*3 (short) + 600k ứng trước = 1.200k.
+        $this->assertSame(1500000, $summary['collected']);
+        // Còn thiếu: 100k (unpaid) ở Item 10.
+        $this->assertSame(100000, $summary['outstanding']);
         // Bất biến kế toán: collected + outstanding === total_owed.
         $this->assertSame($summary['total_owed'], $summary['collected'] + $summary['outstanding']);
-        // Phần dư ứng trước tách riêng sang refund_due_total (không tính vào collected, không cấn trừ outstanding).
-        $this->assertSame(300000, $summary['refund_due_total']);
+        // Ứng trước đúng phần còn thiếu nên không có dư.
+        $this->assertSame(0, $summary['refund_due_total']);
         // Tổng thực chi raw = 200+0+100+0 + 200+200+200+600 = 1.500k.
         $this->assertSame(1500000, $summary['total_paid_raw']);
 
@@ -106,11 +105,11 @@ final class ExpenseCalculatorTest extends CIUnitTestCase
         $this->assertSame(400000, $result['member_summaries'][1]['paid']);
         $this->assertSame(100000, $result['member_summaries'][1]['outstanding']);
         $this->assertSame(-100000, $result['member_summaries'][1]['net_balance']);
-        // M4: paid = 0 + 600k = 600k, outstanding = 100k, refund_due = 300k, net = +200k
+        // M4: paid = 600k; còn thiếu 100k ở Item 10, không có dư.
         $this->assertSame(600000, $result['member_summaries'][4]['paid']);
         $this->assertSame(100000, $result['member_summaries'][4]['outstanding']);
-        $this->assertSame(300000, $result['member_summaries'][4]['refund_due']);
-        $this->assertSame(200000, $result['member_summaries'][4]['net_balance']);
+        $this->assertSame(0, $result['member_summaries'][4]['refund_due']);
+        $this->assertSame(-100000, $result['member_summaries'][4]['net_balance']);
     }
 
     public function testSummarizeKeepsFormerMembersHistoricalTotalsAndCountsOnlyActiveMembers(): void
@@ -139,9 +138,9 @@ final class ExpenseCalculatorTest extends CIUnitTestCase
         // Giữ nguyên số liệu lịch sử của thành viên left/removed trong toàn bộ tổng thực tế.
         $this->assertSame(300000, $summary['actual_total_cost']);
         $this->assertSame(300000, $summary['total_owed']);
-        $this->assertSame(240000, $summary['collected']);   // 100k + 40k + 100k
-        $this->assertSame(60000, $summary['outstanding']);  // 60k từ thành viên left (short)
-        $this->assertSame(50000, $summary['refund_due_total']); // 50k ứng trước từ thành viên removed
+        $this->assertSame(290000, $summary['collected']);   // 100k + 40k + 150k ứng trước
+        $this->assertSame(10000, $summary['outstanding']);  // còn thiếu 10k
+        $this->assertSame(0, $summary['refund_due_total']);
         $this->assertSame($summary['total_owed'], $summary['collected'] + $summary['outstanding']);
     }
 }

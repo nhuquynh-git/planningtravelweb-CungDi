@@ -225,6 +225,10 @@
 .route-location-search { display: flex; align-items: center; gap: 9px; margin-bottom: 14px; padding: 4px 5px 4px 12px; border: 1px solid var(--cd-border); border-radius: var(--cd-radius); color: var(--cd-muted); }
 .route-location-search:focus-within { border-color: var(--cd-teal); box-shadow: 0 0 0 3px rgba(14,107,115,.12); }
 .route-location-search input { flex: 1; min-width: 0; min-height: 38px; border: 0; outline: 0; background: transparent; color: var(--cd-ink); font: inherit; font-size: 13px; }
+.recent-location-searches { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: -4px 0 14px; color: var(--cd-muted); font-size: 11px; }
+.recent-location-searches > span { font-weight: 700; }
+.recent-location-searches button { min-height: 28px; max-width: 180px; overflow: hidden; padding: 0 9px; border: 1px solid var(--cd-border); border-radius: 999px; background: #fff; color: var(--cd-teal); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
+.recent-location-searches button:hover { border-color: var(--cd-teal); background: #f1f8f8; }
 .route-location-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 16px; align-items: start; }
 .route-location-result-heading { display: flex; justify-content: space-between; gap: 10px; margin-bottom: 9px; color: var(--cd-ink); font-size: 12px; }
 .route-location-result-heading span { color: var(--cd-muted); font-weight: 400; }
