@@ -47,4 +47,4 @@ RUN sed -i 's/\r$//' /usr/local/bin/entrypoint.sh \
 EXPOSE 80
 
 ENTRYPOINT ["/usr/local/bin/entrypoint.sh"]
-CMD ["php", "-S", "0.0.0.0:80", "-t", "public", "public/index.php"]
+CMD ["php", "-S", "0.0.0.0:80", "-t", "public", "public/router.php"]
