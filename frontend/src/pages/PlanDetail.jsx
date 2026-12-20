@@ -16,6 +16,7 @@ import {
   VISIBILITY_LABELS, MEMBER_ROLE_LABELS, PLAN_TIER_LABELS, formatVnd,
 } from '../constants/labels';
 import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
+import { getRecentLocationSearches, rememberLocationSearch } from '../utils/recentLocationSearches';
 import { locationImageUrl } from './locationUtils';
 
 function formatDistanceMeters(meters) {
@@ -677,7 +678,11 @@ export default function PlanDetail() {
                       <tr key={item.id}>
                         <td>{index + 1}</td>
                         <td>{item.location_name}</td>
-                        <td>{CATEGORY_LABELS[item.category] || item.category}</td>
+                        <td>
+                          {(item.categories?.length ? item.categories : [item.category])
+                            .map((category) => CATEGORY_LABELS[category] || category)
+                            .join(', ')}
+                        </td>
                         <td><strong>{formatVnd((item.estimated_cost ?? 0) * activeMemberCount)}</strong></td>
                         <td><strong>{formatVnd(item.estimated_cost ?? 0)}</strong></td>
                       </tr>
@@ -1104,6 +1109,7 @@ function PlanComments({ planId, isAuthenticated, currentPath, count, onCountChan
 function LocationPicker({ route, onClose, onAdded }) {
   const [source, setSource] = useState('public');
   const [query, setQuery] = useState('');
+  const [recentSearches, setRecentSearches] = useState(() => getRecentLocationSearches());
   const [results, setResults] = useState([]);
   const [selected, setSelected] = useState(null);
   const [form, setForm] = useState({
@@ -1117,15 +1123,19 @@ function LocationPicker({ route, onClose, onAdded }) {
     category: 'an_uong', estimated_cost: '', travel_mode: 'motorbike', note: '',
   });
 
-  const search = async (activeSource = source) => {
+  const search = async (activeSource = source, cleanedOverride = null) => {
+    const cleanedQuery = (cleanedOverride ?? query).trim();
     setLoading(true);
     setError('');
     try {
       if (activeSource === 'public') {
-        const data = await locationService.directory({ q: query.trim(), page: 1, per_page: 12, sort: 'rating' });
+        const data = await locationService.directory({ q: cleanedQuery, page: 1, per_page: 12, sort: 'rating' });
         setResults(data.locations ?? []);
       } else {
-        setResults(await locationService.search(query));
+        setResults(await locationService.search(cleanedQuery));
+      }
+      if (cleanedQuery) {
+        setRecentSearches(rememberLocationSearch(cleanedQuery));
       }
     } catch (err) {
       setError(err.message);
@@ -1185,6 +1195,23 @@ function LocationPicker({ route, onClose, onAdded }) {
           {loading ? 'Đang tìm...' : 'Tìm kiếm'}
         </button>
       </form>
+      {recentSearches.length > 0 && (
+        <div className="recent-location-searches" aria-label="Tên địa điểm đã tìm gần đây">
+          <span>Tìm gần đây:</span>
+          {recentSearches.map((name) => (
+            <button
+              type="button"
+              key={name}
+              onClick={() => {
+                setQuery(name);
+                search(source, name);
+              }}
+            >
+              {name}
+            </button>
+          ))}
+        </div>
+      )}
       {error && <div className="inline-error" role="alert">{error}</div>}
       <div className="route-location-layout">
         <section className="route-location-results" aria-label="Kết quả địa điểm">

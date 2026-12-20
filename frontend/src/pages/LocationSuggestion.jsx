@@ -4,6 +4,7 @@ import { LoadingStatus } from '../components';
 import SubmissionPhoto from '../components/SubmissionPhoto';
 import Icon from '../components/Icons';
 import { locationService } from '../services/locationService';
+import { getRecentLocationSearches, rememberLocationSearch } from '../utils/recentLocationSearches';
 import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
 import { locationTypeLabel } from './locationUtils';
 import { parseCoordinatePair } from './coordinateUtils';
@@ -55,6 +56,7 @@ function SuggestionForm({ context, lockedLocation = false }) {
   const [location, setLocation] = useState(context?.location ?? null);
   const [inputMethod, setInputMethod] = useState(context?.location?.provider === 'manual' ? 'manual' : 'osm');
   const [query, setQuery] = useState('');
+  const [recentSearches, setRecentSearches] = useState(() => getRecentLocationSearches());
   const [searchResults, setSearchResults] = useState([]);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchError, setSearchError] = useState('');
@@ -76,13 +78,15 @@ function SuggestionForm({ context, lockedLocation = false }) {
 
   const searchLocations = async (event) => {
     event.preventDefault();
+    const cleanedQuery = query.trim();
     setSearchBusy(true);
     setSearchError('');
     setSearchResults([]);
     setLocation(null);
     try {
-      const results = await locationService.search(query.trim());
+      const results = await locationService.search(cleanedQuery);
       setSearchResults(results);
+      if (cleanedQuery) setRecentSearches(rememberLocationSearch(cleanedQuery));
       if (results.length === 0) setSearchError('Không tìm thấy vị trí. Thử tên khu vực hoặc địa chỉ khác.');
     } catch (searchRequestError) {
       setSearchError(searchRequestError.message);
@@ -215,7 +219,36 @@ function SuggestionForm({ context, lockedLocation = false }) {
                   </div>
                   <small className="location-form-hint">Tìm kiếm chỉ chạy khi bạn bấm nút, không tự gửi theo từng ký tự.</small>
                 </form>
-              ) : (
+              ) : null}
+              {inputMethod === 'osm' && recentSearches.length > 0 && (
+                <div className="recent-location-searches" aria-label="Tên địa điểm đã tìm gần đây">
+                  <span>Tìm gần đây:</span>
+                  {recentSearches.map((name) => (
+                    <button
+                      type="button"
+                      key={name}
+                      onClick={() => {
+                        setQuery(name);
+                        setSearchBusy(true);
+                        setSearchError('');
+                        setSearchResults([]);
+                        setLocation(null);
+                        locationService.search(name)
+                          .then((results) => {
+                            setSearchResults(results);
+                            if (results.length === 0) setSearchError('Không tìm thấy vị trí. Thử tên khu vực hoặc địa chỉ khác.');
+                            setRecentSearches(rememberLocationSearch(name));
+                          })
+                          .catch((searchRequestError) => setSearchError(searchRequestError.message))
+                          .finally(() => setSearchBusy(false));
+                      }}
+                    >
+                      {name}
+                    </button>
+                  ))}
+                </div>
+              )}
+              {inputMethod === 'manual' && (
                 <form className="location-coordinate-form" onSubmit={confirmCoordinates}>
                   <label className="field">
                     <span>Tọa độ (vĩ độ, kinh độ) *</span>
