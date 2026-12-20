@@ -176,6 +176,26 @@ final class AdminConsoleServiceTest extends DatabaseTestCase
         $locationId = $this->createSubmittedLocation((int) $submitter->id, 'manual', 'approved');
 
         try {
+            $this->db->table('location_reviews')->insert([
+                'user_id' => (int) $submitter->id,
+                'location_id' => $locationId,
+                'rating' => 5,
+                'comment' => 'Đánh giá thử',
+                'status' => 'visible',
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            $this->db->table('affiliate_links')->insert([
+                'location_id' => $locationId,
+                'mini_game_id' => null,
+                'provider' => 'test',
+                'link_type' => 'hotel',
+                'title' => 'Liên kết thử',
+                'url' => 'https://example.test',
+                'active' => 1,
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
             $management = new AdminManagementService();
             $management->bulkLocations([$locationId], 'soft_hide', (int) $admin->id);
 

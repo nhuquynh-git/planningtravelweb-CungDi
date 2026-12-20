@@ -154,10 +154,15 @@ class AdminManagementService
                         ]);
                     $this->audit->record($adminId, 'restore', 'location', $id, ['name' => $location['name'], 'bulk' => true]);
                 } else {
-                    if ($this->db->tableExists('location_items')) {
-                        $this->db->table('location_items')->where('location_id', $id)->delete();
+                    $this->deleteLocationRelatedRows($id);
+                    $deleted = $this->db->table('locations')->where('id', $id)->delete();
+                    if (! $deleted) {
+                        throw new \RuntimeException('Không thể xóa địa điểm khỏi cơ sở dữ liệu', 409);
                     }
-                    $this->db->table('locations')->where('id', $id)->delete();
+                    $remaining = $this->db->table('locations')->select('id')->where('id', $id)->get()->getRowArray();
+                    if ($remaining !== null) {
+                        throw new \RuntimeException('Địa điểm vẫn còn trong cơ sở dữ liệu sau khi xóa', 409);
+                    }
                     $this->audit->record($adminId, 'delete', 'location', $id, ['name' => $location['name'], 'bulk' => true]);
                 }
                 $this->db->transCommit();
@@ -649,6 +654,38 @@ class AdminManagementService
     private function findUserOrNull(int $userId): ?\CodeIgniter\Shield\Entities\User
     {
         return model(\CodeIgniter\Shield\Models\UserModel::class)->findById($userId);
+    }
+
+    private function deleteLocationRelatedRows(int $locationId): void
+    {
+        foreach (['location_items', 'location_reviews', 'location_submissions', 'affiliate_links'] as $table) {
+            if (! $this->db->tableExists($table) || ! $this->db->fieldExists('location_id', $table)) continue;
+            $this->db->table($table)->where('location_id', $locationId)->delete();
+        }
+
+        $rows = $this->db->query(
+            "SELECT kcu.TABLE_NAME AS table_name, kcu.COLUMN_NAME AS column_name, rc.DELETE_RULE AS delete_rule
+             FROM information_schema.REFERENTIAL_CONSTRAINTS rc
+             JOIN information_schema.KEY_COLUMN_USAGE kcu
+               ON kcu.CONSTRAINT_SCHEMA = rc.CONSTRAINT_SCHEMA
+              AND kcu.CONSTRAINT_NAME = rc.CONSTRAINT_NAME
+             WHERE rc.CONSTRAINT_SCHEMA = DATABASE()
+               AND kcu.REFERENCED_TABLE_NAME = 'locations'
+               AND kcu.REFERENCED_COLUMN_NAME = 'id'"
+        )->getResultArray();
+
+        foreach ($rows as $row) {
+            $table = (string) $row['table_name'];
+            $column = (string) $row['column_name'];
+            $deleteRule = strtoupper((string) $row['delete_rule']);
+            if ($table === 'locations' || ! $this->db->tableExists($table) || ! $this->db->fieldExists($column, $table)) continue;
+
+            if ($deleteRule === 'SET NULL') {
+                $this->db->table($table)->where($column, $locationId)->update([$column => null]);
+            } else {
+                $this->db->table($table)->where($column, $locationId)->delete();
+            }
+        }
     }
 
     private function deleteUserRelatedRows(int $userId): void
