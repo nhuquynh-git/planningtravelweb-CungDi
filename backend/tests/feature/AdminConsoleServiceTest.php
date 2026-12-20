@@ -120,6 +120,54 @@ final class AdminConsoleServiceTest extends DatabaseTestCase
         $this->assertSame([], $listed[0]['groups']);
     }
 
+    public function testBulkPlanActionsHandleMixedActiveAndHiddenPlans(): void
+    {
+        $owner = $this->createUser('bulk_plan_owner');
+        $admin = $this->createUser('bulk_plan_admin');
+        $admin->addGroup('admin');
+        $planService = new \App\Services\PlanService();
+
+        $active = $planService->create((int) $owner->id, [
+            'title' => 'Plan đang hoạt động',
+            'destination' => 'Đà Lạt',
+            'type' => 'culture',
+            'visibility' => 'private',
+        ]);
+        $hidden = $planService->create((int) $owner->id, [
+            'title' => 'Plan đã ẩn',
+            'destination' => 'Huế',
+            'type' => 'culture',
+            'visibility' => 'private',
+        ]);
+        (new \App\Services\AdminPlanService())->hidePlan((int) $hidden['id'], (int) $admin->id, 'Đã ẩn trước');
+
+        $management = new AdminManagementService();
+        $management->bulkPlans([(int) $active['id'], (int) $hidden['id']], 'hide', 'Lý do hàng loạt', (int) $admin->id);
+
+        $statuses = $this->db->table('plans')->select('id,status')->whereIn('id', [(int) $active['id'], (int) $hidden['id']])->get()->getResultArray();
+        $this->assertSame(['hidden_by_admin', 'hidden_by_admin'], array_column($statuses, 'status'));
+
+        $management->bulkPlans([(int) $active['id'], (int) $hidden['id']], 'restore', '', (int) $admin->id);
+        $statuses = $this->db->table('plans')->select('id,status')->whereIn('id', [(int) $active['id'], (int) $hidden['id']])->get()->getResultArray();
+        $this->assertSame(['active', 'active'], array_column($statuses, 'status'));
+    }
+
+    public function testBulkUserActionsHandleMixedBannedAndActiveUsers(): void
+    {
+        $active = $this->createUser('bulk_user_active');
+        $banned = $this->createUser('bulk_user_banned');
+        $admin = $this->createUser('bulk_user_admin');
+        $admin->addGroup('admin');
+        $banned->ban('Đã khóa trước');
+        $management = new AdminManagementService();
+
+        $management->bulkUsers([(int) $active->id, (int) $banned->id], 'suspend', 'Khóa hàng loạt', (int) $admin->id, false);
+        $management->bulkUsers([(int) $active->id, (int) $banned->id], 'restore', '', (int) $admin->id, false);
+
+        $statuses = $this->db->table('users')->select('id,status')->whereIn('id', [(int) $active->id, (int) $banned->id])->get()->getResultArray();
+        $this->assertSame(['active', 'active'], array_column($statuses, 'status'));
+    }
+
     public function testAdminLocationDirectoryOnlyIncludesApprovedNonOsmLocations(): void
     {
         $submitter = $this->createUser('location_list_submitter');

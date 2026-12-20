@@ -94,17 +94,17 @@ class AdminManagementService
         $adminPlans = new AdminPlanService();
         foreach ($ids as $id) {
             if ($action === 'hide') {
-                try {
-                    $adminPlans->hidePlan($id, $adminId, trim($reason));
-                    $this->audit->record($adminId, 'bulk_hide', 'plan', $id);
-                } catch (\RuntimeException $e) {
-                    if ($e->getCode() !== 409) throw $e;
-                }
+                $plan = $this->db->table('plans')->select('id,status')->where('id', $id)->get()->getRowArray();
+                if ($plan === null || $plan['status'] === 'deleted' || $plan['status'] === 'hidden_by_admin') continue;
+                $adminPlans->hidePlan($id, $adminId, trim($reason));
+                $this->audit->record($adminId, 'bulk_hide', 'plan', $id);
             } elseif ($action === 'restore') {
+                $plan = $this->db->table('plans')->select('id,status')->where('id', $id)->get()->getRowArray();
+                if ($plan === null || $plan['status'] === 'deleted' || $plan['status'] !== 'hidden_by_admin') continue;
                 $adminPlans->restorePlan($id);
             } else {
                 $plan = $this->db->table('plans')->select('id,title')->where('id', $id)->get()->getRowArray();
-                if ($plan === null) throw new \RuntimeException('Không tìm thấy plan', 404);
+                if ($plan === null) continue;
                 $this->db->transBegin();
                 try {
                     $this->db->table('plans')->where('id', $id)->delete();
@@ -112,6 +112,10 @@ class AdminManagementService
                     $this->db->transCommit();
                 } catch (\Throwable $e) {
                     $this->db->transRollback();
+                    if (stripos($e->getMessage(), 'foreign key') !== false
+                        || stripos($e->getMessage(), 'constraint') !== false) {
+                        throw new \RuntimeException('Plan còn dữ liệu liên quan, không thể xóa cứng', 409);
+                    }
                     throw $e;
                 }
             }
@@ -125,7 +129,7 @@ class AdminManagementService
         }
         foreach ($ids as $id) {
             $location = $this->db->table('locations')->select('id,name')->where('id', $id)->get()->getRowArray();
-            if ($location === null) throw new \RuntimeException('Không tìm thấy địa điểm', 404);
+            if ($location === null) continue;
             $this->db->transBegin();
             try {
                 if ($action === 'soft_hide') {
@@ -145,6 +149,10 @@ class AdminManagementService
                 $this->db->transCommit();
             } catch (\Throwable $e) {
                 $this->db->transRollback();
+                if (stripos($e->getMessage(), 'foreign key') !== false
+                    || stripos($e->getMessage(), 'constraint') !== false) {
+                    throw new \RuntimeException('Địa điểm còn dữ liệu liên quan, không thể xóa cứng', 409);
+                }
                 throw $e;
             }
         }
@@ -398,7 +406,10 @@ class AdminManagementService
             }
 
             if ($report['reported_plan_id'] !== null && $action === 'hide') {
-                (new PlanService())->adminHide((int) $report['reported_plan_id'], $adminId, $note);
+                $plan = $this->db->table('plans')->select('status')->where('id', (int) $report['reported_plan_id'])->get()->getRowArray();
+                if ($plan !== null && $plan['status'] !== 'deleted' && $plan['status'] !== 'hidden_by_admin') {
+                    (new PlanService())->adminHide((int) $report['reported_plan_id'], $adminId, $note);
+                }
             } elseif ($report['reported_comment_id'] !== null && $action === 'hide') {
                 $comment = $this->db->table('plan_comments')
                     ->where('id', (int) $report['reported_comment_id'])
@@ -530,9 +541,12 @@ class AdminManagementService
         }
         foreach ($ids as $id) {
             if ($action === 'hard_delete') {
+                if (! $this->db->table('reports')->select('id')->where('id', $id)->get()->getRowArray()) continue;
                 $this->db->table('reports')->where('id', $id)->delete();
                 $this->audit->record($adminId, 'hard_delete', 'report', $id);
             } else {
+                $report = $this->db->table('reports')->select('id,status')->where('id', $id)->get()->getRowArray();
+                if ($report === null || $report['status'] !== 'pending') continue;
                 $this->resolveReport($id, $adminId, $action, trim($note));
             }
         }
@@ -545,13 +559,19 @@ class AdminManagementService
         }
         foreach ($ids as $id) {
             if ($action === 'suspend') {
+                if ($id === $adminId) continue;
+                $user = $this->findUserOrNull($id);
+                if ($user === null || $user->inGroup('superadmin') || ($user->inGroup('admin') && ! $actorIsSuperadmin) || $user->isBanned()) continue;
                 $this->suspendUser($id, $adminId, trim($reason), $actorIsSuperadmin);
             } elseif ($action === 'restore') {
+                $user = $this->findUserOrNull($id);
+                if ($user === null || $user->inGroup('superadmin') || ($user->inGroup('admin') && ! $actorIsSuperadmin) || ! $user->isBanned()) continue;
                 $this->restoreUser($id, $adminId, $actorIsSuperadmin);
             } else {
-                $user = $this->findUser($id);
+                $user = $this->findUserOrNull($id);
+                if ($user === null) continue;
                 if ($user->inGroup('superadmin') || ($user->inGroup('admin') && ! $actorIsSuperadmin)) {
-                    throw new \RuntimeException('Không được xóa tài khoản quản trị này', 403);
+                    continue;
                 }
                 $this->db->transBegin();
                 try {
@@ -609,6 +629,11 @@ class AdminManagementService
         }
 
         return $user;
+    }
+
+    private function findUserOrNull(int $userId): ?\CodeIgniter\Shield\Entities\User
+    {
+        return model(\CodeIgniter\Shield\Models\UserModel::class)->findById($userId);
     }
 
     /** @return array{0:int,1:int} */
