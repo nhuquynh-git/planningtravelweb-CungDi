@@ -108,6 +108,30 @@ class AdminGameService
         }
     }
 
+    public function bulkCatalog(array $ids, string $action, int $adminId): void
+    {
+        if (! in_array($action, ['publish', 'unpublish', 'hard_delete'], true)) {
+            throw new \RuntimeException('Thao tác mini game không hợp lệ', 422);
+        }
+        foreach ($ids as $id) {
+            if ($action === 'hard_delete') {
+                $game = $this->db->table('mini_games')->select('id,name')->where('id', $id)->get()->getRowArray();
+                if ($game === null) throw new \RuntimeException('Không tìm thấy mini game', 404);
+                $this->db->transBegin();
+                try {
+                    $this->db->table('mini_games')->where('id', $id)->delete();
+                    $this->audit->record($adminId, 'hard_delete', 'mini_game', $id, ['name' => $game['name']]);
+                    $this->db->transCommit();
+                } catch (\Throwable $e) {
+                    $this->db->transRollback();
+                    throw $e;
+                }
+            } else {
+                $this->setPublished($id, $adminId, $action === 'publish');
+            }
+        }
+    }
+
     public function setPublished(int $gameId, int $adminId, bool $published): void
     {
         $game = $this->db->table('mini_games')->where('id', $gameId)->get()->getRowArray();

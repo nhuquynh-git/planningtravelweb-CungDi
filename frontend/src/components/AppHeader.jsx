@@ -2,8 +2,6 @@ import { useEffect, useState } from 'react';
 import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { notificationService } from '../services/notificationService';
-import { adminLocationService } from '../services/adminLocationService';
-import { creditService } from '../services/creditService';
 import Icon from './Icons';
 
 const TABS = [
@@ -21,8 +19,6 @@ export default function AppHeader() {
   const [menuOpen, setMenuOpen] = useState(false);
   const [userOpen, setUserOpen] = useState(false);
   const [unread, setUnread] = useState(0);
-  const [adminQueues, setAdminQueues] = useState({ userId: null, locations: 0, credits: 0 });
-  const isAdmin = user?.groups?.some((group) => ['admin', 'superadmin'].includes(group));
   const initials = (user?.username || user?.email || 'U').slice(0, 1).toUpperCase();
 
   useEffect(() => {
@@ -43,33 +39,6 @@ export default function AppHeader() {
       window.removeEventListener('notifications:changed', refresh);
     };
   }, [isAuthenticated, location.pathname]);
-
-  useEffect(() => {
-    if (!isAuthenticated || !isAdmin) {
-      return undefined;
-    }
-    let active = true;
-    const refresh = () => {
-      Promise.all([
-        adminLocationService.pendingCounts(),
-        creditService.adminOrders({ status: 'pending_review', per_page: 1 }),
-      ]).then(([locations, orders]) => {
-        if (active) {
-          setAdminQueues({
-            userId: user.id,
-            locations: Number(locations.submissions || 0) + Number(locations.reviews || 0),
-            credits: Number(orders.pagination?.total || 0),
-          });
-        }
-      }).catch(() => { /* Không chặn menu khi không tải được số hàng đợi. */ });
-    };
-    refresh();
-    window.addEventListener('admin-queues:changed', refresh);
-    return () => {
-      active = false;
-      window.removeEventListener('admin-queues:changed', refresh);
-    };
-  }, [isAuthenticated, isAdmin, location.pathname, user?.id]);
 
   const handleLogout = async () => {
     setUserOpen(false);
@@ -130,14 +99,6 @@ export default function AppHeader() {
                     <>
                       <button type="button" onClick={() => { setUserOpen(false); navigate('/admin'); }}>
                         <Icon name="users" size={18} /> Trang quản trị
-                      </button>
-                      <button type="button" onClick={() => { setUserOpen(false); navigate('/admin/locations'); }}>
-                        <Icon name="check" size={18} /> Duyệt địa điểm
-                        {adminQueues.userId === user?.id && adminQueues.locations > 0 && <span className="admin-queue-badge" role="status" aria-atomic="true" aria-label={`${adminQueues.locations} mục chờ duyệt`}>{adminQueues.locations > 99 ? '99+' : adminQueues.locations}</span>}
-                      </button>
-                      <button type="button" onClick={() => { setUserOpen(false); navigate('/admin/credit-orders'); }}>
-                        <Icon name="wallet" size={18} /> Đối soát lượt Premium
-                        {adminQueues.userId === user?.id && adminQueues.credits > 0 && <span className="admin-queue-badge" role="status" aria-atomic="true" aria-label={`${adminQueues.credits} đơn chờ đối soát`}>{adminQueues.credits > 99 ? '99+' : adminQueues.credits}</span>}
                       </button>
                     </>
                   )}

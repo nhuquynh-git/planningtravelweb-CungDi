@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate } from 'react-router-dom';
 import Icon from '../components/Icons';
-import { AffiliateSection, LoadingStatus, EmptyState } from '../components';
+import { AffiliateSection, LoadingStatus, EmptyState, Pagination } from '../components';
 import { API_ORIGIN } from '../services/apiConfig';
 import { miniGameService } from '../services/miniGameService';
 
@@ -24,6 +24,8 @@ export default function MiniGames() {
   const navigate = useNavigate();
   const [filters, setFilters] = useState(initial);
   const [games, setGames] = useState([]);
+  const [page, setPage] = useState(1);
+  const [pagination, setPagination] = useState({ page: 1, per_page: 12, total: 0, pages: 0 });
   const [affiliates, setAffiliates] = useState([]);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
@@ -31,15 +33,22 @@ export default function MiniGames() {
 
   useEffect(() => {
     let alive = true;
-    Promise.all([miniGameService.list(filters), miniGameService.affiliates()])
-      .then(([rows, ads]) => { if (alive) { setGames(rows); setAffiliates(ads); } })
+    Promise.all([miniGameService.list({ ...filters, page, per_page: 12 }), miniGameService.affiliates()])
+      .then(([result, ads]) => {
+        if (alive) {
+          setGames(result.games ?? []);
+          setPagination(result.pagination ?? { page: 1, per_page: 12, total: 0, pages: 0 });
+          setAffiliates(ads);
+        }
+      })
       .catch((err) => { if (alive) setError(err.message); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [filters]);
+  }, [filters, page]);
 
   const set = (key, value) => {
     setLoading(true);
+    setPage(1);
     setFilters((prev) => ({ ...prev, [key]: value }));
   };
   const pickRandom = async () => {
@@ -73,12 +82,12 @@ export default function MiniGames() {
         <ChipFilter label="Dụng cụ cần có" options={EQUIPMENT} value={filters.equipment} onChange={(v) => set('equipment', v)} />
         <ChipFilter label="Chơi ở đâu" options={SETTINGS} value={filters.setting} onChange={(v) => set('setting', v)} />
         <div className="filter-actions">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setLoading(true); setFilters(initial); }}>Xóa bộ lọc</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setLoading(true); setPage(1); setFilters(initial); }}>Xóa bộ lọc</button>
           <button type="button" className="btn btn-primary btn-sm" onClick={pickRandom}><Icon name="game" size={16} /> Chọn ngẫu nhiên</button>
         </div>
       </section>
 
-      <h3 className="game-count">{games.length} trò phù hợp</h3>
+      <h3 className="game-count">{pagination.total} trò phù hợp</h3>
       {loading && <LoadingStatus label="Đang tải mini game..." />}
       {!loading && games.length === 0 && <EmptyState title="Không có trò phù hợp" message="Thử đổi bộ lọc hoặc xóa lọc." />}
       <div className="game-grid">
@@ -92,6 +101,10 @@ export default function MiniGames() {
                 {coverUrl ? <img src={coverUrl} alt="" loading="lazy" /> : <span>ẢNH</span>}
                 <span className="game-badge">{(game.tags ?? []).find((t) => t.tag_type === 'equipment')?.value || '—'}</span>
               </div>
+
+              {pagination.pages > 1 && (
+                <Pagination pagination={{ ...pagination, pages: pagination.pages }} onChange={setPage} />
+              )}
               <div className="game-body">
                 <strong>{game.name}</strong>
                 <p className="game-player-count">{game.min_players}–{game.max_players} người</p>

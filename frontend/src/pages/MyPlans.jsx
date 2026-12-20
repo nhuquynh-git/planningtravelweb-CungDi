@@ -1,7 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icons';
-import { EmptyState, LoadingStatus, Modal, PlanCard } from '../components';
+import { EmptyState, LoadingStatus, Modal, PlanCard, Pagination } from '../components';
 import { planService } from '../services/planService';
 import { PLAN_MEMBER_STATUS_LABELS, VISIBILITY_LABELS } from '../constants/labels';
 import './MyPlans.css';
@@ -19,6 +19,8 @@ export default function MyPlans() {
   const initialInvite = (searchParams.get('invite') || '').trim().toUpperCase();
   const [plans, setPlans] = useState(EMPTY_PLANS);
   const [activeTab, setActiveTab] = useState(initialInvite ? 'joined' : 'created');
+  const [tabPages, setTabPages] = useState({ created: 1, joined: 1, saved: 1 });
+  const [pagination, setPagination] = useState({});
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [notice, setNotice] = useState('');
@@ -32,11 +34,13 @@ export default function MyPlans() {
   const [invitePreview, setInvitePreview] = useState(null);
   const [inviteError, setInviteError] = useState('');
 
-  const load = async () => {
+  const load = async (tab = activeTab, page = tabPages[tab]) => {
     setLoading(true);
     setError('');
     try {
-      setPlans({ ...EMPTY_PLANS, ...await planService.mine() });
+      const result = await planService.mine({ tab, page, per_page: 12 });
+      setPlans({ ...EMPTY_PLANS, ...result });
+      setPagination(result.pagination || {});
     } catch (err) {
       setError(err.message);
     } finally {
@@ -46,12 +50,12 @@ export default function MyPlans() {
 
   useEffect(() => {
     let active = true;
-    planService.mine()
-      .then((result) => { if (active) setPlans({ ...EMPTY_PLANS, ...result }); })
+    planService.mine({ tab: activeTab, page: tabPages[activeTab], per_page: 12 })
+      .then((result) => { if (active) { setPlans({ ...EMPTY_PLANS, ...result }); setPagination(result.pagination || {}); } })
       .catch((err) => { if (active) setError(err.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [activeTab, tabPages]);
 
   useEffect(() => {
     const inviteParam = (searchParams.get('invite') || '').trim().toUpperCase();
@@ -171,6 +175,10 @@ export default function MyPlans() {
     () => setToDelete(null),
     'Đã xóa plan.',
   );
+
+  const goToPage = (targetPage) => {
+    setTabPages((current) => ({ ...current, [activeTab]: targetPage }));
+  };
 
   const tabCounts = {
     created: plans.created.length,
@@ -305,6 +313,9 @@ export default function MyPlans() {
                   </div>
                 </section>
               )}
+              {pagination.created?.pages > 1 && (
+                <Pagination pagination={pagination.created} onChange={goToPage} />
+              )}
             </>
           )}
 
@@ -354,6 +365,9 @@ export default function MyPlans() {
                   </div>
                 </section>
               )}
+              {pagination.joined?.pages > 1 && (
+                <Pagination pagination={pagination.joined} onChange={goToPage} />
+              )}
             </div>
           )}
 
@@ -384,6 +398,9 @@ export default function MyPlans() {
                     </article>
                   ))}
                 </div>
+              )}
+              {pagination.saved?.pages > 1 && (
+                <Pagination pagination={pagination.saved} onChange={goToPage} />
               )}
             </>
           )}

@@ -86,6 +86,70 @@ class AdminManagementService
         return ['items' => $rows, 'pagination' => $this->paginationResult($page, $perPage, (int) $total)];
     }
 
+    public function bulkPlans(array $ids, string $action, string $reason, int $adminId): void
+    {
+        if (! in_array($action, ['hide', 'restore', 'hard_delete'], true)) {
+            throw new \RuntimeException('Thao tác plan không hợp lệ', 422);
+        }
+        $adminPlans = new AdminPlanService();
+        foreach ($ids as $id) {
+            if ($action === 'hide') {
+                try {
+                    $adminPlans->hidePlan($id, $adminId, trim($reason));
+                    $this->audit->record($adminId, 'bulk_hide', 'plan', $id);
+                } catch (\RuntimeException $e) {
+                    if ($e->getCode() !== 409) throw $e;
+                }
+            } elseif ($action === 'restore') {
+                $adminPlans->restorePlan($id);
+            } else {
+                $plan = $this->db->table('plans')->select('id,title')->where('id', $id)->get()->getRowArray();
+                if ($plan === null) throw new \RuntimeException('Không tìm thấy plan', 404);
+                $this->db->transBegin();
+                try {
+                    $this->db->table('plans')->where('id', $id)->delete();
+                    $this->audit->record($adminId, 'hard_delete', 'plan', $id, ['title' => $plan['title']]);
+                    $this->db->transCommit();
+                } catch (\Throwable $e) {
+                    $this->db->transRollback();
+                    throw $e;
+                }
+            }
+        }
+    }
+
+    public function bulkLocations(array $ids, string $action, int $adminId): void
+    {
+        if (! in_array($action, ['soft_hide', 'hard_delete'], true)) {
+            throw new \RuntimeException('Thao tác địa điểm không hợp lệ', 422);
+        }
+        foreach ($ids as $id) {
+            $location = $this->db->table('locations')->select('id,name')->where('id', $id)->get()->getRowArray();
+            if ($location === null) throw new \RuntimeException('Không tìm thấy địa điểm', 404);
+            $this->db->transBegin();
+            try {
+                if ($action === 'soft_hide') {
+                    $this->db->table('location_submissions')->where('location_id', $id)
+                        ->where('status', 'approved')->update([
+                            'status' => 'rejected',
+                            'reviewed_by_user_id' => $adminId,
+                            'reviewed_at' => date('Y-m-d H:i:s'),
+                            'rejection_reason' => 'Ẩn bởi quản trị viên',
+                            'updated_at' => date('Y-m-d H:i:s'),
+                        ]);
+                    $this->audit->record($adminId, 'soft_hide', 'location', $id, ['name' => $location['name']]);
+                } else {
+                    $this->db->table('locations')->where('id', $id)->delete();
+                    $this->audit->record($adminId, 'hard_delete', 'location', $id, ['name' => $location['name']]);
+                }
+                $this->db->transCommit();
+            } catch (\Throwable $e) {
+                $this->db->transRollback();
+                throw $e;
+            }
+        }
+    }
+
     public function setPlanOfficial(int $planId, int $adminId, bool $official): void
     {
         $this->db->transBegin();
@@ -456,6 +520,55 @@ class AdminManagementService
         } catch (\Throwable $e) {
             $this->db->transRollback();
             throw $e;
+        }
+    }
+
+    public function bulkReports(array $ids, string $action, string $note, int $adminId): void
+    {
+        if (! in_array($action, ['hide', 'dismiss', 'hard_delete'], true)) {
+            throw new \RuntimeException('Thao tác báo cáo không hợp lệ', 422);
+        }
+        foreach ($ids as $id) {
+            if ($action === 'hard_delete') {
+                $this->db->table('reports')->where('id', $id)->delete();
+                $this->audit->record($adminId, 'hard_delete', 'report', $id);
+            } else {
+                $this->resolveReport($id, $adminId, $action, trim($note));
+            }
+        }
+    }
+
+    public function bulkUsers(array $ids, string $action, string $reason, int $adminId, bool $actorIsSuperadmin): void
+    {
+        if (! in_array($action, ['suspend', 'restore', 'hard_delete'], true)) {
+            throw new \RuntimeException('Thao tác người dùng không hợp lệ', 422);
+        }
+        foreach ($ids as $id) {
+            if ($action === 'suspend') {
+                $this->suspendUser($id, $adminId, trim($reason), $actorIsSuperadmin);
+            } elseif ($action === 'restore') {
+                $this->restoreUser($id, $adminId, $actorIsSuperadmin);
+            } else {
+                $user = $this->findUser($id);
+                if ($user->inGroup('superadmin') || ($user->inGroup('admin') && ! $actorIsSuperadmin)) {
+                    throw new \RuntimeException('Không được xóa tài khoản quản trị này', 403);
+                }
+                $this->db->transBegin();
+                try {
+                    $this->audit->record($adminId, 'hard_delete', 'user', $id);
+                    if (! $this->db->table('users')->where('id', $id)->delete()) {
+                        throw new \RuntimeException('Không thể xóa tài khoản khỏi cơ sở dữ liệu', 409);
+                    }
+                    $this->db->transCommit();
+                } catch (\Throwable $e) {
+                    $this->db->transRollback();
+                    if (stripos($e->getMessage(), 'foreign key') !== false
+                        || stripos($e->getMessage(), 'constraint') !== false) {
+                        throw new \RuntimeException('Tài khoản còn dữ liệu liên quan, không thể xóa cứng', 409);
+                    }
+                    throw $e;
+                }
+            }
         }
     }
 

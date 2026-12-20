@@ -406,7 +406,7 @@ class PlanService
     }
 
     /** @return array{created:list<array<string,mixed>>,joined:list<array<string,mixed>>,pending:list<array<string,mixed>>,saved:list<array<string,mixed>>} */
-    public function mine(int $userId): array
+    public function mine(int $userId, array $filters = []): array
     {
         $created = $this->db->table('plans')
             ->groupStart()->where('owner_user_id', $userId)->orWhere('owner_id', $userId)->groupEnd()
@@ -459,6 +459,31 @@ class PlanService
         }
         unset($plan);
 
+        $tab = (string) ($filters['tab'] ?? '');
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 12)));
+        $pagination = [];
+        foreach (['created' => $created, 'joined' => $joined, 'pending' => $pending, 'saved' => $saved] as $key => $rows) {
+            $currentPage = $tab === $key || $tab === '' ? $page : 1;
+            $total = count($rows);
+            $pagination[$key] = [
+                'page' => $currentPage,
+                'per_page' => $perPage,
+                'total' => $total,
+                'pages' => (int) ceil($total / $perPage),
+            ];
+            $rows = array_slice($rows, ($currentPage - 1) * $perPage, $perPage);
+            if ($key === 'created') {
+                $created = $rows;
+            } elseif ($key === 'joined') {
+                $joined = $rows;
+            } elseif ($key === 'pending') {
+                $pending = $rows;
+            } else {
+                $saved = $rows;
+            }
+        }
+
         $lists = ['created' => $created, 'joined' => $joined, 'pending' => $pending, 'saved' => $saved];
         $this->addAccountInteractions($lists);
         foreach ($lists['saved'] as &$plan) {
@@ -470,6 +495,7 @@ class PlanService
         $this->addAccountEstimatedTotals($lists);
         $this->addUnsettledCostFlags($lists['joined']);
 
+        $lists['pagination'] = $pagination;
         return $lists;
     }
 

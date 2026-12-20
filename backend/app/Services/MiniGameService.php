@@ -52,6 +52,27 @@ class MiniGameService
         return $rows;
     }
 
+    /** @return array{games:list<array<string,mixed>>,pagination:array<string,int>} */
+    public function pagedList(array $filters): array
+    {
+        $page = max(1, (int) ($filters['page'] ?? 1));
+        $perPage = min(100, max(1, (int) ($filters['per_page'] ?? 12)));
+        $allFilters = $filters;
+        unset($allFilters['page'], $allFilters['per_page']);
+        $games = $this->list($allFilters);
+        $total = count($games);
+
+        return [
+            'games' => array_slice($games, ($page - 1) * $perPage, $perPage),
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'pages' => (int) ceil($total / $perPage),
+            ],
+        ];
+    }
+
     /** @return array<string,mixed>|null */
     public function random(array $filters): ?array
     {

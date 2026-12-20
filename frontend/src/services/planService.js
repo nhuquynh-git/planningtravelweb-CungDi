@@ -27,7 +27,12 @@ export const planService = {
       : undefined;
     return unwrap(api.post('/plans', payload, headers ? { headers } : {}));
   },
-  mine: () => unwrap(api.get('/plans/mine')),
+  mine: (filters = {}) => {
+    const params = new URLSearchParams(
+      Object.entries(filters).filter(([, value]) => value !== '' && value !== null && value !== undefined),
+    );
+    return unwrap(api.get(`/plans/mine${params.size ? `?${params.toString()}` : ''}`));
+  },
   previewInvite: (inviteCode) => unwrap(api.post('/plans/invite-preview', { invite_code: inviteCode })),
   requestToJoin: (inviteCode) => unwrap(api.post('/plans/join', { invite_code: inviteCode })),
   cancelJoinRequest: (id) => unwrap(api.delete(`/plans/${id}/join-request`)),

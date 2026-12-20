@@ -8,3 +8,4 @@ export { default as Modal } from "./Modal.jsx";
 export { default as PlanCard } from "./PlanCard.jsx";
 export { default as Icon } from "./Icons.jsx";
 export { default as AffiliateSection } from "./AffiliateSection.jsx";
+export { default as Pagination } from "./Pagination.jsx";

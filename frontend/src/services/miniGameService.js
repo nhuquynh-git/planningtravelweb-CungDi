@@ -16,7 +16,7 @@ const query = (filters) => {
 };
 
 export const miniGameService = {
-  list: async (filters = {}) => (await unwrap(api.get(`/mini-games${query(filters)}`))).games ?? [],
+  list: async (filters = {}) => unwrap(api.get(`/mini-games${query(filters)}`)),
   random: async (filters = {}) => (await unwrap(api.get(`/mini-games/random${query(filters)}`))).game ?? null,
   detail: (id) => unwrap(api.get(`/mini-games/${id}`)),
   affiliates: async (filters = {}) => (await unwrap(api.get(`/affiliate-links${query(filters)}`))).affiliates ?? [],

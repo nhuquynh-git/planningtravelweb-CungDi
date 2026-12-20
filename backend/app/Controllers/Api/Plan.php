@@ -109,7 +109,11 @@ class Plan extends BaseApiController
     public function mine(): ResponseInterface
     {
         return $this->handle(function () {
-            $lists = $this->service->mine($this->uid());
+            $lists = $this->service->mine($this->uid(), [
+                'tab' => $this->request->getGet('tab'),
+                'page' => $this->request->getGet('page'),
+                'per_page' => $this->request->getGet('per_page'),
+            ]);
 
             return $this->success(['plans' => array_merge($lists['created'], $lists['joined'])] + $lists);
         });

@@ -19,7 +19,7 @@ class MiniGame extends BaseApiController
 
     public function index(): ResponseInterface
     {
-        return $this->handle(fn () => $this->success(['games' => $this->service->list($this->filters())]));
+        return $this->handle(fn () => $this->success($this->service->pagedList($this->filters())));
     }
 
     public function random(): ResponseInterface
@@ -43,7 +43,7 @@ class MiniGame extends BaseApiController
     private function filters(): array
     {
         $out = [];
-        foreach (['q', 'players', 'duration', 'equipment', 'setting', 'mini_game_id', 'location_id'] as $key) {
+        foreach (['q', 'players', 'duration', 'equipment', 'setting', 'mini_game_id', 'location_id', 'page', 'per_page'] as $key) {
             $value = $this->request->getGet($key);
             if ($value !== null && $value !== '') {
                 $out[$key] = $value;

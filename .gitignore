@@ -12,6 +12,8 @@ frontend/.vite/
 
 # PHP / Composer
 backend/vendor/
+backend/build/
+backend/writable/
 
 # Logs
 *.log

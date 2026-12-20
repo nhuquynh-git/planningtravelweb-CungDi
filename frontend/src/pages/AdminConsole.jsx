@@ -3,7 +3,7 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { adminConsoleService } from '../services/adminConsoleService';
 import { creditService } from '../services/creditService';
-import { Modal } from '../components';
+import { Modal, Pagination as PageNavigation } from '../components';
 import { CREDIT_PACKAGE_LABELS } from '../constants/labels';
 import './AdminConsole.css';
 
@@ -77,6 +77,21 @@ function statusLabel(status) {
   })[status] || status || '—';
 }
 
+function BulkBar({ count, actions = [], busy, onClear }) {
+  if (count === 0) return null;
+  return (
+    <div className="admin-bulk-bar">
+      <strong>Đã chọn {count}</strong>
+      <div>
+        {actions.map((action) => (
+          <button key={action.action} type="button" className={`btn btn-sm ${action.danger ? 'btn-danger' : 'btn-ghost'}`} disabled={busy} onClick={action.onClick}>{action.label}</button>
+        ))}
+        <button type="button" className="btn btn-ghost btn-sm" onClick={onClear}>Bỏ chọn</button>
+      </div>
+    </div>
+  );
+}
+
 function MetricCard({ label, value, note }) {
   return (
     <article className="admin-metric-card">
@@ -84,19 +99,6 @@ function MetricCard({ label, value, note }) {
       <strong>{value}</strong>
       {note && <small>{note}</small>}
     </article>
-  );
-}
-
-function Pagination({ pagination, onChange }) {
-  if (!pagination || pagination.total_pages < 2) return null;
-  return (
-    <div className="admin-pagination">
-      <span>{numberFormat.format(pagination.total)} kết quả · trang {pagination.page}/{pagination.total_pages}</span>
-      <div>
-        <button className="btn btn-ghost btn-sm" disabled={pagination.page <= 1} onClick={() => onChange(pagination.page - 1)}>Trước</button>
-        <button className="btn btn-ghost btn-sm" disabled={pagination.page >= pagination.total_pages} onClick={() => onChange(pagination.page + 1)}>Sau</button>
-      </div>
-    </div>
   );
 }
 
@@ -234,6 +236,7 @@ export default function AdminConsole() {
   const [editingGame, setEditingGame] = useState(null);
   const [editingAffiliate, setEditingAffiliate] = useState(null);
   const [affiliateForm, setAffiliateForm] = useState(emptyAffiliate);
+  const [selectedIds, setSelectedIds] = useState([]);
   const requestKey = JSON.stringify([section, query, status, page, from, to, groupBy, refreshKey]);
   const loading = loadedKey !== requestKey;
 
@@ -280,8 +283,52 @@ export default function AdminConsole() {
     setQueryInput('');
     setStatus('');
     setPage(1);
+    setSelectedIds([]);
     setEditingGame(null);
     setGrantingUser(null);
+  };
+  useEffect(() => {
+    setSelectedIds([]);
+  }, [section, page]);
+
+  const toggleSelected = (id) => {
+    setSelectedIds((current) => current.includes(id)
+      ? current.filter((value) => value !== id)
+      : [...current, id]);
+  };
+  const toggleAll = () => {
+    const visibleIds = rows.map((row) => row.id);
+    setSelectedIds((current) => visibleIds.every((id) => current.includes(id))
+      ? current.filter((id) => !visibleIds.includes(id))
+      : [...new Set([...current, ...visibleIds])]);
+  };
+  const bulkAction = (action, label) => {
+    if (selectedIds.length === 0) return;
+    if (action === 'hard_delete' && !window.confirm(`Xóa vĩnh viễn ${selectedIds.length} mục đã chọn khỏi database? Thao tác này không thể hoàn tác.`)) return;
+    let note = '';
+    if (section === 'plans' && action === 'hide') {
+      const reason = askNote('Lý do ẩn các plan đã chọn:');
+      if (reason === null) return;
+      note = reason;
+    }
+    if (section === 'users' && action === 'suspend') {
+      const reason = askNote('Lý do khóa các tài khoản đã chọn:');
+      if (reason === null) return;
+      note = reason;
+    }
+    if (section === 'reports' && action === 'hide') {
+      const reportNote = askNote('Ghi chú xử lý các báo cáo đã chọn:');
+      if (reportNote === null) return;
+      note = reportNote;
+    }
+    runAction(async () => {
+      if (section === 'plans') await adminConsoleService.bulkPlans(selectedIds, action, note);
+      else if (section === 'locations') await adminConsoleService.bulkLocations(selectedIds, action);
+      else if (section === 'reports') await adminConsoleService.bulkReports(selectedIds, action, note);
+      else if (section === 'users') await adminConsoleService.bulkUsers(selectedIds, action, note);
+      else if (section === 'catalog') await adminConsoleService.bulkCatalog(selectedIds, action);
+      setSelectedIds([]);
+    }, label);
   };
   const search = (event) => {
     event.preventDefault();
@@ -496,48 +543,71 @@ export default function AdminConsole() {
           {!loading && section === 'plans' && (
             <section className="admin-panel">
               <h2>Quản lý plan <span className="admin-count">{numberFormat.format(pagination?.total || 0)}</span></h2>
-              <DataTable><thead><tr><th>Plan</th><th>Chủ plan</th><th>Điểm đến</th><th>Loại</th><th>Riêng tư</th><th>Trạng thái</th><th>Thích</th><th>Thao tác</th></tr></thead>
-                <tbody>{rows.map((plan) => <tr key={plan.id}><td><Link to={`/plans/${plan.id}`}>{plan.title}</Link><small>#{plan.id} · {displayDate(plan.created_at)}</small></td><td>{plan.owner_name}</td><td>{plan.destination || '—'}</td><td>{plan.plan_tier}{isEnabled(plan.is_official) ? ' · Official' : ''}</td><td><span className={`admin-visibility ${plan.visibility === 'public' ? 'is-public' : 'is-private'}`}>{plan.visibility === 'public' ? 'Public' : 'Private'}</span></td><td>{statusLabel(plan.status)}</td><td>{numberFormat.format(plan.likes)}</td><td className="admin-actions">
+              <BulkBar count={selectedIds.length} busy={busy} onClear={() => setSelectedIds([])} actions={[
+                { action: 'hide', label: 'Ẩn đã chọn', onClick: () => bulkAction('hide', 'Đã ẩn các plan đã chọn.') },
+                { action: 'restore', label: 'Khôi phục', onClick: () => bulkAction('restore', 'Đã khôi phục các plan đã chọn.') },
+                { action: 'hard_delete', label: 'Xóa cứng', danger: true, onClick: () => bulkAction('hard_delete', 'Đã xóa cứng các plan đã chọn.') },
+              ]} />
+              <DataTable><thead><tr><th><input type="checkbox" aria-label="Chọn tất cả plan" checked={rows.length > 0 && rows.every((row) => selectedIds.includes(row.id))} onChange={toggleAll} /></th><th>Plan</th><th>Chủ plan</th><th>Điểm đến</th><th>Loại</th><th>Riêng tư</th><th>Trạng thái</th><th>Thích</th><th>Thao tác</th></tr></thead>
+                <tbody>{rows.map((plan) => <tr key={plan.id}><td><input type="checkbox" checked={selectedIds.includes(plan.id)} onChange={() => toggleSelected(plan.id)} aria-label={`Chọn plan ${plan.title}`} /></td><td><Link to={`/plans/${plan.id}`}>{plan.title}</Link><small>#{plan.id} · {displayDate(plan.created_at)}</small></td><td>{plan.owner_name}</td><td>{plan.destination || '—'}</td><td>{plan.plan_tier}{isEnabled(plan.is_official) ? ' · Official' : ''}</td><td><span className={`admin-visibility ${plan.visibility === 'public' ? 'is-public' : 'is-private'}`}>{plan.visibility === 'public' ? 'Public' : 'Private'}</span></td><td>{statusLabel(plan.status)}</td><td>{numberFormat.format(plan.likes)}</td><td className="admin-actions">
                   {plan.status === 'active' && <button className="btn btn-danger-ghost btn-sm" disabled={busy} onClick={() => { const reason = askNote('Lý do ẩn plan:'); if (reason !== null) runAction(() => adminConsoleService.hidePlan(plan.id, reason)); }}>Ẩn</button>}
                   {plan.status === 'hidden_by_admin' && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.restorePlan(plan.id))}>Khôi phục</button>}
                   {plan.status !== 'deleted' && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.setOfficial(plan.id, !isEnabled(plan.is_official)))}>{isEnabled(plan.is_official) ? 'Bỏ official' : 'Đặt official'}</button>}
+                  <button className="btn btn-danger-ghost btn-sm" disabled={busy} onClick={() => {
+                    if (window.confirm(`Xóa cứng plan "${plan.title}" khỏi database?`)) runAction(() => adminConsoleService.bulkPlans([plan.id], 'hard_delete'), 'Đã xóa cứng plan.');
+                  }}>Xóa cứng</button>
                 </td></tr>)}</tbody>
               </DataTable>
-              <Pagination pagination={pagination} onChange={setPage} />
+              <PageNavigation pagination={pagination} onChange={setPage} />
             </section>
           )}
 
           {!loading && section === 'locations' && (
             <section className="admin-panel">
               <div className="admin-panel-head"><div><h2>Danh bạ địa điểm</h2><p>Chỉ hiển thị địa điểm công khai đã được duyệt, không gồm dữ liệu OpenStreetMap.</p></div><Link className="btn btn-primary btn-sm" to="/admin/locations">Duyệt đề xuất, ảnh và chọn ảnh bìa</Link></div>
-              <DataTable><thead><tr><th>Địa điểm</th><th>Nguồn</th><th>Địa chỉ</th><th>Ảnh bìa</th><th>Tạo lúc</th></tr></thead>
-                <tbody>{rows.map((location) => <tr key={location.id}><td>{location.name}<small>#{location.id}</small></td><td>{location.provider}</td><td>{location.address || '—'}</td><td>{location.cover_url ? <a href={location.cover_url} target="_blank" rel="noreferrer">Xem ảnh</a> : '—'}</td><td>{displayDate(location.created_at)}</td></tr>)}</tbody>
+              <BulkBar count={selectedIds.length} busy={busy} onClear={() => setSelectedIds([])} actions={[
+                { action: 'soft_hide', label: 'Ẩn mềm', onClick: () => bulkAction('soft_hide', 'Đã ẩn các địa điểm đã chọn.') },
+                { action: 'hard_delete', label: 'Xóa cứng', danger: true, onClick: () => bulkAction('hard_delete', 'Đã xóa cứng các địa điểm đã chọn.') },
+              ]} />
+              <DataTable><thead><tr><th><input type="checkbox" aria-label="Chọn tất cả địa điểm" checked={rows.length > 0 && rows.every((row) => selectedIds.includes(row.id))} onChange={toggleAll} /></th><th>Địa điểm</th><th>Nguồn</th><th>Địa chỉ</th><th>Ảnh bìa</th><th>Tạo lúc</th><th>Thao tác</th></tr></thead>
+                <tbody>{rows.map((location) => <tr key={location.id}><td><input type="checkbox" checked={selectedIds.includes(location.id)} onChange={() => toggleSelected(location.id)} aria-label={`Chọn địa điểm ${location.name}`} /></td><td>{location.name}<small>#{location.id}</small></td><td>{location.provider}</td><td>{location.address || '—'}</td><td>{location.cover_url ? <a href={location.cover_url} target="_blank" rel="noreferrer">Xem ảnh</a> : '—'}</td><td>{displayDate(location.created_at)}</td><td className="admin-actions"><button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.bulkLocations([location.id], 'soft_hide'), 'Đã ẩn địa điểm.')}>Ẩn mềm</button><button className="btn btn-danger-ghost btn-sm" disabled={busy} onClick={() => { if (window.confirm(`Xóa cứng địa điểm "${location.name}" khỏi database?`)) runAction(() => adminConsoleService.bulkLocations([location.id], 'hard_delete'), 'Đã xóa cứng địa điểm.'); }}>Xóa cứng</button></td></tr>)}</tbody>
               </DataTable>
-              <Pagination pagination={pagination} onChange={setPage} />
+              <PageNavigation pagination={pagination} onChange={setPage} />
             </section>
           )}
 
           {!loading && section === 'reports' && (
             <section className="admin-panel">
               <h2>Báo cáo nội dung <span className="admin-count">{numberFormat.format(pagination?.total || 0)}</span></h2>
-              <DataTable><thead><tr><th>Đối tượng</th><th>Nội dung bị báo cáo</th><th>Người báo cáo</th><th>Lý do</th><th>Ngày gửi</th><th>Thao tác</th></tr></thead>
-                <tbody>{rows.map((report) => <tr key={report.id}><td>{report.target_type} #{report.target_id}</td><td>{report.target_summary}{report.location_name && <small>{report.location_name}</small>}</td><td>{report.reporter_name}</td><td>{report.reason}<small>{report.description}</small></td><td>{displayDate(report.created_at)}</td><td className="admin-actions"><button className="btn btn-danger-ghost btn-sm" disabled={busy} onClick={() => reportAction(report, 'hide')}>Ẩn & xử lý</button><button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => reportAction(report, 'dismiss')}>Bỏ qua</button></td></tr>)}</tbody>
+              <BulkBar count={selectedIds.length} busy={busy} onClear={() => setSelectedIds([])} actions={[
+                { action: 'hide', label: 'Ẩn & duyệt', onClick: () => bulkAction('hide', 'Đã ẩn nội dung và xử lý các báo cáo đã chọn.') },
+                { action: 'dismiss', label: 'Không duyệt', onClick: () => bulkAction('dismiss', 'Đã bỏ qua các báo cáo đã chọn.') },
+                { action: 'hard_delete', label: 'Xóa cứng', danger: true, onClick: () => bulkAction('hard_delete', 'Đã xóa cứng các báo cáo đã chọn.') },
+              ]} />
+              <DataTable><thead><tr><th><input type="checkbox" aria-label="Chọn tất cả báo cáo" checked={rows.length > 0 && rows.every((row) => selectedIds.includes(row.id))} onChange={toggleAll} /></th><th>Đối tượng</th><th>Nội dung bị báo cáo</th><th>Người báo cáo</th><th>Lý do</th><th>Ngày gửi</th><th>Thao tác</th></tr></thead>
+                <tbody>{rows.map((report) => <tr key={report.id}><td><input type="checkbox" checked={selectedIds.includes(report.id)} onChange={() => toggleSelected(report.id)} aria-label={`Chọn báo cáo ${report.id}`} /></td><td>{report.target_type} #{report.target_id}</td><td>{report.target_summary}{report.location_name && <small>{report.location_name}</small>}</td><td>{report.reporter_name}</td><td>{report.reason}<small>{report.description}</small></td><td>{displayDate(report.created_at)}</td><td className="admin-actions"><button className="btn btn-danger-ghost btn-sm" disabled={busy} onClick={() => reportAction(report, 'hide')}>Ẩn & xử lý</button><button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => reportAction(report, 'dismiss')}>Bỏ qua</button><button className="btn btn-danger-ghost btn-sm" disabled={busy} onClick={() => { if (window.confirm('Xóa cứng báo cáo này khỏi database?')) runAction(() => adminConsoleService.bulkReports([report.id], 'hard_delete'), 'Đã xóa cứng báo cáo.'); }}>Xóa cứng</button></td></tr>)}</tbody>
               </DataTable>
-              <Pagination pagination={pagination} onChange={setPage} />
+              <PageNavigation pagination={pagination} onChange={setPage} />
             </section>
           )}
 
           {!loading && section === 'users' && (
             <section className="admin-panel">
               <h2>Người dùng <span className="admin-count">{numberFormat.format(pagination?.total || 0)}</span></h2>
-              <DataTable><thead><tr><th>Tài khoản</th><th>Vai trò / trạng thái</th><th>Lượt Premium</th><th>Đóng góp</th><th>Ngày tham gia</th><th>Thao tác</th></tr></thead>
-                <tbody>{rows.map((person) => <tr key={person.id}><td><strong>{person.display_name || person.username}</strong><small>{person.email || person.username} · #{person.id}</small></td><td>{person.groups.join(', ') || 'user'}<small>{person.is_banned ? `Đã khóa${person.status_message ? `: ${person.status_message}` : ''}` : 'Đang hoạt động'}</small></td><td><strong>{numberFormat.format(person.premium_credits)}</strong> lượt</td><td>{person.plans_created} plan · {person.locations_contributed} địa điểm · {person.minigames_contributed} mini game</td><td>{displayDate(person.created_at)}</td><td className="admin-actions">
+              <BulkBar count={selectedIds.length} busy={busy} onClear={() => setSelectedIds([])} actions={[
+                { action: 'suspend', label: 'Khóa đã chọn', onClick: () => bulkAction('suspend', 'Đã khóa các tài khoản đã chọn.') },
+                { action: 'restore', label: 'Mở khóa', onClick: () => bulkAction('restore', 'Đã mở khóa các tài khoản đã chọn.') },
+                { action: 'hard_delete', label: 'Xóa cứng', danger: true, onClick: () => bulkAction('hard_delete', 'Đã xóa cứng các tài khoản đã chọn.') },
+              ]} />
+              <DataTable><thead><tr><th><input type="checkbox" aria-label="Chọn tất cả người dùng" checked={rows.length > 0 && rows.every((row) => selectedIds.includes(row.id))} onChange={toggleAll} /></th><th>Tài khoản</th><th>Vai trò / trạng thái</th><th>Lượt Premium</th><th>Đóng góp</th><th>Ngày tham gia</th><th>Thao tác</th></tr></thead>
+                <tbody>{rows.map((person) => <tr key={person.id}><td><input type="checkbox" checked={selectedIds.includes(person.id)} onChange={() => toggleSelected(person.id)} aria-label={`Chọn người dùng ${person.username}`} /></td><td><strong>{person.display_name || person.username}</strong><small>{person.email || person.username} · #{person.id}</small></td><td>{person.groups.join(', ') || 'user'}<small>{person.is_banned ? `Đã khóa${person.status_message ? `: ${person.status_message}` : ''}` : 'Đang hoạt động'}</small></td><td><strong>{numberFormat.format(person.premium_credits)}</strong> lượt</td><td>{person.plans_created} plan · {person.locations_contributed} địa điểm · {person.minigames_contributed} mini game</td><td>{displayDate(person.created_at)}</td><td className="admin-actions">
                   <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => { setGrantingUser(person); setGrantPackage('credits_1'); setGrantNote(''); setGrantError(''); }}>Cộng lượt</button>
                   {person.is_banned ? <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.restoreUser(person.id))}>Mở khóa</button> : <button className="btn btn-danger-ghost btn-sm" disabled={busy || person.groups.includes('superadmin')} onClick={() => { const reason = askNote('Lý do khóa tài khoản:'); if (reason !== null) runAction(() => adminConsoleService.suspendUser(person.id, reason)); }}>Khóa</button>}
                   {isSuperadmin && !person.groups.includes('superadmin') && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { const grant = !person.groups.includes('admin'); if (window.confirm(grant ? 'Cấp quyền admin cho tài khoản này?' : 'Thu hồi quyền admin?')) runAction(() => adminConsoleService.setAdminRole(person.id, grant)); }}>{person.groups.includes('admin') ? 'Thu hồi admin' : 'Cấp admin'}</button>}
+                  <button className="btn btn-danger-ghost btn-sm" disabled={busy || person.groups.includes('superadmin')} onClick={() => { if (window.confirm(`Xóa cứng tài khoản "${person.username}" khỏi database?`)) runAction(() => adminConsoleService.bulkUsers([person.id], 'hard_delete'), 'Đã xóa cứng tài khoản.'); }}>Xóa cứng</button>
                 </td></tr>)}</tbody>
               </DataTable>
-              <Pagination pagination={pagination} onChange={setPage} />
+              <PageNavigation pagination={pagination} onChange={setPage} />
             </section>
           )}
 
@@ -545,10 +615,15 @@ export default function AdminConsole() {
             <section className="admin-panel">
               <div className="admin-panel-head"><div><h2>Danh mục mini game</h2><p>Chỉnh sửa nội dung hoặc ẩn/hiện; dữ liệu không bị xóa.</p></div><button className="btn btn-primary btn-sm" onClick={() => setEditingGame({ ...emptyGame })}>Tạo mini game</button></div>
               {editingGame && <GameForm game={editingGame} busy={busy} onCancel={() => setEditingGame(null)} onSave={saveGame} />}
-              <DataTable><thead><tr><th>Mini game</th><th>Số người</th><th>Thời lượng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
-                <tbody>{rows.map((game) => <tr key={game.id}><td>{game.name}<small>#{game.id} · {game.description}</small></td><td>{game.min_players}–{game.max_players}</td><td>{game.min_minutes}–{game.max_minutes} phút</td><td>{isEnabled(game.is_published) ? 'Đang công khai' : 'Đã ẩn'}</td><td className="admin-actions"><button className="btn btn-ghost btn-sm" onClick={() => setEditingGame({ ...game, tips: parseJson(game.tips, []), role_suggestions: parseJson(game.role_suggestions, null) })}>Sửa</button><button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.publishCatalog(game.id, !isEnabled(game.is_published)))}>{isEnabled(game.is_published) ? 'Ẩn' : 'Công khai'}</button></td></tr>)}</tbody>
+              <BulkBar count={selectedIds.length} busy={busy} onClear={() => setSelectedIds([])} actions={[
+                { action: 'publish', label: 'Công khai', onClick: () => bulkAction('publish', 'Đã công khai các mini game đã chọn.') },
+                { action: 'unpublish', label: 'Ẩn đã chọn', onClick: () => bulkAction('unpublish', 'Đã ẩn các mini game đã chọn.') },
+                { action: 'hard_delete', label: 'Xóa cứng', danger: true, onClick: () => bulkAction('hard_delete', 'Đã xóa cứng các mini game đã chọn.') },
+              ]} />
+              <DataTable><thead><tr><th><input type="checkbox" aria-label="Chọn tất cả mini game" checked={rows.length > 0 && rows.every((row) => selectedIds.includes(row.id))} onChange={toggleAll} /></th><th>Mini game</th><th>Số người</th><th>Thời lượng</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
+                <tbody>{rows.map((game) => <tr key={game.id}><td><input type="checkbox" checked={selectedIds.includes(game.id)} onChange={() => toggleSelected(game.id)} aria-label={`Chọn mini game ${game.name}`} /></td><td>{game.name}<small>#{game.id} · {game.description}</small></td><td>{game.min_players}–{game.max_players}</td><td>{game.min_minutes}–{game.max_minutes} phút</td><td>{isEnabled(game.is_published) ? 'Đang công khai' : 'Đã ẩn'}</td><td className="admin-actions"><button className="btn btn-ghost btn-sm" onClick={() => setEditingGame({ ...game, tips: parseJson(game.tips, []), role_suggestions: parseJson(game.role_suggestions, null) })}>Sửa</button><button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.publishCatalog(game.id, !isEnabled(game.is_published)))}>{isEnabled(game.is_published) ? 'Ẩn' : 'Công khai'}</button><button className="btn btn-danger-ghost btn-sm" disabled={busy} onClick={() => { if (window.confirm(`Xóa cứng mini game "${game.name}" khỏi database?`)) runAction(() => adminConsoleService.bulkCatalog([game.id], 'hard_delete'), 'Đã xóa cứng mini game.'); }}>Xóa cứng</button></td></tr>)}</tbody>
               </DataTable>
-              <Pagination pagination={pagination} onChange={setPage} />
+              <PageNavigation pagination={pagination} onChange={setPage} />
             </section>
           )}
 
@@ -571,7 +646,7 @@ export default function AdminConsole() {
               <DataTable><thead><tr><th>Liên kết</th><th>Đối tượng</th><th>Loại</th><th>Giá</th><th>Trạng thái</th><th>Thao tác</th></tr></thead>
                 <tbody>{rows.map((affiliate) => <tr key={affiliate.id}><td>{affiliate.title}<small>{affiliate.provider} · {affiliate.url}</small></td><td>{affiliate.location_name || affiliate.mini_game_name || `ID ${affiliate.location_id || affiliate.mini_game_id}`}</td><td>{affiliate.link_type}</td><td>{affiliate.price ? moneyFormat.format(affiliate.price) : '—'}</td><td>{isEnabled(affiliate.active) ? 'Đang bật' : 'Đã tắt'}</td><td className="admin-actions"><button className="btn btn-ghost btn-sm" onClick={() => { setEditingAffiliate(affiliate); setAffiliateForm({ ...affiliate, location_id: affiliate.location_id || '', mini_game_id: affiliate.mini_game_id || '', price: affiliate.price || '', active: isEnabled(affiliate.active) }); }}>Sửa</button><button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.setAffiliateActive(affiliate.id, !isEnabled(affiliate.active)))}>{isEnabled(affiliate.active) ? 'Tắt' : 'Bật'}</button></td></tr>)}</tbody>
               </DataTable>
-              <Pagination pagination={pagination} onChange={setPage} />
+              <PageNavigation pagination={pagination} onChange={setPage} />
             </section>
           )}
 
@@ -581,7 +656,7 @@ export default function AdminConsole() {
               <DataTable><thead><tr><th>Thời điểm</th><th>Người thao tác</th><th>Hành động</th><th>Đối tượng</th><th>Chi tiết</th></tr></thead>
                 <tbody>{rows.map((event) => <tr key={event.id}><td>{displayDate(event.occurred_at)}</td><td>{event.actor_name} <small>#{event.actor_admin_user_id}</small></td><td>{event.action}</td><td>{event.target_type} #{event.target_id}</td><td><code>{event.metadata ? JSON.stringify(event.metadata) : '—'}</code></td></tr>)}</tbody>
               </DataTable>
-              <Pagination pagination={pagination} onChange={setPage} />
+              <PageNavigation pagination={pagination} onChange={setPage} />
             </section>
           )}
 

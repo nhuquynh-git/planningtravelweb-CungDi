@@ -39,6 +39,22 @@ class AdminConsole extends BaseApiController
         return $this->handle(fn () => $this->success($this->management->plans($this->filters())));
     }
 
+    public function bulkPlans(): ResponseInterface
+    {
+        return $this->handle(function (): ResponseInterface {
+            [$adminId] = $this->adminContext();
+            $body = $this->body();
+            $this->management->bulkPlans(
+                $this->ids($body),
+                (string) ($body['action'] ?? ''),
+                (string) ($body['reason'] ?? ''),
+                $adminId
+            );
+
+            return $this->success(null, 'Đã áp dụng thao tác cho các plan đã chọn');
+        });
+    }
+
     public function official($id): ResponseInterface
     {
         return $this->handle(function () use ($id): ResponseInterface {
@@ -58,6 +74,21 @@ class AdminConsole extends BaseApiController
     public function locations(): ResponseInterface
     {
         return $this->handle(fn () => $this->success($this->management->locations($this->filters())));
+    }
+
+    public function bulkLocations(): ResponseInterface
+    {
+        return $this->handle(function (): ResponseInterface {
+            [$adminId] = $this->adminContext();
+            $body = $this->body();
+            $this->management->bulkLocations(
+                $this->ids($body),
+                (string) ($body['action'] ?? ''),
+                $adminId
+            );
+
+            return $this->success(null, 'Đã áp dụng thao tác cho các địa điểm đã chọn');
+        });
     }
 
     public function users(): ResponseInterface
@@ -86,6 +117,23 @@ class AdminConsole extends BaseApiController
             $this->management->restoreUser((int) $id, $adminId, $superadmin);
 
             return $this->success(null, 'Đã mở khóa tài khoản');
+        });
+    }
+
+    public function bulkUsers(): ResponseInterface
+    {
+        return $this->handle(function (): ResponseInterface {
+            [$adminId, $superadmin] = $this->adminContext();
+            $body = $this->body();
+            $this->management->bulkUsers(
+                $this->ids($body),
+                (string) ($body['action'] ?? ''),
+                (string) ($body['reason'] ?? ''),
+                $adminId,
+                $superadmin
+            );
+
+            return $this->success(null, 'Đã áp dụng thao tác cho các người dùng đã chọn');
         });
     }
 
@@ -121,6 +169,22 @@ class AdminConsole extends BaseApiController
             $this->management->resolveReport((int) $id, $adminId, $action, trim($note));
 
             return $this->success(null, $action === 'hide' ? 'Đã xử lý báo cáo và ẩn nội dung' : 'Đã bỏ qua báo cáo');
+        });
+    }
+
+    public function bulkReports(): ResponseInterface
+    {
+        return $this->handle(function (): ResponseInterface {
+            [$adminId] = $this->adminContext();
+            $body = $this->body();
+            $this->management->bulkReports(
+                $this->ids($body),
+                (string) ($body['action'] ?? ''),
+                (string) ($body['note'] ?? ''),
+                $adminId
+            );
+
+            return $this->success(null, 'Đã xử lý các báo cáo đã chọn');
         });
     }
 
@@ -172,6 +236,17 @@ class AdminConsole extends BaseApiController
         });
     }
 
+    public function bulkCatalog(): ResponseInterface
+    {
+        return $this->handle(function (): ResponseInterface {
+            [$adminId] = $this->adminContext();
+            $body = $this->body();
+            $this->games->bulkCatalog($this->ids($body), (string) ($body['action'] ?? ''), $adminId);
+
+            return $this->success(null, 'Đã áp dụng thao tác cho các mini game đã chọn');
+        });
+    }
+
     public function affiliates(): ResponseInterface
     {
         return $this->handle(fn () => $this->success($this->games->affiliates($this->filters())));
@@ -215,6 +290,24 @@ class AdminConsole extends BaseApiController
             'page' => $this->request->getGet('page'),
             'per_page' => $this->request->getGet('per_page'),
         ];
+    }
+
+    /** @return list<int> */
+    private function ids(array $body): array
+    {
+        $ids = $body['ids'] ?? [];
+        if (! is_array($ids)) {
+            throw new \RuntimeException('Danh sách mục đã chọn không hợp lệ', 422);
+        }
+        $ids = array_values(array_unique(array_filter(array_map(
+            static fn ($id) => is_numeric($id) && (int) $id > 0 ? (int) $id : null,
+            $ids
+        ))));
+        if ($ids === []) {
+            throw new \RuntimeException('Vui lòng chọn ít nhất một mục', 422);
+        }
+
+        return $ids;
     }
 
     /** @return array<string,mixed> */
