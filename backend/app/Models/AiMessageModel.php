@@ -24,7 +24,7 @@ class AiMessageModel extends Model
     protected $validationRules = [
         'conversation_id' => 'required|is_natural_no_zero',
         'role'            => 'required|in_list[user,assistant,tool]',
-        'content'         => 'required|max_length[500]', // tin nhắn ≤ ~500 ký tự (§10)
+        'content'         => 'required|max_length[10000]',
         'status'          => 'permit_empty|in_list[ok,error,blocked]',
     ];
 }

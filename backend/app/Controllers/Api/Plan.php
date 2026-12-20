@@ -96,7 +96,13 @@ class Plan extends BaseApiController
                 $filters['sort'] = $sort;
             }
 
-            return $this->success(['plans' => $this->service->explore($filters)]);
+            $page = (string) ($this->request->getGet('page') ?? '1');
+            $perPage = (string) ($this->request->getGet('per_page') ?? '24');
+            if (! ctype_digit($page) || (int) $page < 1 || ! ctype_digit($perPage) || (int) $perPage < 1) {
+                throw new \RuntimeException('Thông tin phân trang không hợp lệ', 422);
+            }
+
+            return $this->success($this->service->explorePage($filters, (int) $page, (int) $perPage));
         });
     }
 

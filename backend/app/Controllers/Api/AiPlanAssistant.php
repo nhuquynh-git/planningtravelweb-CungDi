@@ -43,27 +43,11 @@ class AiPlanAssistant extends BaseApiController
         });
     }
 
-    public function apply($planId, $proposalId): ResponseInterface
-    {
-        return $this->handle(fn () => $this->success(
-            (new AiPlanAssistantService())->apply((int) $planId, (int) $proposalId, $this->userId())
-        ));
-    }
-
-    public function dismiss($planId, $proposalId): ResponseInterface
-    {
-        return $this->handle(function () use ($planId, $proposalId) {
-            (new AiPlanAssistantService())->dismiss((int) $planId, (int) $proposalId, $this->userId());
-
-            return $this->success(null, 'Đã bỏ qua đề xuất AI.');
-        });
-    }
-
     private function userId(): int
     {
         $user = $this->auth->getCurrentUser();
         if ($user === null) {
-            throw new AiServiceException('Vui lòng đăng nhập để chỉnh sửa plan.', 401);
+            throw new AiServiceException('Vui lòng đăng nhập để trò chuyện với AI trong plan.', 401);
         }
 
         return (int) $user['id'];
@@ -77,7 +61,7 @@ class AiPlanAssistant extends BaseApiController
             throw new AiServiceException('Dữ liệu JSON không hợp lệ.', 400);
         }
         if (! is_array($data)) {
-            throw new AiServiceException('Dữ liệu chỉnh sửa plan không hợp lệ.', 400);
+            throw new AiServiceException('Dữ liệu trò chuyện với AI không hợp lệ.', 400);
         }
 
         return $data;
@@ -101,7 +85,7 @@ class AiPlanAssistant extends BaseApiController
                 'line' => $exception->getLine(),
             ]);
 
-            return $this->error('Không thể xử lý yêu cầu chỉnh plan. Vui lòng thử lại sau.', 500);
+            return $this->error('Không thể xử lý yêu cầu trò chuyện với AI. Vui lòng thử lại sau.', 500);
         } catch (Throwable $exception) {
             log_message('error', 'AI plan assistant failed with {type} at {file}:{line}.', [
                 'type' => get_class($exception),
@@ -109,7 +93,7 @@ class AiPlanAssistant extends BaseApiController
                 'line' => $exception->getLine(),
             ]);
 
-            return $this->error('Không thể xử lý yêu cầu chỉnh plan. Vui lòng thử lại sau.', 500);
+            return $this->error('Không thể xử lý yêu cầu trò chuyện với AI. Vui lòng thử lại sau.', 500);
         }
     }
 }

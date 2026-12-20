@@ -1014,46 +1014,79 @@ class PlanService
     /** @return list<array<string,mixed>> */
     public function explore(array $filters = []): array
     {
+        return $this->explorePage($filters, 1, 24)['plans'];
+    }
+
+    /** @return array{plans:list<array<string,mixed>>,pagination:array<string,int>} */
+    public function explorePage(array $filters = [], int $page = 1, int $perPage = 24): array
+    {
+        $page = max(1, $page);
+        $perPage = max(1, min(24, $perPage));
+        $total = $this->exploreQuery($filters)->countAllResults();
+        $rows = $this->exploreQuery($filters)
+            ->limit($perPage, ($page - 1) * $perPage)
+            ->get()->getResultArray();
+        $planIds = array_map(static fn ($row) => (int) $row['id'], $rows);
+        $interactions = $this->exploreInteractions($planIds);
+
+        foreach ($rows as &$row) {
+            $row['interactions'] = $interactions[(int) $row['id']];
+        }
+        unset($row);
+
+        return [
+            'plans' => $rows,
+            'pagination' => [
+                'page' => $page,
+                'per_page' => $perPage,
+                'total' => $total,
+                'pages' => (int) ceil($total / $perPage),
+            ],
+        ];
+    }
+
+    private function exploreQuery(array $filters)
+    {
         $query = $this->db->table('plans')
             ->where('visibility', 'public')->where('status', 'active');
         if (isset($filters['id'])) {
             $query->where('id', $filters['id']);
         }
         if (! empty($filters['destination'])) {
-        $capitalCityIds = $this->cities->capitalCityIdsForSearch($filters['destination']);
-        $cityQuery = $this->db->table('cities')
-            ->select('geoname_id')
-            ->groupStart()
-            ->like('name', $filters['destination'])
-            ->orLike('name_vi', $filters['destination'])
-            ->orLike('ascii_name', $filters['destination'])
-            ->orLike('alternate_names', $filters['destination'])
-            ->orLike('country_code', $filters['destination'])
-            ->groupEnd();
-        if ($capitalCityIds !== []) {
-            $cityQuery->orWhereIn('geoname_id', $capitalCityIds);
-        }
-        $stopPlanQuery = $this->db->table('location_items li')
-            ->select('r.plan_id')
-            ->join('routes r', 'r.id = li.route_id')
-            ->join('cities c', 'c.geoname_id = li.city_geoname_id')
-            ->groupStart()
-            ->like('c.name', $filters['destination'])
-            ->orLike('c.name_vi', $filters['destination'])
-            ->orLike('c.ascii_name', $filters['destination'])
-            ->orLike('c.alternate_names', $filters['destination'])
-            ->orLike('c.country_code', $filters['destination'])
-            ->groupEnd();
-        if ($capitalCityIds !== []) {
-            $stopPlanQuery->orWhereIn('li.city_geoname_id', $capitalCityIds);
-        }
+            $capitalCityIds = $this->cities->capitalCityIdsForSearch($filters['destination']);
+            $cityQuery = $this->db->table('cities')
+                ->select('geoname_id')
+                ->groupStart()
+                ->like('name', $filters['destination'])
+                ->orLike('name_vi', $filters['destination'])
+                ->orLike('ascii_name', $filters['destination'])
+                ->orLike('alternate_names', $filters['destination'])
+                ->orLike('country_code', $filters['destination'])
+                ->groupEnd();
+            if ($capitalCityIds !== []) {
+                $cityQuery->orWhereIn('geoname_id', $capitalCityIds);
+            }
+            $stopPlanQuery = $this->db->table('location_items li')
+                ->select('r.plan_id')
+                ->join('routes r', 'r.id = li.route_id')
+                ->join('cities c', 'c.geoname_id = li.city_geoname_id')
+                ->groupStart()
+                ->like('c.name', $filters['destination'])
+                ->orLike('c.name_vi', $filters['destination'])
+                ->orLike('c.ascii_name', $filters['destination'])
+                ->orLike('c.alternate_names', $filters['destination'])
+                ->orLike('c.country_code', $filters['destination'])
+                ->groupEnd();
+            if ($capitalCityIds !== []) {
+                $stopPlanQuery->orWhereIn('li.city_geoname_id', $capitalCityIds);
+            }
 
-        $query->groupStart()
-            ->like('plans.destination', $filters['destination'])
-            ->orLike('plans.destination_name', $filters['destination'])
-            ->orWhereIn('plans.destination_city_id', $cityQuery)
-            ->orWhereIn('plans.id', $stopPlanQuery)
-            ->groupEnd();
+            $query->groupStart()
+                ->like('plans.destination', $filters['destination'])
+                ->orLike('plans.destination_name', $filters['destination'])
+                ->orWhereIn('plans.destination_city_id', $cityQuery)
+                ->orWhereIn('plans.id', $stopPlanQuery)
+                ->groupEnd();
         }
         if (! empty($filters['type'])) {
             $typeGroups = [
@@ -1095,18 +1128,8 @@ class PlanService
         } else {
             $query->orderBy('id', 'DESC');
         }
-        $query->limit(24);
 
-        $rows = $query->get()->getResultArray();
-        $planIds = array_map(static fn ($row) => (int) $row['id'], $rows);
-        $interactions = $this->exploreInteractions($planIds);
-
-        foreach ($rows as &$row) {
-            $row['interactions'] = $interactions[(int) $row['id']];
-        }
-        unset($row);
-
-        return $rows;
+        return $query;
     }
 
     /** @param list<int> $planIds

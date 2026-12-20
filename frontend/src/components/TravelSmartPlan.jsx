@@ -4,7 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { aiPlannerService } from '../services/aiPlannerService';
 import { locationService } from '../services/locationService';
 import Icon from './Icons';
-import TravelPlanAssistant from './TravelPlanAssistant';
+import './TravelChatbot.css';
 
 const INITIAL_TRIP = {
   destination: '',
@@ -54,7 +54,6 @@ function fromApiTrip(trip) {
 export default function TravelSmartPlan() {
   const navigate = useNavigate();
   const { user } = useAuth();
-  const [mode, setMode] = useState('create');
   const [trip, setTrip] = useState(INITIAL_TRIP);
   const [itinerary, setItinerary] = useState(null);
   const [instruction, setInstruction] = useState('');
@@ -361,38 +360,15 @@ export default function TravelSmartPlan() {
       <div className="travel-smart-plan__intro">
         <span className="travel-smart-plan__icon" aria-hidden="true"><Icon name="calendar" /></span>
         <div>
-          <h2>{mode === 'edit' ? 'Chỉnh plan cùng AI' : 'Lên lịch trình cùng AI'}</h2>
-          <p>
-            {mode === 'edit'
-              ? 'Trao đổi với AI, xem trước đề xuất rồi chọn áp dụng vào plan.'
-              : 'Cho biết điểm đến và sở thích; Cùng Đi AI sẽ sắp xếp gợi ý theo ngày.'}
-          </p>
+          <h2>Lên lịch trình cùng AI</h2>
+          <p>Cho biết điểm đến và sở thích; Cùng Đi AI sẽ sắp xếp gợi ý theo ngày.</p>
         </div>
-      </div>
-
-      <div className="travel-smart-plan__modes" role="group" aria-label="Chế độ Smart Plan">
-        <button
-          type="button"
-          aria-pressed={mode === 'create'}
-          onClick={() => setMode('create')}
-        >
-          Tạo lịch trình
-        </button>
-        <button
-          type="button"
-          aria-pressed={mode === 'edit'}
-          onClick={() => setMode('edit')}
-        >
-          Chỉnh plan hiện có
-        </button>
       </div>
 
       {!user?.id ? (
         <p className="travel-smart-plan__login">
-          <button type="button" onClick={() => navigate('/login')}>Đăng nhập</button> để sử dụng AI Chatbox và Smart Plan.
+          <button type="button" onClick={() => navigate('/login')}>Đăng nhập</button> để sử dụng Smart Plan.
         </p>
-      ) : mode === 'edit' ? (
-        <TravelPlanAssistant user={user} />
       ) : (
         <>
         <div className="travel-smart-plan__saved">

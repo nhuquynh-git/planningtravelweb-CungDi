@@ -2,6 +2,16 @@
 .site-shell { min-height: 100vh; display: flex; flex-direction: column; background: var(--cd-bg); }
 .site-main { flex: 1; }
 .site-footer { display: flex; justify-content: space-between; gap: 16px; padding: 18px 32px; background: var(--cd-teal-dark); color: rgba(255,255,255,.75); font-size: 12px; }
+.smart-plan-page { max-width: 860px; padding: 24px; border: 1px solid var(--cd-border); border-radius: 16px; background: #fff; box-shadow: var(--shadow-sm); }
+.smart-plan-page .travel-smart-plan__intro h2 { font-size: 24px; }
+.smart-plan-page .travel-smart-plan__intro p,
+.smart-plan-page .travel-smart-plan__saved label,
+.smart-plan-page .travel-smart-plan__form label,
+.smart-plan-page .travel-smart-plan__optimize label { font-size: 13px; }
+.smart-plan-page .travel-smart-plan__form input,
+.smart-plan-page .travel-smart-plan__form textarea,
+.smart-plan-page .travel-smart-plan__saved select,
+.smart-plan-page .travel-smart-plan__optimize textarea { font-size: 14px; }
 .app-loading { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 12px; color: var(--cd-muted); }
 .loading-spinner { width: 28px; height: 28px; border: 3px solid var(--cd-border); border-top-color: var(--cd-teal); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -466,9 +476,18 @@ input[type="file"]::file-selector-button { border: 1px solid var(--cd-border); b
 .game-body { padding: 12px; display: grid; gap: 6px; }
 .game-body strong { font-size: 14px; }
 .game-body p { font-size: 12px; color: var(--cd-muted); line-height: 1.5; }
+.game-body .game-player-count { color: var(--cd-teal); font-size: 12px; font-weight: 700; }
 .game-meta { display: flex; flex-wrap: wrap; gap: 6px; }
 .game-meta span { font-size: 11px; padding: 3px 8px; border-radius: 999px; background: var(--cd-bg); color: var(--cd-teal); }
 .game-more { color: var(--cd-teal); font-size: 12px; font-weight: 600; }
+
+.pagination { display: flex; align-items: center; justify-content: center; flex-wrap: wrap; gap: 8px; margin: 24px 0; }
+.pagination-pages { display: flex; align-items: center; gap: 4px; }
+.pagination-pages button { min-width: 36px; height: 36px; padding: 0 8px; border: 1px solid var(--cd-border); border-radius: 8px; background: #fff; color: var(--cd-ink); font-size: 12px; }
+.pagination-pages button:hover, .pagination-pages button.is-current { border-color: var(--cd-teal); background: var(--cd-teal); color: #fff; }
+.pagination-pages span { padding: 0 3px; color: var(--cd-muted); }
+.pagination-jump { display: inline-flex; align-items: center; gap: 6px; margin-left: 6px; color: var(--cd-muted); font-size: 12px; }
+.pagination-jump input { width: 64px; height: 36px; padding: 0 8px; border: 1px solid var(--cd-border); border-radius: 8px; }
 
 .affiliate-section { margin-top: 32px; background: #fff; border: 1px solid var(--cd-border); border-radius: 16px; padding: 18px; }
 .affiliate-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; margin-bottom: 12px; }
