@@ -31,9 +31,9 @@ final class AiDraftConversionTest extends DatabaseTestCase
         parent::tearDown();
     }
 
-    public function testChatAndPlannerRequireAuthentication(): void
+    public function testPlanChatAndPlannerRequireAuthentication(): void
     {
-        $this->withBodyFormat('json')->post('/api/ai/chat', ['message' => 'Tư vấn du lịch'])
+        $this->withBodyFormat('json')->post('/api/ai/plans/1/assistant', ['message' => 'Tư vấn plan'])
             ->assertStatus(401);
         $this->withBodyFormat('json')->post('/api/ai/planner', ['action' => 'generate'])
             ->assertStatus(401);

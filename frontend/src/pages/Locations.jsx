@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { EmptyState, LoadingStatus } from '../components';
 import Icon from '../components/Icons';
+import Pagination from '../components/Pagination';
 import SubmissionPhoto from '../components/SubmissionPhoto';
 import { useAuth } from '../contexts/AuthContext';
 import { locationService } from '../services/locationService';
@@ -140,13 +141,7 @@ export default function Locations() {
                 <div className="location-grid">
                   {directory.locations.map((location) => <LocationCard key={location.id} location={location} />)}
                 </div>
-                {directory.pagination.pages > 1 && (
-                  <nav className="locations-pagination" aria-label="Phân trang địa điểm">
-                    <button type="button" className="btn btn-ghost" disabled={page <= 1} onClick={() => setPage((value) => value - 1)}>Trước</button>
-                    <span>Trang {page} / {directory.pagination.pages}</span>
-                    <button type="button" className="btn btn-ghost" disabled={page >= directory.pagination.pages} onClick={() => setPage((value) => value + 1)}>Tiếp</button>
-                  </nav>
-                )}
+                <Pagination pagination={{ ...directory.pagination, page }} onChange={setPage} />
               </>
             )
           )}

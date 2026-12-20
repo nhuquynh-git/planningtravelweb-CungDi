@@ -61,8 +61,6 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
 
     // Protected API Routes (require authentication)
     $routes->group('', ['filter' => 'token'], function ($routes) {
-        $routes->post('ai/chat', 'Api\AiChat::send');
-        $routes->match(['get', 'put', 'patch', 'delete'], 'ai/chat', 'Api\AiChat::methodNotAllowed');
         $routes->post('ai/planner', 'Api\AiPlanner::generate');
         $routes->match(['get', 'put', 'patch', 'delete'], 'ai/planner', 'Api\AiPlanner::methodNotAllowed');
         $routes->get('ai/planner/drafts', 'Api\AiPlanner::drafts');
@@ -74,8 +72,6 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->post('ai/planner/drafts/(:num)/plan', 'Api\AiPlanner::createPlanFromDraft/$1');
         $routes->get('ai/plans/(:num)/assistant', 'Api\AiPlanAssistant::show/$1');
         $routes->post('ai/plans/(:num)/assistant', 'Api\AiPlanAssistant::send/$1');
-        $routes->post('ai/plans/(:num)/proposals/(:num)/apply', 'Api\AiPlanAssistant::apply/$1/$2');
-        $routes->post('ai/plans/(:num)/proposals/(:num)/dismiss', 'Api\AiPlanAssistant::dismiss/$1/$2');
 
         $routes->get('auth/me', 'Api\Auth::me');
         $routes->put('auth/profile', 'Api\Auth::profile');

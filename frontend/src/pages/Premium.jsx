@@ -46,7 +46,7 @@ const COMPARISON = [
   ['Tạo plan, route, địa điểm, chi phí dự tính', true, true],
   ['Chi phí thực tế và trạng thái đóng tiền', false, true],
   ['Tự tính quãng đường, thời gian giữa các điểm liền kề', false, true],
-  ['Trợ lý AI trong plan', '5 tin nhắn / plan', '40 tin / plan · 15 tin/ngày'],
+  ['Trợ lý AI trong plan', false, '40 tin / plan · 15 tin/ngày'],
   ['Link đặt phòng, vé, di chuyển', true, true],
   ['Xem plan mẫu, bình luận, mini game', true, true],
 ];
@@ -62,7 +62,7 @@ const FAQ = [
   },
   {
     question: 'Trợ lý AI trong plan Premium khác gì plan Standard?',
-    answer: 'Plan Standard có 5 tin nhắn trợ lý AI cho mỗi plan. Plan Premium có 40 tin nhắn mỗi plan, tối đa 15 tin mỗi ngày. Hạn mức dùng chung cho cả plan và chỉ trưởng nhóm dùng trợ lý AI.',
+    answer: 'Plan Standard không có trợ lý AI trong plan. Plan Premium có 40 tin nhắn mỗi plan, tối đa 15 tin mỗi ngày. Chỉ trưởng nhóm dùng trợ lý AI và mỗi plan có hội thoại riêng.',
   },
   {
     question: 'Nâng cấp Standard lên Premium và hoàn lượt thế nào?',

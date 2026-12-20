@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import heroImage from '../assets/beach-banner.jpg';
 import Icon from '../components/Icons';
 import PlanCard from '../components/PlanCard';
+import Pagination from '../components/Pagination';
 import { EmptyState, LoadingStatus } from '../components';
 import { planService } from '../services/planService';
 import { PLAN_TYPES } from '../constants/enums';
@@ -40,26 +41,32 @@ const SORT_OPTIONS = [
   { value: 'likes', label: 'Nhiều lượt thích' },
   { value: 'budget', label: 'Giá thấp đến cao' },
 ];
+const EMPTY_PAGINATION = { page: 1, per_page: 24, total: 0, pages: 0 };
 
 export default function Home() {
   const navigate = useNavigate();
   const [plans, setPlans] = useState([]);
   const [visiblePlans, setVisiblePlans] = useState([]);
+  const [pagination, setPagination] = useState(EMPTY_PAGINATION);
+  const [initialPagination, setInitialPagination] = useState(EMPTY_PAGINATION);
   const [loading, setLoading] = useState(true);
   const [loadError, setLoadError] = useState('');
   const [searchError, setSearchError] = useState('');
   const [searching, setSearching] = useState(false);
   const [draftFilters, setDraftFilters] = useState(EMPTY_FILTERS);
   const [appliedFilters, setAppliedFilters] = useState(EMPTY_FILTERS);
+  const [page, setPage] = useState(1);
   const requestId = useRef(0);
 
   useEffect(() => {
     let alive = true;
-    planService.explore()
-      .then((rows) => {
+    planService.explore({ page: 1 })
+      .then((data) => {
         if (alive) {
-          setPlans(rows);
-          setVisiblePlans(rows);
+          setPlans(data.plans ?? []);
+          setVisiblePlans(data.plans ?? []);
+          setPagination(data.pagination ?? EMPTY_PAGINATION);
+          setInitialPagination(data.pagination ?? EMPTY_PAGINATION);
         }
       })
       .catch((err) => { if (alive) setLoadError(err.message); })
@@ -81,6 +88,8 @@ export default function Home() {
     if (nextFilters.id && !/^[1-9]\d*$/.test(nextFilters.id)) {
       requestId.current += 1;
       setVisiblePlans([]);
+      setPagination(EMPTY_PAGINATION);
+      setPage(1);
       setSearchError('Mã plan phải là một số nguyên dương.');
       setSearching(false);
       return;
@@ -89,12 +98,17 @@ export default function Home() {
     const currentRequestId = ++requestId.current;
     setSearching(true);
     try {
-      const rows = await planService.explore(nextFilters);
-      if (currentRequestId === requestId.current) setVisiblePlans(rows);
+      const data = await planService.explore({ ...nextFilters, page: 1 });
+      if (currentRequestId === requestId.current) {
+        setVisiblePlans(data.plans ?? []);
+        setPagination(data.pagination ?? EMPTY_PAGINATION);
+        setPage(1);
+      }
     } catch (err) {
       if (currentRequestId === requestId.current) {
         setSearchError(err.message);
         setVisiblePlans([]);
+        setPagination(EMPTY_PAGINATION);
       }
     } finally {
       if (currentRequestId === requestId.current) setSearching(false);
@@ -106,8 +120,28 @@ export default function Home() {
     setDraftFilters(EMPTY_FILTERS);
     setAppliedFilters(EMPTY_FILTERS);
     setVisiblePlans(plans);
+    setPagination(initialPagination);
+    setPage(1);
     setSearchError('');
     setSearching(false);
+  };
+
+  const goToPage = async (targetPage) => {
+    const currentRequestId = ++requestId.current;
+    setSearching(true);
+    setSearchError('');
+    try {
+      const data = await planService.explore({ ...appliedFilters, page: targetPage });
+      if (currentRequestId === requestId.current) {
+        setVisiblePlans(data.plans ?? []);
+        setPagination(data.pagination ?? EMPTY_PAGINATION);
+        setPage(targetPage);
+      }
+    } catch (err) {
+      if (currentRequestId === requestId.current) setSearchError(err.message);
+    } finally {
+      if (currentRequestId === requestId.current) setSearching(false);
+    }
   };
 
   return (
@@ -217,7 +251,7 @@ export default function Home() {
           </div>
           {!loading && !loadError && (
             <span className="result-count" aria-live="polite">
-              {visiblePlans.length} hành trình
+              {pagination.total} hành trình
             </span>
           )}
         </div>
@@ -237,9 +271,12 @@ export default function Home() {
         )}
 
         {!loading && !loadError && !searching && visiblePlans.length > 0 && (
-          <div className="plan-grid">
-            {visiblePlans.map((plan) => <PlanCard key={plan.id} plan={plan} />)}
-          </div>
+          <>
+            <div className="plan-grid">
+              {visiblePlans.map((plan) => <PlanCard key={plan.id} plan={plan} />)}
+            </div>
+            <Pagination pagination={{ ...pagination, page }} onChange={goToPage} />
+          </>
         )}
 
         <aside className="home-ad" aria-label="Vị trí dành cho quảng cáo du lịch">

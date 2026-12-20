@@ -1,6 +1,25 @@
 name: cungdi
 
 services:
+  frontend:
+    build:
+      context: .
+      dockerfile: docker/frontend/Dockerfile
+      args:
+        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
+        VITE_PUBLIC_BASE_URL: ${VITE_PUBLIC_BASE_URL}
+    expose:
+      - "80"
+    healthcheck:
+      test: ["CMD-SHELL", "wget -qO- http://127.0.0.1/ >/dev/null"]
+      interval: 30s
+      timeout: 10s
+      retries: 5
+      start_period: 30s
+    restart: unless-stopped
+    networks:
+      - appnet
+
   php:
     build:
       context: .
@@ -28,15 +47,20 @@ services:
       cookie.secure: ${COOKIE_SECURE:-true}
       cookie.httponly: ${COOKIE_HTTPONLY:-true}
       cookie.samesite: ${COOKIE_SAMESITE:-Lax}
-      LOCATION_PROVIDER: nominatim
+      LOCATION_PROVIDER: ${LOCATION_PROVIDER:-nominatim}
       LOCATION_CONTACT_EMAIL: ${LOCATION_CONTACT_EMAIL}
-      email.protocol: smtp
+      OSRM_BASE_URL: ${OSRM_BASE_URL:-https://router.project-osrm.org}
+      OSRM_TIMEOUT: ${OSRM_TIMEOUT:-10}
+      OSRM_USE_NETWORK_IN_TEST: "false"
+      email.protocol: ${EMAIL_PROTOCOL:-smtp}
       email.SMTPHost: ${EMAIL_SMTP_HOST}
       email.SMTPPort: ${EMAIL_SMTP_PORT}
-      email.SMTPAuthMethod: login
+      email.SMTPAuthMethod: ${EMAIL_SMTP_AUTH_METHOD:-login}
       email.SMTPUser: ${EMAIL_SMTP_USER}
       email.SMTPPass: ${EMAIL_SMTP_PASS}
-      email.SMTPCrypto: tls
+      email.SMTPCrypto: ${EMAIL_SMTP_CRYPTO:-tls}
+      email.SMTPTimeout: ${EMAIL_SMTP_TIMEOUT:-5}
+      email.SMTPKeepAlive: ${EMAIL_SMTP_KEEPALIVE:-false}
       email.fromEmail: ${EMAIL_FROM}
       email.fromName: ${EMAIL_FROM_NAME}
       GOOGLE_CLIENT_ID: ${GOOGLE_CLIENT_ID}
@@ -48,13 +72,16 @@ services:
       ADMIN_EMAIL: ${ADMIN_EMAIL}
       ADMIN_USERNAME: ${ADMIN_USERNAME}
       ADMIN_PASSWORD: ${ADMIN_PASSWORD}
-      payment.enabledMethods: bank
-      payment.bankCode: VCB
-      payment.bankName: Vietcombank
+      payment.enabledMethods: ${PAYMENT_ENABLED_METHODS:-bank}
+      payment.bankCode: ${PAYMENT_BANK_CODE:-VCB}
+      payment.bankName: ${PAYMENT_BANK_NAME:-Vietcombank}
       payment.bankAccountNumber: ${BANK_ACCOUNT_NUMBER}
       payment.bankAccountName: ${BANK_ACCOUNT_NAME}
-      payment.orderTtlMinutes: "15"
+      payment.orderTtlMinutes: ${PAYMENT_ORDER_TTL_MINUTES:-15}
+      payment.contentPrefix: ${PAYMENT_CONTENT_PREFIX:-CD}
+      payment.qrTemplate: ${PAYMENT_QR_TEMPLATE:-https://img.vietqr.io/image/{bank}-{account}-compact2.png}
       payment.webhookSecret: ${PAYMENT_WEBHOOK_SECRET}
+      payment.webhookSignatureHeader: ${PAYMENT_WEBHOOK_SIGNATURE_HEADER:-X-Payment-Signature}
     volumes:
       - backend_public_uploads:/var/www/html/public/uploads
       - backend_writable:/var/www/html/writable
@@ -70,6 +97,8 @@ services:
       retries: 5
       start_period: 30s
     restart: unless-stopped
+    networks:
+      - appnet
 
   db:
     image: mysql:8.4
@@ -87,6 +116,8 @@ services:
       retries: 20
       start_period: 30s
     restart: unless-stopped
+    networks:
+      - appnet
 
   9router:
     image: decolua/9router:latest
@@ -111,32 +142,34 @@ services:
       retries: 5
       start_period: 30s
     restart: unless-stopped
+    networks:
+      - appnet
 
   caddy:
-    build:
-      context: ./frontend
-      dockerfile: Dockerfile
-      args:
-        VITE_API_BASE_URL: ${VITE_API_BASE_URL:-/api}
-        VITE_PUBLIC_BASE_URL: ${VITE_PUBLIC_BASE_URL}
+    image: caddy:2-alpine
     environment:
       DOMAIN: ${DOMAIN}
     ports:
       - "80:80"
       - "443:443"
     volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
       - caddy_data:/data
       - caddy_config:/config
     depends_on:
+      frontend:
+        condition: service_healthy
       php:
         condition: service_healthy
     healthcheck:
-      test: ["CMD-SHELL", "wget -qO- --header=\"Host: $${DOMAIN}\" http://127.0.0.1/api/health >/dev/null"]
+      test: ["CMD-SHELL", "caddy validate --config /etc/caddy/Caddyfile --adapter caddyfile >/dev/null"]
       interval: 30s
       timeout: 10s
       retries: 5
       start_period: 30s
     restart: unless-stopped
+    networks:
+      - appnet
 
 volumes:
   mysql_data:
@@ -145,3 +178,6 @@ volumes:
   9router_data:
   caddy_data:
   caddy_config:
+
+networks:
+  appnet:

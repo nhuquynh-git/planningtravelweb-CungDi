@@ -36,9 +36,9 @@ Trong `backend/.env`, `database.tests.database` phải khác `database.default.d
 
 ## Cùng Đi AI
 
-Chatbox gọi `POST /api/ai/chat` qua API CodeIgniter hiện có và yêu cầu đăng nhập. API nhận JSON `message` và `history`, trả `{"success":true,"reply":"..."}`; lỗi trả `{"success":false,"message":"..."}`. Lịch sử chat chỉ nằm trong React state, giới hạn 10 tin gần nhất.
+Trợ lý AI trong plan chỉ hiện cho plan Premium và chỉ Trưởng nhóm được chat. `GET/POST /api/ai/plans/{planId}/assistant` trả hội thoại riêng của plan; backend kiểm tra `plan_tier=premium`, quyền Trưởng nhóm và chỉ đưa dữ liệu của chính plan đó cho AI. AI chỉ trò chuyện/gợi ý, không có proposal hoặc thao tác ghi plan. Hội thoại lưu trong `ai_conversations`/`ai_messages`; không gửi chi phí thực tế hoặc dữ liệu thành viên.
 
-Smart Plan là chế độ riêng trong cùng Chatbox, yêu cầu đăng nhập và gọi `POST /api/ai/planner` với thông tin chuyến đi, nhận lịch trình JSON có ngày, giờ và chi phí ước tính. Tối ưu lịch trình gửi lại lịch trình hiện tại cùng yêu cầu chỉnh sửa. Chatbox chỉ đọc `AI_CHAT_MODEL`; Smart Plan chỉ đọc `AI_PLANNER_MODEL`. Cả hai dùng chung HTTP client 9Router tại backend, không đưa API key sang frontend. Lịch trình mới chỉ lưu khi người dùng bấm lưu: `POST /api/ai/planner/drafts`; các endpoint GET/PUT/DELETE cùng `/api/ai/planner/drafts` yêu cầu đăng nhập và chỉ truy cập bản nháp của tài khoản hiện tại. `GET /api/ai/planner/drafts/{draftId}/conversion` trả danh sách hoạt động và gợi ý ghép chính xác theo tên với danh bạ đã duyệt; `POST /api/ai/planner/drafts/{draftId}/plan` nhận `locations` có `day_number`, `activity_index`, `location_id` cho mọi hoạt động để tạo plan Standard/private. Backend xác minh lại từng location, tạo plan/lịch trình và liên kết `saved_plan_id` trong transaction; thao tác lặp trả lại plan đã tạo, không nhân đôi. Để chỉnh plan hiện có, Smart Plan dùng `GET/POST /api/ai/plans/{planId}/assistant` và `POST /api/ai/plans/{planId}/proposals/{proposalId}/apply|dismiss`. Chỉ chủ plan/Trưởng nhóm được xem và áp dụng; mọi chỉnh sửa được xem trước qua `ai_proposals`, địa điểm mới phải có trong danh bạ đã duyệt. Không đổi chi phí thực tế, chia tiền, thành viên hoặc thông tin cơ bản của plan. Plan bị thay đổi sau khi proposal tạo thì cần yêu cầu AI tạo lại. Địa điểm, giá và thời gian mở cửa phải được xác minh trước khi đi.
+Smart Plan là trang riêng, chỉ tạo/lưu lịch trình mới và không chỉnh plan hiện có. Nó gọi `POST /api/ai/planner` với thông tin chuyến đi, nhận lịch trình JSON có ngày, giờ và chi phí ước tính. Smart Plan dùng `AI_PLANNER_MODEL`; trợ lý trong plan dùng `AI_CHAT_MODEL`. Cả hai dùng chung HTTP client 9Router tại backend, không đưa API key sang frontend. Lịch trình mới chỉ lưu khi người dùng bấm lưu: `POST /api/ai/planner/drafts`; các endpoint GET/PUT/DELETE cùng `/api/ai/planner/drafts` yêu cầu đăng nhập và chỉ truy cập bản nháp của tài khoản hiện tại. `GET /api/ai/planner/drafts/{draftId}/conversion` trả danh sách hoạt động và gợi ý ghép chính xác theo tên với danh bạ đã duyệt; `POST /api/ai/planner/drafts/{draftId}/plan` nhận `locations` có `day_number`, `activity_index`, `location_id` cho mọi hoạt động để tạo plan Standard/private. Backend xác minh lại từng location, tạo plan/lịch trình và liên kết `saved_plan_id` trong transaction; thao tác lặp trả lại plan đã tạo, không nhân đôi. Địa điểm, giá và thời gian mở cửa phải được xác minh trước khi đi.
 
 Trong `backend/.env`, cấu hình `AI_PROVIDER=9router`, `AI_BASE_URL`, `AI_API_KEY`, `AI_CHAT_MODEL`, `AI_PLANNER_MODEL` và `FRONTEND_ORIGIN`. Model ID phải khớp ID của combo 9Router `/v1/models` (ví dụ `cungdi-chat` và `cungdi-plan`). API key lấy từ dashboard 9Router, chỉ được đọc ở backend; không đưa khóa vào frontend hoặc commit `.env`. Khi PHP chạy trong Docker Desktop trên Windows còn 9Router chạy trên máy host, dùng `AI_BASE_URL=http://host.docker.internal:20128/v1`. Nếu PHP chạy trực tiếp ngoài Docker thì dùng `http://localhost:20128/v1`. 9Router nhận yêu cầu OpenAI-compatible tại `/chat/completions`; chi phí/hạn mức phụ thuộc provider và tài khoản đã kết nối trong 9Router. Trên production, đặt `CI_ENVIRONMENT=production`, khai báo đúng domain frontend; triển khai 9Router ở mạng mà backend truy cập được, không dùng localhost của máy phát triển.
 
@@ -47,11 +47,11 @@ Máy chạy PHP/Docker cần bật extension `curl`. Frontend dùng biến có s
 Kiểm tra AI:
 
 ```powershell
-Push-Location backend; vendor\bin\phpunit --filter 'Ai(Chat|Planner|Draft)ServiceTest'; Pop-Location
-Invoke-RestMethod -Method Post http://localhost:8001/api/ai/chat `
+Push-Location backend; vendor\bin\phpunit --filter 'Ai(PlanAssistant|Planner|Draft)ServiceTest'; Pop-Location
+Invoke-RestMethod -Method Post http://localhost:8001/api/ai/plans/1/assistant `
   -Headers @{ Authorization = "Bearer <access_token>" } `
   -ContentType 'application/json' `
-  -Body '{"message":"Gợi ý một chuyến đi gần TP.HCM","history":[]}'
+  -Body '{"message":"Gợi ý cách phân bố thời gian ngày 1","conversation_id":null}'
 ```
 
 ---

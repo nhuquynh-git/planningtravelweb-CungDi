@@ -10,6 +10,7 @@ const TABS = [
   { to: '/', label: 'Khám phá plan', icon: 'compass', end: true },
   { to: '/locations', label: 'Địa điểm', icon: 'pin' },
   { to: '/mini-games', label: 'Gợi ý mini game', icon: 'game' },
+  { to: '/smart-plan', label: 'Smart Plan', icon: 'calendar' },
   { to: '/premium', label: 'Premium', icon: 'premium' },
 ];
 

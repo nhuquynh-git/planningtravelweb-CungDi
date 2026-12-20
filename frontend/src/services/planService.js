@@ -19,7 +19,7 @@ export const planService = {
     );
     const queryString = params.toString();
     const query = queryString ? `?${queryString}` : '';
-    return (await unwrap(api.get(`/plans${query}`))).plans ?? [];
+    return unwrap(api.get(`/plans${query}`));
   },
   create: (payload) => {
     const headers = payload?.idempotency_key

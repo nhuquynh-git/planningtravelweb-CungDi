@@ -1,7 +1,7 @@
 import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom';
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { AppHeader } from './components';
-import TravelChatbot from './components/TravelChatbot';
+import TravelSmartPlan from './components/TravelSmartPlan';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import ForgotPassword from './pages/ForgotPassword';
@@ -92,6 +92,7 @@ function AppRoutes() {
         <Route path="/admin" element={<AdminRoute><AdminConsole /></AdminRoute>} />
         <Route path="/plans/new" element={<ProtectedRoute><PlanCreate /></ProtectedRoute>} />
         <Route path="/plans/:id" element={<PlanDetail />} />
+        <Route path="/smart-plan" element={<ProtectedRoute><div className="page-shell smart-plan-page"><TravelSmartPlan /></div></ProtectedRoute>} />
         <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
         <Route path="/mini-games" element={<MiniGames />} />
         <Route path="/mini-games/:id" element={<MiniGameDetail />} />
@@ -110,7 +111,6 @@ export default function App() {
     <BrowserRouter>
       <AuthProvider>
         <AppRoutes />
-        <TravelChatbot />
       </AuthProvider>
     </BrowserRouter>
   );

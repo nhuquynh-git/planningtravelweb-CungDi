@@ -182,6 +182,31 @@ final class PlanServiceTest extends DatabaseTestCase
         $this->assertSame([], $service->explore(['destination' => 'Vũng Tàu', 'budget' => 100000]));
     }
 
+    public function testExplorePageReturnsPaginationAndNonOverlappingPages(): void
+    {
+        $service = new PlanService();
+        $userId = $this->firstUserId();
+        for ($index = 1; $index <= 26; $index++) {
+            $service->create($userId, [
+                'title' => "Plan phân trang {$index}",
+                'destination' => 'Đà Lạt',
+                'type' => 'resort',
+                'visibility' => 'public',
+            ]);
+        }
+
+        $first = $service->explorePage([], 1, 24);
+        $second = $service->explorePage([], 2, 24);
+        $firstIds = array_map(static fn ($row) => (int) $row['id'], $first['plans']);
+        $secondIds = array_map(static fn ($row) => (int) $row['id'], $second['plans']);
+
+        $this->assertCount(24, $first['plans']);
+        $this->assertCount(2, $second['plans']);
+        $this->assertSame(['page' => 1, 'per_page' => 24, 'total' => 26, 'pages' => 2], $first['pagination']);
+        $this->assertSame(['page' => 2, 'per_page' => 24, 'total' => 26, 'pages' => 2], $second['pagination']);
+        $this->assertSame([], array_intersect($firstIds, $secondIds));
+    }
+
     public function testExploreMatchesPrimaryAndStopCitiesWithoutReturningUnrelatedPlans(): void
     {
         $this->db->table('cities')->insertBatch([
