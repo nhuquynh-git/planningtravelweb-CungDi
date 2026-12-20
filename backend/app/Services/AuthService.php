@@ -21,6 +21,7 @@ class AuthService
     protected $identityProvider;
     protected $auth;
     protected OtpService $otp;
+    protected CaptchaService $captcha;
 
     public function __construct()
     {
@@ -28,6 +29,7 @@ class AuthService
         $this->identityProvider = model(\CodeIgniter\Shield\Models\UserIdentityModel::class);
         $this->auth             = auth('tokens');
         $this->otp              = new OtpService();
+        $this->captcha          = new CaptchaService();
     }
 
     // ==================== Đăng ký + OTP ====================
@@ -153,11 +155,17 @@ class AuthService
 
     // ==================== Đăng nhập / đăng xuất ====================
 
-    public function login(array $credentials): array
+    public function login(
+        array $credentials,
+        ?string $ipAddress = null,
+        ?string $userAgent = null
+    ): array
     {
         $loginInput = trim($credentials['login'] ?? $credentials['email'] ?? $credentials['username'] ?? '');
         $password   = $credentials['password'] ?? '';
         $remember   = ! empty($credentials['remember_me'] ?? $credentials['remember'] ?? false);
+        $ipAddress  = $ipAddress ?: '0.0.0.0';
+        $userAgent  = substr($userAgent ?: '', 0, 255);
 
         if ($loginInput === '') {
             throw new \RuntimeException('Vui lòng nhập email hoặc tên tài khoản');
@@ -165,6 +173,9 @@ class AuthService
         if ($password === '') {
             throw new \RuntimeException('Vui lòng nhập mật khẩu');
         }
+
+        $this->captcha->verify((string) ($credentials['captcha_token'] ?? ''), $ipAddress);
+        $this->assertLoginNotLocked($loginInput);
 
         $user = null;
 
@@ -175,6 +186,7 @@ class AuthService
         }
 
         if ($user === null) {
+            $this->recordLoginAttempt($loginInput, false, $ipAddress, $userAgent);
             throw new \RuntimeException('Tên tài khoản hoặc mật khẩu không chính xác');
         }
 
@@ -191,6 +203,7 @@ class AuthService
         }
 
         if (! service('passwords')->verify($password, $emailIdentity->secret2)) {
+            $this->recordLoginAttempt($loginInput, false, $ipAddress, $userAgent, (int) $user->id);
             throw new \RuntimeException('Tên tài khoản hoặc mật khẩu không chính xác');
         }
 
@@ -206,12 +219,55 @@ class AuthService
 
         $lifetime = $remember ? (30 * 86400) : (7 * 86400);
         $token    = $this->generateToken($user, $lifetime);
+        $this->recordLoginAttempt($loginInput, true, $ipAddress, $userAgent, (int) $user->id);
 
         return [
             'status' => 'success',
             'user'   => $this->formatUser($user),
             'token'  => $token,
         ];
+    }
+
+    private function assertLoginNotLocked(string $identifier): void
+    {
+        $identifier = strtolower(trim($identifier));
+        $db = db_connect();
+        $windowStart = date('Y-m-d H:i:s', time() - 900);
+        $lastSuccess = $db->table('auth_logins')
+            ->where(['identifier' => $identifier, 'success' => 1])
+            ->orderBy('date', 'DESC')
+            ->get()
+            ->getRowArray();
+
+        $builder = $db->table('auth_logins')
+            ->where(['identifier' => $identifier, 'success' => 0])
+            ->where('date >=', $windowStart);
+
+        if ($lastSuccess !== null) {
+            $builder->where('date >', $lastSuccess['date']);
+        }
+
+        if ($builder->countAllResults() >= 5) {
+            throw new \RuntimeException('Tài khoản tạm khóa do nhập sai mật khẩu nhiều lần. Vui lòng thử lại sau 15 phút.');
+        }
+    }
+
+    private function recordLoginAttempt(
+        string $identifier,
+        bool $success,
+        string $ipAddress,
+        string $userAgent,
+        ?int $userId = null
+    ): void {
+        db_connect()->table('auth_logins')->insert([
+            'ip_address' => $ipAddress,
+            'user_agent' => $userAgent,
+            'id_type'    => filter_var($identifier, FILTER_VALIDATE_EMAIL) ? 'email_password' : 'username',
+            'identifier' => strtolower(trim($identifier)),
+            'user_id'    => $userId,
+            'date'       => date('Y-m-d H:i:s'),
+            'success'    => $success ? 1 : 0,
+        ]);
     }
 
     public function logout(?string $token = null): bool

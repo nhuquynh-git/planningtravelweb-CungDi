@@ -1,12 +1,12 @@
 # Deploy production trên VM Ubuntu
 
-Tài liệu này dùng một VM Ubuntu, Docker Compose, Caddy và domain chung cho frontend/API. Không chạy `DemoDataSeeder`; chỉ seed admin bằng `AdminSeeder`.
+Tài liệu này dùng một VM Ubuntu, Docker Compose, Caddy và domain chung cho frontend/API; áp dụng được cho Google Compute Engine. Không chạy `DemoDataSeeder`; chỉ seed admin bằng `AdminSeeder`.
 
 ## 1. Chuẩn bị VM
 
-- Ubuntu 22.04/24.04, public IPv4, SSH key.
-- Mở firewall VM và cloud: TCP 22, 80, 443.
+- Ubuntu 22.04/24.04, public IPv4 cố định, SSH.
 - Trỏ DNS `DOMAIN` về public IPv4 của VM.
+- Với Google Compute Engine, nên reserve/assign static external IP trước khi trỏ DNS. Tạo VPC firewall rule cho TCP 80/443 tới VM; chỉ mở TCP 22 từ IP quản trị nếu có thể. Không mở MySQL (3306), API PHP (8001) hoặc 9Router (20128) ra Internet. UFW trong VM không thay thế VPC firewall rule.
 - Cài Docker:
 
 ```bash
@@ -16,7 +16,7 @@ chmod +x deploy/oci/setup.sh
 newgrp docker
 ```
 
-Nếu dùng Oracle Cloud, tạo VM Ampere A1 Always Free; nếu OCI báo hết capacity, thử Availability Domain khác hoặc thử lại sau.
+`deploy/oci/setup.sh` chỉ cài Docker và cấu hình UFW trên Ubuntu; tên thư mục là lịch sử, script không gọi API riêng của Oracle Cloud.
 
 ## 2. Clone repo và tạo `.env.production`
 
@@ -38,8 +38,9 @@ Các biến bắt buộc:
 - MySQL: `MYSQL_ROOT_PASSWORD`, `MYSQL_DATABASE`, `MYSQL_USER`, `MYSQL_PASSWORD`.
 - 9Router: `ROUTER_JWT_SECRET`, `ROUTER_INITIAL_PASSWORD`, `ROUTER_API_KEY_SECRET`, `ROUTER_MACHINE_ID_SALT`, `AI_PROVIDER`, `AI_BASE_URL`, `AI_API_KEY`, `AI_CHAT_MODEL`, `AI_PLANNER_MODEL`.
 - Email: `EMAIL_SMTP_HOST`, `EMAIL_SMTP_PORT`, `EMAIL_SMTP_USER`, `EMAIL_SMTP_PASS`, `EMAIL_FROM`, `EMAIL_FROM_NAME`.
+- Cloudflare Turnstile: `VITE_TURNSTILE_SITE_KEY`, `CAPTCHA_ENABLED=true`, `CAPTCHA_SECRET_KEY`. Tạo widget cho domain production; site key được nhúng vào frontend build, secret chỉ truyền cho backend.
 - Admin: `ADMIN_EMAIL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`.
-- Thanh toán: `BANK_ACCOUNT_NUMBER`, `BANK_ACCOUNT_NAME`, `PAYMENT_WEBHOOK_SECRET`.
+- Thanh toán SePay: `BANK_ACCOUNT_NUMBER`, `BANK_ACCOUNT_NAME`, `PAYMENT_WEBHOOK_SECRET` (HMAC secret của webhook), `PAYMENT_WEBHOOK_SIGNATURE_HEADER=X-SePay-Signature`, `PAYMENT_WEBHOOK_TIMESTAMP_HEADER=X-SePay-Timestamp`.
 - OAuth tùy chọn: `GOOGLE_*`, `FACEBOOK_*`.
 - DNS tùy chọn: `DUCKDNS_DOMAIN`, `DUCKDNS_TOKEN`.
 
@@ -73,7 +74,10 @@ Nếu muốn có dữ liệu mẫu không dùng `DemoDataSeeder`, có thể seed
 ```bash
 docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark db:seed MiniGameSampleSeeder
 docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark db:seed LocationSampleSeeder
+docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark db:seed PublicTravelContentSeeder
 ```
+
+`PublicTravelContentSeeder` tạo idempotent khoảng 100 địa điểm đã duyệt tại Đà Lạt, Nha Trang, Vũng Tàu và Phú Quốc cùng 12 plan công khai: 1 ngày, 2 ngày và 3 ngày cho mỗi điểm đến. Seeder không sao chép dữ liệu người dùng hoặc plan từ máy dev.
 
 Seed admin nếu migration chưa tạo admin:
 
@@ -114,7 +118,26 @@ docker compose --env-file .env.production -f compose.production.yaml up -d --for
 
 Sau khi setup, dừng tunnel tạm thời; không để 9Router publish ra host.
 
-## 5. OAuth redirect URI
+## 5. Cloudflare Turnstile
+
+Tạo Turnstile widget kiểu Managed, cho phép domain production, rồi điền site key và secret vào `.env.production`:
+
+```env
+VITE_TURNSTILE_SITE_KEY=<site-key>
+CAPTCHA_ENABLED=true
+CAPTCHA_SECRET_KEY=<secret-key>
+```
+
+Rebuild frontend để nhúng site key và recreate backend để cập nhật secret:
+
+```bash
+docker compose --env-file .env.production -f compose.production.yaml build frontend
+docker compose --env-file .env.production -f compose.production.yaml up -d --force-recreate frontend php
+```
+
+Kiểm tra đăng nhập có CAPTCHA và backend từ chối token thiếu/sai. Không commit `.env.production`; không dùng secret key trong biến `VITE_*`.
+
+## 6. OAuth redirect URI
 
 Google:
 
@@ -130,7 +153,26 @@ https://<DOMAIN>/api/auth/oauth/facebook/callback
 
 Điền `GOOGLE_*` hoặc `FACEBOOK_*` vào `.env.production`, recreate PHP.
 
-## 6. Cron hết hạn lượt
+## 7. Tự động xác nhận chuyển khoản với SePay
+
+Trong SePay, tạo webhook cho đúng tài khoản ngân hàng, chọn sự kiện **Có tiền vào**, định dạng JSON và xác thực **HMAC-SHA256**. Dùng URL:
+
+```text
+https://<DOMAIN>/api/payments/bank/webhook
+```
+
+Lưu secret HMAC vào `PAYMENT_WEBHOOK_SECRET` trên VM; không gửi secret qua chat hoặc đưa vào Git. Ứng dụng kiểm tra `X-SePay-Signature` trên `{timestamp}.{raw body}`, chỉ nhận timestamp trong ±5 phút, chỉ xử lý giao dịch tiền vào và dùng mã đơn/số tiền để đối soát. Webhook lặp được xử lý idempotent.
+
+Trước khi bật giao dịch thật:
+
+1. Dùng Test Mode của SePay và cấu hình webhook tương ứng trong Test Mode.
+2. Dùng chức năng **Gửi thử** để xác nhận endpoint trả HTTP 200 và `{"success":true}`.
+3. Tạo giao dịch mô phỏng có nội dung chứa mã đơn và xác nhận lượt chỉ được cộng một lần.
+4. Chỉ sau khi thử thành công mới tạo/cấu hình webhook Live và chuyển khoản thật số tiền nhỏ.
+
+Không dùng chế độ webhook không xác thực trong production. Giữ luồng admin đối soát cho giao dịch webhook thất bại, sai nội dung, thiếu tiền hoặc đến sau khi đơn hết hạn.
+
+## 8. Cron hết hạn lượt
 
 ```bash
 chmod +x /opt/cungdi/scripts/cron-credits-expire.sh
@@ -143,7 +185,7 @@ Thêm:
 */10 * * * * DEPLOY_DIR=/opt/cungdi /opt/cungdi/scripts/cron-credits-expire.sh >>/tmp/cungdi-credits-cron.log 2>&1
 ```
 
-## 7. Backup
+## 9. Backup
 
 ```bash
 chmod +x /opt/cungdi/scripts/backup.sh
@@ -172,7 +214,7 @@ BACKUP_REMOTE_DEST=user@backup-host:/backups/cungdi
 
 Khôi phục: xem [restore.md](../scripts/restore.md).
 
-## 8. Rollback
+## 10. Rollback
 
 ```bash
 cd /opt/cungdi
@@ -184,7 +226,7 @@ docker compose --env-file .env.production -f compose.production.yaml up -d php c
 
 Không chạy migration down trên database production. Nếu tag mới đổi schema, rollback code cần restore database backup tương ứng.
 
-## 9. GitHub Actions
+## 11. GitHub Actions
 
 Secrets cần tạo:
 

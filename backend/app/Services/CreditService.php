@@ -424,12 +424,17 @@ class CreditService
      *
      * @return array<string,mixed>
      */
-    public function handleBankWebhook(string $rawBody, string $signature, string $ip = ''): array
+    public function handleBankWebhook(
+        string $rawBody,
+        string $signature,
+        string $ip = '',
+        string $timestamp = ''
+    ): array
     {
         if (! $this->gateway->webhookConfigured()) {
             throw new \RuntimeException('Webhook thanh toán chưa được cấu hình bí mật', 503);
         }
-        if (! $this->gateway->verifySignature($rawBody, $signature)) {
+        if (! $this->gateway->verifySignature($rawBody, $signature, $timestamp)) {
             $this->logPayment(null, 'webhook', 'invalid_signature', null, null, null, 'Chữ ký webhook không hợp lệ', null, $ip);
             throw new \RuntimeException('Chữ ký webhook không hợp lệ', 401);
         }

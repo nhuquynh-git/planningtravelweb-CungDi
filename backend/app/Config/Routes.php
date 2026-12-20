@@ -38,16 +38,16 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
 
     // Auth Routes (public)
     $routes->group('auth', function ($routes) {
-        $routes->post('register', 'Api\Auth::register');
-        $routes->post('verify-otp', 'Api\Auth::verifyOtp');
-        $routes->post('resend-otp', 'Api\Auth::resendOtp');
-        $routes->post('login', 'Api\Auth::login');
+        $routes->post('register', 'Api\Auth::register', ['filter' => 'auth-throttle']);
+        $routes->post('verify-otp', 'Api\Auth::verifyOtp', ['filter' => 'auth-throttle']);
+        $routes->post('resend-otp', 'Api\Auth::resendOtp', ['filter' => 'auth-throttle']);
+        $routes->post('login', 'Api\Auth::login', ['filter' => 'auth-throttle']);
         $routes->post('logout', 'Api\Auth::logout');
 
         // Quên mật khẩu (MỚI)
-        $routes->post('forgot-password', 'Api\Auth::forgotPassword');
-        $routes->post('verify-reset-otp', 'Api\Auth::verifyResetOtp');
-        $routes->post('reset-password', 'Api\Auth::resetPassword');
+        $routes->post('forgot-password', 'Api\Auth::forgotPassword', ['filter' => 'auth-throttle']);
+        $routes->post('verify-reset-otp', 'Api\Auth::verifyResetOtp', ['filter' => 'auth-throttle']);
+        $routes->post('reset-password', 'Api\Auth::resetPassword', ['filter' => 'auth-throttle']);
 
         // OAuth Routes - Google & Facebook
         $routes->get('oauth/google', 'Api\Auth::oauthGoogle');

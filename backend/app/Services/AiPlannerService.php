@@ -12,8 +12,6 @@ class AiPlannerService
 {
     private const MAX_DAYS = 14;
     private const MAX_ACTIVITIES_PER_DAY = 8;
-    private const RATE_LIMIT_REQUESTS = 5;
-    private const RATE_LIMIT_WINDOW_SECONDS = 60;
     private const CATEGORIES = ['di_chuyen', 'noi_o', 'an_uong', 'ca_phe', 'vui_choi', 'mua_sam'];
 
     private const SYSTEM_INSTRUCTION = <<<'PROMPT'
@@ -58,16 +56,21 @@ Chi phí hoạt động có thể là null nếu không đủ căn cứ ước t
 PROMPT;
 
     private AiGatewayInterface $gateway;
+    private AiUsageQuotaService $usageQuota;
 
-    public function __construct(?AiGatewayInterface $gateway = null)
+    public function __construct(
+        ?AiGatewayInterface $gateway = null,
+        ?AiUsageQuotaService $usageQuota = null
+    )
     {
         $this->gateway = $gateway ?? new AiGatewayService();
+        $this->usageQuota = $usageQuota ?? new AiUsageQuotaService();
     }
 
     /**
      * @return array{trip: array<string, mixed>, itinerary: array<string, mixed>}
      */
-    public function plan(mixed $request): array
+    public function plan(mixed $request, ?int $userId = null, bool $isAdmin = false): array
     {
         if (! is_array($request)) {
             throw new AiServiceException('Dữ liệu Smart Plan không hợp lệ.', 400);
@@ -90,11 +93,13 @@ PROMPT;
             $input['current_itinerary'] = $this->normalizeItinerary($request['itinerary'] ?? null, $trip['days'], 400);
         }
 
-        $this->enforceRateLimit();
-
         $model = trim((string) env('AI_PLANNER_MODEL', ''));
         if ($model === '') {
             throw new AiServiceException('AI_PLANNER_MODEL chưa được cấu hình.', 503);
+        }
+
+        if ($userId !== null) {
+            $this->usageQuota->consumeSmartPlan($userId, $isAdmin);
         }
 
         try {
@@ -320,25 +325,4 @@ PROMPT;
             && $date->format('Y-m-d') === $value;
     }
 
-    private function enforceRateLimit(): void
-    {
-        $session = session();
-        $now = time();
-        $rate = $session->get('ai_planner_rate_limit');
-
-        if (
-            ! is_array($rate)
-            || ! isset($rate['started_at'], $rate['count'])
-            || $now - (int) $rate['started_at'] >= self::RATE_LIMIT_WINDOW_SECONDS
-        ) {
-            $rate = ['started_at' => $now, 'count' => 0];
-        }
-
-        if ((int) $rate['count'] >= self::RATE_LIMIT_REQUESTS) {
-            throw new AiServiceException('Bạn gửi yêu cầu Smart Plan quá nhanh. Vui lòng thử lại sau một phút.', 429);
-        }
-
-        $rate['count'] = (int) $rate['count'] + 1;
-        $session->set('ai_planner_rate_limit', $rate);
-    }
 }

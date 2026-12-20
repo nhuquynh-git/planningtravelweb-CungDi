@@ -37,19 +37,22 @@ PROMPT;
     private AiConversationModel $conversations;
     private AiMessageModel $messages;
     private PlanService $plans;
+    private AiUsageQuotaService $usageQuota;
     private $db;
 
     public function __construct(
         ?AiGatewayInterface $gateway = null,
         ?AiConversationModel $conversations = null,
         ?AiMessageModel $messages = null,
-        ?PlanService $plans = null
+        ?PlanService $plans = null,
+        ?AiUsageQuotaService $usageQuota = null
     ) {
         $this->gateway = $gateway ?? new AiGatewayService();
         $this->conversations = $conversations ?? new AiConversationModel();
         $this->messages = $messages ?? new AiMessageModel();
         $this->plans = $plans ?? new PlanService();
         $this->db = \Config\Database::connect();
+        $this->usageQuota = $usageQuota ?? new AiUsageQuotaService($this->db);
     }
 
     /** @return array<string,mixed> */
@@ -97,21 +100,22 @@ PROMPT;
             throw new AiServiceException('AI_CHAT_MODEL chưa được cấu hình.', 503);
         }
 
-        $this->enforceRateLimit();
         $history = $conversation === null ? [] : $this->history((int) $conversation['id']);
-        $reply = $this->gateway->complete($model, [
-            ['role' => 'system', 'content' => self::SYSTEM_INSTRUCTION],
-            ['role' => 'system', 'content' => $this->encode([
-                'selected_plan' => $this->formatPlan($plan),
-                'current_itinerary' => $context['routes'],
-            ])],
-            ...$history,
-            ['role' => 'user', 'content' => $message],
-        ], 1200, 'AI_CHAT_MODEL');
-        $reply = $this->normalizeReply($reply);
 
         $this->db->transBegin();
         try {
+            $this->usageQuota->consumePlanAssistant($userId, $planId);
+            $reply = $this->gateway->complete($model, [
+                ['role' => 'system', 'content' => self::SYSTEM_INSTRUCTION],
+                ['role' => 'system', 'content' => $this->encode([
+                    'selected_plan' => $this->formatPlan($plan),
+                    'current_itinerary' => $context['routes'],
+                ])],
+                ...$history,
+                ['role' => 'user', 'content' => $message],
+            ], 1200, 'AI_CHAT_MODEL');
+            $reply = $this->normalizeReply($reply);
+
             if ($conversation === null) {
                 $conversationId = $this->conversations->insert([
                     'user_id' => $userId,
@@ -290,22 +294,4 @@ PROMPT;
         }
     }
 
-    private function enforceRateLimit(): void
-    {
-        $session = session();
-        $now = time();
-        $rate = $session->get('ai_plan_assistant_rate_limit');
-        if (
-            ! is_array($rate)
-            || ! isset($rate['started_at'], $rate['count'])
-            || $now - (int) $rate['started_at'] >= 60
-        ) {
-            $rate = ['started_at' => $now, 'count' => 0];
-        }
-        if ((int) $rate['count'] >= 5) {
-            throw new AiServiceException('Bạn gửi yêu cầu trò chuyện quá nhanh. Vui lòng thử lại sau một phút.', 429);
-        }
-        $rate['count'] = (int) $rate['count'] + 1;
-        $session->set('ai_plan_assistant_rate_limit', $rate);
-    }
 }

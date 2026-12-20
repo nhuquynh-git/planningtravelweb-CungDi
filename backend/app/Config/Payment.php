@@ -39,8 +39,11 @@ class Payment extends BaseConfig
     /** Bí mật HMAC-SHA256 của webhook biến động số dư. Rỗng => webhook trả 503. */
     public string $webhookSecret = '';
 
-    /** Header chứa chữ ký webhook (hex HMAC-SHA256 của raw body). */
-    public string $webhookSignatureHeader = 'X-Payment-Signature';
+    /** Header chữ ký HMAC-SHA256 của SePay. */
+    public string $webhookSignatureHeader = 'X-SePay-Signature';
+
+    /** Header timestamp dùng để chống phát lại webhook SePay. */
+    public string $webhookTimestampHeader = 'X-SePay-Timestamp';
 
     /** @return list<string> */
     public function enabledMethods(): array
