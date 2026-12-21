@@ -373,10 +373,37 @@ class LocationDirectoryService
                 || ($manualLocation !== null && $location['provider'] !== 'manual')) {
                 throw new \RuntimeException('Nguồn hoặc vị trí đề xuất không hợp lệ', 404);
             }
+            $approved = $this->db->table('location_submissions')
+                ->where('location_id', $locationId)
+                ->where('status', 'approved')
+                ->countAllResults();
+            if ($approved > 0) {
+                throw new \RuntimeException('Địa điểm này đã công khai trên website. Vui lòng xem địa điểm thay vì đề xuất lại', 409);
+            }
             if ($manualLocation !== null
                 && (number_format((float) $location['lat'], 7, '.', '') !== number_format($manualLocation['lat'], 7, '.', '')
                     || number_format((float) $location['lng'], 7, '.', '') !== number_format($manualLocation['lng'], 7, '.', ''))) {
                 throw new \RuntimeException('Không thể thay đổi tọa độ của đề xuất đã tạo', 422);
+            }
+        }
+        if ($manualLocation !== null) {
+            $approvedNearby = $this->db->table('locations l')
+                ->select('l.id,l.name,l.lat,l.lng', false)
+                ->join('location_submissions ls', 'ls.location_id = l.id')
+                ->where('ls.status', 'approved')
+                ->where('l.lat IS NOT NULL', null, false)
+                ->where('l.lng IS NOT NULL', null, false)
+                ->get()->getResultArray();
+            foreach ($approvedNearby as $approvedLocation) {
+                $distance = $this->distanceMeters(
+                    (float) $manualLocation['lat'],
+                    (float) $manualLocation['lng'],
+                    (float) $approvedLocation['lat'],
+                    (float) $approvedLocation['lng']
+                );
+                if ($distance <= 300) {
+                    throw new \RuntimeException('Đã có địa điểm công khai gần tọa độ này. Vui lòng xem địa điểm thay vì đề xuất lại', 409);
+                }
             }
         }
 
@@ -907,6 +934,17 @@ class LocationDirectoryService
         } catch (\RuntimeException $e) {
             log_message('warning', 'Không thể xóa ảnh địa điểm đã phát hành: ' . $e->getMessage());
         }
+    }
+
+    private function distanceMeters(float $latA, float $lngA, float $latB, float $lngB): float
+    {
+        $earthRadius = 6371000.0;
+        $latDelta = deg2rad($latB - $latA);
+        $lngDelta = deg2rad($lngB - $lngA);
+        $a = sin($latDelta / 2) ** 2
+            + cos(deg2rad($latA)) * cos(deg2rad($latB)) * sin($lngDelta / 2) ** 2;
+
+        return $earthRadius * 2 * atan2(sqrt($a), sqrt(max(0.0, 1 - $a)));
     }
 
     private function publicLocations(): \CodeIgniter\Database\BaseBuilder

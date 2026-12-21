@@ -112,10 +112,10 @@ export default function MiniGames() {
               <div className="game-cover">
                 {coverUrl ? <img src={coverUrl} alt="" loading="lazy" /> : <span>ẢNH</span>}
                 <span className="game-badge">{(game.tags ?? []).find((t) => t.tag_type === 'equipment')?.value || '—'}</span>
-                <h3 className="game-cover-name">{game.name || 'Mini game không tên'}</h3>
               </div>
 
               <div className="game-body">
+                <h3 className="game-name">{game.name || 'Mini game không tên'}</h3>
                 <p className="game-player-count">{game.min_players}–{game.max_players} người</p>
                 <div className="game-meta">
                   <span>{game.min_minutes}–{game.max_minutes} phút</span>

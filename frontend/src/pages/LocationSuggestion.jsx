@@ -58,6 +58,7 @@ function SuggestionForm({ context, lockedLocation = false }) {
   const [query, setQuery] = useState('');
   const [recentSearches, setRecentSearches] = useState(() => getRecentLocationSearches());
   const [searchResults, setSearchResults] = useState([]);
+  const [publicSearchResults, setPublicSearchResults] = useState([]);
   const [searchBusy, setSearchBusy] = useState(false);
   const [searchError, setSearchError] = useState('');
   const [coordinateText, setCoordinateText] = useState(
@@ -82,12 +83,14 @@ function SuggestionForm({ context, lockedLocation = false }) {
     setSearchBusy(true);
     setSearchError('');
     setSearchResults([]);
+    setPublicSearchResults([]);
     setLocation(null);
     try {
-      const results = await locationService.search(cleanedQuery);
-      setSearchResults(results);
+      const result = await locationService.searchSuggestion(cleanedQuery);
+      setSearchResults(result.locations ?? []);
+      setPublicSearchResults(result.publicLocations ?? []);
       if (cleanedQuery) setRecentSearches(rememberLocationSearch(cleanedQuery));
-      if (results.length === 0) setSearchError('Không tìm thấy vị trí. Thử tên khu vực hoặc địa chỉ khác.');
+      if ((result.locations ?? []).length === 0) setSearchError('Không tìm thấy vị trí. Thử tên khu vực hoặc địa chỉ khác.');
     } catch (searchRequestError) {
       setSearchError(searchRequestError.message);
     } finally {
@@ -109,6 +112,17 @@ function SuggestionForm({ context, lockedLocation = false }) {
   };
 
   const selectLocation = (nextLocation) => {
+    const normalize = (value) => (value || '').toLocaleLowerCase('vi').replace(/\s+/g, ' ').trim();
+    const existing = publicSearchResults.find((publicLocation) =>
+      normalize(publicLocation.name) === normalize(nextLocation.name)
+      || (normalize(nextLocation.address).length > 0
+        && normalize(publicLocation.address).includes(normalize(nextLocation.address).slice(0, 20)))
+    );
+    if (existing) {
+      setLocation(null);
+      setError(`Địa điểm "${existing.name}" đã công khai. Không thể đề xuất lại.`);
+      return;
+    }
     setLocation(nextLocation);
     setManualAddress('');
     setName(nextLocation.name || '');
@@ -232,11 +246,13 @@ function SuggestionForm({ context, lockedLocation = false }) {
                         setSearchBusy(true);
                         setSearchError('');
                         setSearchResults([]);
+                        setPublicSearchResults([]);
                         setLocation(null);
-                        locationService.search(name)
-                          .then((results) => {
-                            setSearchResults(results);
-                            if (results.length === 0) setSearchError('Không tìm thấy vị trí. Thử tên khu vực hoặc địa chỉ khác.');
+                        locationService.searchSuggestion(name)
+                          .then((result) => {
+                            setSearchResults(result.locations);
+                            setPublicSearchResults(result.publicLocations);
+                            if (result.locations.length === 0) setSearchError('Không tìm thấy vị trí. Thử tên khu vực hoặc địa chỉ khác.');
                             setRecentSearches(rememberLocationSearch(name));
                           })
                           .catch((searchRequestError) => setSearchError(searchRequestError.message))
@@ -266,7 +282,20 @@ function SuggestionForm({ context, lockedLocation = false }) {
               )}
               {error && !location && <p className="location-form-error" role="alert">{error}</p>}
               {searchError && <p className="location-form-error" role="alert">{searchError}</p>}
-              {searchResults.length > 0 && (
+              {publicSearchResults.length > 0 && (
+                <div className="location-public-exists" role="alert">
+                  <strong>Địa điểm này đã có trên website</strong>
+                  <p>Không cần đề xuất lại. Bạn có thể xem hoặc đánh giá địa điểm công khai:</p>
+                  {publicSearchResults.map((publicLocation) => (
+                    <Link key={publicLocation.id} className="location-public-exists-link" to={`/locations/${publicLocation.id}`}>
+                      <Icon name="pin" size={16} />
+                      <span><strong>{publicLocation.name}</strong><small>{publicLocation.address}</small></span>
+                      <span>Xem địa điểm</span>
+                    </Link>
+                  ))}
+                </div>
+              )}
+              {publicSearchResults.length === 0 && searchResults.length > 0 && (
                 <div className="location-osm-results" aria-label="Kết quả tìm vị trí">
                   {searchResults.map((result) => (
                     <button

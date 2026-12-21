@@ -33,7 +33,19 @@ class Location extends BaseApiController
                 throw new \RuntimeException('Vui lòng nhập từ khóa tìm kiếm', 422);
             }
 
-            return $this->success(['locations' => (new LocationService())->search($query)]);
+            $locations = (new LocationService())->search($query);
+            $directory = $this->directory->directory([
+                'q' => $query,
+                'sort' => 'name',
+                'provider_class' => '',
+                'page' => 1,
+                'per_page' => 8,
+            ]);
+
+            return $this->success([
+                'locations' => $locations,
+                'public_locations' => $directory['locations'],
+            ]);
         });
     }
 

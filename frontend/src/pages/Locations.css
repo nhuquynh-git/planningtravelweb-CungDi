@@ -65,6 +65,11 @@
 .location-osm-result small { overflow: hidden; color: var(--cd-muted); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .location-osm-result.is-selected { border-color: var(--cd-teal); background: #f0f8f8; box-shadow: 0 0 0 2px rgba(14,107,115,.1); }
 .location-form-error { margin-top: 9px; color: var(--cd-danger); font-size: 12px; }
+.location-public-exists { display: grid; gap: 8px; margin-top: 12px; padding: 12px; border: 1px solid #e5b84a; border-radius: 10px; background: #fff8dc; color: var(--cd-ink); }
+.location-public-exists > p { margin: 0; color: var(--cd-muted); font-size: 12px; }
+.location-public-exists-link { display: flex; align-items: center; gap: 8px; padding: 9px; border: 1px solid var(--cd-border); border-radius: 8px; background: #fff; color: var(--cd-teal); font-size: 12px; }
+.location-public-exists-link > span:nth-child(2) { display: grid; flex: 1; min-width: 0; }
+.location-public-exists-link small { overflow: hidden; color: var(--cd-muted); text-overflow: ellipsis; white-space: nowrap; }
 .location-suggestion-page { color: var(--cd-ink); }
 .location-suggestion-page > .back-link { display: inline-flex; align-items: center; gap: 5px; margin-bottom: 16px; color: var(--cd-teal); font-size: 13px; font-weight: 700; }
 .location-suggestion-layout { display: grid; grid-template-columns: minmax(0, 1.3fr) minmax(280px, .7fr); gap: 18px; align-items: start; }
