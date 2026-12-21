@@ -12,6 +12,7 @@
 .locations-search input { flex: 1; min-width: 0; border: 0; outline: 0; color: var(--cd-ink); font-size: 13px; }
 .locations-search .btn { padding: 8px 13px; }
 .recent-location-searches { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin: -4px 0 14px; color: var(--cd-muted); font-size: 11px; }
+.locations-page .recent-location-searches { justify-content: flex-end; }
 .recent-location-searches > span { font-weight: 700; }
 .recent-location-searches button { min-height: 28px; max-width: 180px; overflow: hidden; padding: 0 9px; border: 1px solid var(--cd-border); border-radius: 999px; background: #fff; color: var(--cd-teal); font-size: 11px; text-overflow: ellipsis; white-space: nowrap; }
 .recent-location-searches button:hover { border-color: var(--cd-teal); background: #f1f8f8; }

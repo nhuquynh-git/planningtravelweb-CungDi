@@ -23,32 +23,57 @@ final class AiUsageQuotaServiceTest extends DatabaseTestCase
         }
     }
 
-    public function testSmartPlanAllowsFiveUsesPerDayAndAdminsHaveNoLimit(): void
+    public function testSmartPlanAllowsFiveSuccessfulLifetimeUsesPerAccount(): void
     {
         $userId = $this->firstUserId();
         $quota = new AiUsageQuotaService($this->db);
 
         for ($index = 0; $index < 5; $index++) {
-            $quota->consumeSmartPlan($userId, false);
+            $this->assertSame(
+                $index + 1,
+                $quota->withSmartPlanQuota($userId, static fn (): int => $index + 1)
+            );
         }
 
         try {
-            $quota->consumeSmartPlan($userId, false);
-            $this->fail('Smart Plan phải chặn lần sử dụng thứ 6 trong ngày.');
+            $quota->withSmartPlanQuota($userId, static fn (): bool => true);
+            $this->fail('Smart Plan phải chặn lần sử dụng thứ 6 của tài khoản.');
         } catch (AiServiceException $exception) {
             $this->assertSame(429, $exception->httpStatus());
+            $this->assertFalse($exception->isRetryable());
         }
 
-        for ($index = 0; $index < 10; $index++) {
-            $quota->consumeSmartPlan($userId, true);
-        }
-
+        $user = $this->db->table('users')->select('smart_plan_uses')->where('id', $userId)->get()->getRowArray();
         $count = $this->db->table('ai_usage_daily')
             ->where('user_id', $userId)
             ->where('kind', 'draft')
             ->get()
             ->getRowArray();
+        $this->assertSame(5, (int) ($user['smart_plan_uses'] ?? 0));
         $this->assertSame(5, (int) ($count['count'] ?? 0));
+    }
+
+    public function testFailedSmartPlanGenerationDoesNotConsumeALifetimeUse(): void
+    {
+        $userId = $this->firstUserId();
+        $quota = new AiUsageQuotaService($this->db);
+
+        try {
+            $quota->withSmartPlanQuota($userId, static function (): never {
+                throw new \RuntimeException('AI generation failed.');
+            });
+            $this->fail('Phải giữ nguyên lỗi phát sinh trong quá trình tạo lịch trình.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame('AI generation failed.', $exception->getMessage());
+        }
+
+        $user = $this->db->table('users')->select('smart_plan_uses')->where('id', $userId)->get()->getRowArray();
+        $count = $this->db->table('ai_usage_daily')
+            ->where('user_id', $userId)
+            ->where('kind', 'draft')
+            ->countAllResults();
+        $this->assertSame(0, (int) ($user['smart_plan_uses'] ?? 0));
+        $this->assertSame(0, $count);
     }
 
     public function testPlanAssistantKeeps15PerDayAnd40PerPlanLimits(): void

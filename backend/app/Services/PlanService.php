@@ -2186,13 +2186,447 @@ class PlanService
     /**
      * Trả ngữ cảnh lịch trình tối thiểu cho AI; không bao gồm chi phí thực tế hay dữ liệu thành viên.
      *
-     * @return array{plan:array<string,mixed>,routes:list<array<string,mixed>>,fingerprint:string}
+     * @return array{plan:array<string,mixed>,routes:list<array<string,mixed>>,fingerprint:string,approved_public_locations:list<array<string,mixed>>}
      */
     public function aiItineraryContext(int $planId, int $userId): array
     {
         $this->assertOwner($planId, $userId);
 
-        return $this->readAiItineraryState($planId, false);
+        $state = $this->readAiItineraryState($planId, false);
+        $state['approved_public_locations'] = $this->approvedAiLocationCandidates(
+            (string) ($state['plan']['destination'] ?? '')
+        );
+        return $state;
+    }
+
+    /** @return array{routes:list<array<string,mixed>>,items:list<array<string,mixed>>} */
+    public function aiItinerarySnapshot(int $planId, int $userId): array
+    {
+        $this->assertOwner($planId, $userId);
+        $this->db->query('SELECT id FROM plans WHERE id = ? FOR UPDATE', [$planId]);
+        $routes = $this->db->query(
+            'SELECT * FROM routes WHERE plan_id = ? ORDER BY id FOR UPDATE',
+            [$planId]
+        )->getResultArray();
+        $routeIds = array_map(static fn (array $route): int => (int) $route['id'], $routes);
+        $items = [];
+        if ($routeIds !== []) {
+            $items = $this->db->query(
+                'SELECT * FROM location_items WHERE route_id IN ('
+                . implode(',', array_fill(0, count($routeIds), '?')) . ') ORDER BY id FOR UPDATE',
+                $routeIds
+            )->getResultArray();
+            foreach ($items as &$item) {
+                unset($item['actual_cost']);
+            }
+            unset($item);
+        }
+        return ['routes' => $routes, 'items' => $items];
+    }
+
+    /**
+     * Áp dụng một batch thao tác do AI đề xuất sau khi trưởng nhóm xác nhận.
+     *
+     * @param list<array<string,mixed>> $operations
+     * @return array<string,mixed>
+     */
+    /** Hoàn tác batch AI bằng cách khôi phục đúng các bản ghi lịch trình trước thao tác. */
+    public function restoreAiItinerarySnapshot(
+        int $planId,
+        int $userId,
+        array $snapshot,
+        string $expectedFingerprint
+    ): array
+    {
+        $this->assertOwner($planId, $userId);
+        $this->db->transBegin();
+        try {
+            $currentState = $this->readAiItineraryState($planId, true);
+            if (! hash_equals($currentState['fingerprint'], $expectedFingerprint)) {
+                throw new \RuntimeException('Plan hoặc chi phí đã thay đổi sau khi áp dụng AI; không thể hoàn tác an toàn.', 409);
+            }
+            if (! is_array($snapshot['routes'] ?? null) || ! is_array($snapshot['items'] ?? null)) {
+                throw new \RuntimeException('Dữ liệu hoàn tác AI không hợp lệ.', 422);
+            }
+
+            $oldRouteRows = [];
+            foreach ($snapshot['routes'] as $row) {
+                if (! is_array($row) || (int) ($row['plan_id'] ?? 0) !== $planId) {
+                    throw new \RuntimeException('Dữ liệu route hoàn tác AI không hợp lệ.', 422);
+                }
+                $oldRouteRows[(int) $row['id']] = $row;
+            }
+            $oldItemRows = [];
+            foreach ($snapshot['items'] as $row) {
+                if (! is_array($row) || ! isset($row['id'], $row['route_id'])
+                    || ! isset($oldRouteRows[(int) $row['route_id']])) {
+                    throw new \RuntimeException('Dữ liệu địa điểm hoàn tác AI không hợp lệ.', 422);
+                }
+                $oldItemRows[(int) $row['id']] = $row;
+            }
+
+            $currentRoutes = [];
+            foreach ($currentState['routes'] as $route) {
+                $currentRoutes[(int) $route['id']] = true;
+            }
+            $currentItems = [];
+            foreach ($currentState['routes'] as $route) {
+                foreach ($route['items'] as $item) {
+                    $currentItems[(int) $item['id']] = true;
+                }
+            }
+
+            foreach (array_diff_key($currentItems, $oldItemRows) as $itemId => $_) {
+                $this->db->table('expense_shares')->where('location_item_id', (int) $itemId)->delete();
+                $this->db->table('location_items')->where('id', (int) $itemId)->delete();
+            }
+            foreach (array_diff_key($currentRoutes, $oldRouteRows) as $routeId => $_) {
+                $this->db->table('routes')->where('id', (int) $routeId)->where('plan_id', $planId)->delete();
+            }
+
+            foreach ($oldRouteRows as $routeId => $row) {
+                $values = $row;
+                $anchorItemId = $values['anchor_item_id'] ?? null;
+                if (array_key_exists('anchor_item_id', $values)) {
+                    $values['anchor_item_id'] = null;
+                }
+                unset($values['id']);
+                if (isset($currentRoutes[$routeId])) {
+                    $this->db->table('routes')->where('id', $routeId)->where('plan_id', $planId)->update($values);
+                } else {
+                    $this->db->table('routes')->insert(['id' => $routeId] + $values);
+                }
+                $oldRouteRows[$routeId]['anchor_item_id'] = $anchorItemId;
+            }
+            foreach ($oldItemRows as $itemId => $row) {
+                $values = $row;
+                unset($values['id'], $values['actual_cost']);
+                if (isset($currentItems[$itemId])) {
+                    $this->db->table('location_items')->where('id', $itemId)->update($values);
+                } else {
+                    $this->db->table('location_items')->insert(['id' => $itemId, 'actual_cost' => null] + $values);
+                }
+            }
+            foreach ($oldRouteRows as $routeId => $row) {
+                if (array_key_exists('anchor_item_id', $row)) {
+                    $this->db->table('routes')->where('id', $routeId)->where('plan_id', $planId)
+                        ->update(['anchor_item_id' => $row['anchor_item_id']]);
+                }
+            }
+
+            $estimatedTotal = $this->db->table('location_items li')
+                ->select('COALESCE(SUM(li.estimated_cost), 0) AS total')
+                ->join('routes r', 'r.id = li.route_id')
+                ->where('r.plan_id', $planId)
+                ->get()->getRowArray();
+            $this->db->table('plans')->where('id', $planId)->update([
+                'estimated_total_cost' => (int) ($estimatedTotal['total'] ?? 0),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            if (! $this->db->transStatus()) {
+                throw new \RuntimeException('Không thể hoàn tác thay đổi AI.', 500);
+            }
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+
+        $plan = $this->db->table('plans')->select('plan_tier')->where('id', $planId)->get()->getRowArray();
+        if (($plan['plan_tier'] ?? 'standard') === 'premium') {
+            $this->recalculateAllRoutes($planId);
+        }
+        return ['plan' => $this->detail($planId, $userId)];
+    }
+
+    public function applyAiOperationsProposal(
+        int $planId,
+        int $userId,
+        array $operations,
+        string $expectedFingerprint
+    ): array {
+        $this->assertOwner($planId, $userId);
+        if ($operations === [] || count($operations) > 100) {
+            throw new \RuntimeException('Danh sách thay đổi AI không hợp lệ.', 422);
+        }
+
+        $this->db->transBegin();
+        try {
+            $state = $this->readAiItineraryState($planId, true);
+            if (! hash_equals($state['fingerprint'], $expectedFingerprint)) {
+                throw new \RuntimeException('Plan đã thay đổi sau khi AI tạo đề xuất. Hãy yêu cầu AI xem lại plan.', 409);
+            }
+            $plan = $this->db->table('plans')
+                ->select('plan_tier')
+                ->where('id', $planId)
+                ->get()->getRowArray();
+            $isPremium = (($plan['plan_tier'] ?? 'standard') === 'premium');
+
+            $routeRefs = [];
+            foreach ($state['routes'] as $route) {
+                $routeRefs[(string) $route['id']] = (int) $route['id'];
+            }
+            $routesToRecalculate = [];
+            $applied = [];
+            $now = date('Y-m-d H:i:s');
+
+            foreach ($operations as $operation) {
+                if (! is_array($operation) || ! is_string($operation['type'] ?? null)) {
+                    throw new \RuntimeException('Một thao tác AI không hợp lệ.', 422);
+                }
+                $type = $operation['type'];
+
+                if ($type === 'add_route') {
+                    $day = $this->normalizeAiPositiveInteger($operation['day_number'] ?? null, 'Ngày route', 30);
+                    $nameValue = $operation['name'] ?? '';
+                    if (! is_string($nameValue)) {
+                        throw new \RuntimeException('Thông tin route AI không hợp lệ.', 422);
+                    }
+                    $name = trim($nameValue);
+                    if (mb_strlen($name) > 255) {
+                        throw new \RuntimeException('Thông tin route AI không hợp lệ.', 422);
+                    }
+                    $routeId = $this->routes->insert([
+                        'plan_id' => $planId,
+                        'name' => $name !== '' ? $name : 'Ngày ' . $day,
+                        'order_index' => $this->normalizeAiPositiveInteger($operation['order_index'] ?? $day, 'Thứ tự route', 30),
+                        'day_number' => $day,
+                        'total_distance' => 0,
+                        'total_duration_minutes' => 0,
+                        'created_at' => $now,
+                    ], true);
+                    if (! $routeId) {
+                        throw new \RuntimeException('Không thể tạo route theo đề xuất AI.', 500);
+                    }
+                    $routeRef = trim((string) ($operation['route_ref'] ?? ''));
+                    if ($routeRef !== '') {
+                        $routeRefs[$routeRef] = (int) $routeId;
+                    }
+                    $routeRefs[(string) $routeId] = (int) $routeId;
+                    $applied[] = ['type' => 'add_route', 'route_id' => (int) $routeId];
+                    continue;
+                }
+
+                if ($type === 'update_route') {
+                    $routeId = $this->resolveAiRouteId($operation['route_id'] ?? null, $routeRefs);
+                    $patch = [];
+                    foreach (['name', 'order_index', 'day_number'] as $field) {
+                        if (array_key_exists($field, $operation)) {
+                            if ($field === 'name') {
+                                if (! is_string($operation[$field]) || trim($operation[$field]) === ''
+                                    || mb_strlen($operation[$field]) > 255) {
+                                    throw new \RuntimeException('Tên route AI không hợp lệ.', 422);
+                                }
+                                $patch[$field] = trim($operation[$field]);
+                            } elseif ($field === 'day_number') {
+                                $patch[$field] = $this->normalizeAiPositiveInteger($operation[$field], 'Ngày route', 30);
+                            } else {
+                                $patch[$field] = $this->normalizeAiPositiveInteger($operation[$field], 'Thứ tự route', 30);
+                            }
+                        }
+                    }
+                    if ($patch === []) {
+                        throw new \RuntimeException('Thao tác sửa route AI không có nội dung thay đổi.', 422);
+                    }
+                    $patch['updated_at'] = $now;
+                    $this->db->table('routes')->where('id', $routeId)->where('plan_id', $planId)->update($patch);
+                    $applied[] = ['type' => 'update_route', 'route_id' => $routeId];
+                    continue;
+                }
+
+                if ($type === 'delete_route') {
+                    $routeId = $this->resolveAiRouteId($operation['route_id'] ?? null, $routeRefs);
+                    $items = $this->db->table('location_items')->where('route_id', $routeId)->get()->getResultArray();
+                    foreach ($items as $item) {
+                        $this->assertAiItemCanBeDeleted((int) $item['id']);
+                    }
+                    $this->routes->delete($routeId);
+                    $applied[] = ['type' => 'delete_route', 'route_id' => $routeId];
+                    continue;
+                }
+
+                if ($type === 'reorder_items') {
+                    $routeId = $this->resolveAiRouteId($operation['route_id'] ?? null, $routeRefs);
+                    $ids = $operation['item_ids'] ?? null;
+                    if (! is_array($ids) || ! array_is_list($ids) || $ids === []) {
+                        throw new \RuntimeException('Thứ tự địa điểm trong đề xuất AI không hợp lệ.', 422);
+                    }
+                    $routeItemIds = array_map('intval', array_column(
+                        $this->db->table('location_items')->select('id')->where('route_id', $routeId)
+                            ->get()->getResultArray(),
+                        'id'
+                    ));
+                    $requestedItemIds = array_map('intval', $ids);
+                    sort($routeItemIds);
+                    $sortedRequestedIds = $requestedItemIds;
+                    sort($sortedRequestedIds);
+                    if ($routeItemIds !== $sortedRequestedIds || count(array_unique($requestedItemIds)) !== count($requestedItemIds)) {
+                        throw new \RuntimeException('Thứ tự đề xuất phải chứa đúng một lần mọi địa điểm của route.', 422);
+                    }
+                    foreach (array_values($ids) as $index => $itemId) {
+                        if (! is_int($itemId) && (! is_string($itemId) || ! ctype_digit($itemId))) {
+                            throw new \RuntimeException('ID địa điểm trong thứ tự AI không hợp lệ.', 422);
+                        }
+                        $this->db->table('location_items')
+                            ->where('id', (int) $itemId)
+                            ->where('route_id', $routeId)
+                            ->update(['order_index' => $index + 1, 'updated_at' => $now]);
+                    }
+                    $routesToRecalculate[(string) $routeId] = $routeId;
+                    $applied[] = ['type' => 'reorder_items', 'route_id' => $routeId];
+                    continue;
+                }
+
+                if ($type === 'move_item') {
+                    $itemId = $this->normalizeAiPositiveInteger($operation['item_id'] ?? null, 'Địa điểm', 2147483647);
+                    $routeId = $this->resolveAiRouteId($operation['route_id'] ?? null, $routeRefs);
+                    $item = $this->db->table('location_items')->where('id', $itemId)->get()->getRowArray();
+                    if ($item === null) {
+                        throw new \RuntimeException('Không tìm thấy địa điểm cần dời.', 404);
+                    }
+                    $sourceRoute = $this->routes->find((int) $item['route_id']);
+                    if ($sourceRoute === null || (int) $sourceRoute['plan_id'] !== $planId) {
+                        throw new \RuntimeException('Địa điểm cần dời không thuộc plan.', 422);
+                    }
+                    $targetRoute = $this->routes->find($routeId);
+                    if ($targetRoute === null || (int) $targetRoute['plan_id'] !== $planId) {
+                        throw new \RuntimeException('Route đích không thuộc plan.', 422);
+                    }
+                    $this->db->table('location_items')->where('id', $itemId)->update([
+                        'route_id' => $routeId,
+                        'order_index' => $this->normalizeAiPositiveInteger(
+                            $operation['order_index'] ?? $this->nextOrder($routeId),
+                            'Thứ tự địa điểm'
+                        ),
+                        'updated_at' => $now,
+                    ]);
+                    $routesToRecalculate[(string) $item['route_id']] = (int) $item['route_id'];
+                    $routesToRecalculate[(string) $routeId] = $routeId;
+                    $applied[] = ['type' => 'move_item', 'item_id' => $itemId, 'route_id' => $routeId];
+                    continue;
+                }
+
+                if ($type === 'delete_item') {
+                    $itemId = $this->normalizeAiPositiveInteger($operation['item_id'] ?? null, 'Địa điểm', 2147483647);
+                    $item = $this->db->table('location_items')->where('id', $itemId)->get()->getRowArray();
+                    if ($item === null) {
+                        throw new \RuntimeException('Không tìm thấy địa điểm cần xóa.', 404);
+                    }
+                    $route = $this->routes->find((int) $item['route_id']);
+                    if ($route === null || (int) $route['plan_id'] !== $planId) {
+                        throw new \RuntimeException('Địa điểm cần xóa không thuộc plan.', 422);
+                    }
+                    $this->assertAiItemCanBeDeleted($itemId);
+                    $this->db->table('location_items')->where('id', $itemId)->delete();
+                    $routesToRecalculate[(string) $item['route_id']] = (int) $item['route_id'];
+                    $applied[] = ['type' => 'delete_item', 'item_id' => $itemId];
+                    continue;
+                }
+
+                if ($type === 'update_item') {
+                    $itemId = $this->normalizeAiPositiveInteger($operation['item_id'] ?? null, 'Địa điểm', 2147483647);
+                    $item = $this->db->table('location_items')->where('id', $itemId)->get()->getRowArray();
+                    if ($item === null) {
+                        throw new \RuntimeException('Không tìm thấy địa điểm cần sửa.', 404);
+                    }
+                    $route = $this->routes->find((int) $item['route_id']);
+                    if ($route === null || (int) $route['plan_id'] !== $planId) {
+                        throw new \RuntimeException('Địa điểm cần sửa không thuộc plan.', 422);
+                    }
+                    $patch = [];
+                    foreach (['category', 'estimated_cost', 'scheduled_time', 'note', 'travel_mode', 'order_index'] as $field) {
+                        if (array_key_exists($field, $operation)) {
+                            $patch[$field] = $operation[$field];
+                        }
+                    }
+                    if (array_key_exists('location', $operation)) {
+                        $this->assertAiItemCanChangeLocation($itemId);
+                        $patch['location_id'] = $this->resolveAiLocation($planId, $operation['location']);
+                    }
+                    if ($patch === []) {
+                        throw new \RuntimeException('Thao tác sửa địa điểm AI không có nội dung thay đổi.', 422);
+                    }
+                    $this->validateAiItemFields($patch);
+                    $patch['updated_at'] = $now;
+                    $this->db->table('location_items')->where('id', $itemId)->update($patch);
+                    if (array_key_exists('travel_mode', $patch) || array_key_exists('order_index', $patch)
+                        || array_key_exists('location_id', $patch)) {
+                        $routesToRecalculate[(string) $item['route_id']] = (int) $item['route_id'];
+                    }
+                    $applied[] = ['type' => 'update_item', 'item_id' => $itemId];
+                    continue;
+                }
+
+                if ($type === 'add_item') {
+                    $routeId = $this->resolveAiRouteId($operation['route_id'] ?? null, $routeRefs);
+                    $targetRoute = $this->routes->find($routeId);
+                    if ($targetRoute === null || (int) $targetRoute['plan_id'] !== $planId) {
+                        throw new \RuntimeException('Route đích không thuộc plan.', 422);
+                    }
+                    $locationId = $this->resolveAiLocation($planId, $operation['location'] ?? null);
+                    $fields = [
+                        'category' => $operation['category'] ?? 'an_uong',
+                        'estimated_cost' => $operation['estimated_cost'] ?? 0,
+                        'scheduled_time' => $operation['scheduled_time'] ?? null,
+                        'note' => $operation['note'] ?? null,
+                        'travel_mode' => $operation['travel_mode'] ?? 'motorbike',
+                        'order_index' => $this->normalizeAiPositiveInteger(
+                            $operation['order_index'] ?? $this->nextOrder($routeId),
+                            'Thứ tự địa điểm'
+                        ),
+                    ];
+                    $this->validateAiItemFields($fields);
+                    $location = $this->db->table('locations')
+                        ->select('lat,lng')->where('id', $locationId)->get()->getRowArray();
+                    $nearestCity = is_numeric($location['lat'] ?? null) && is_numeric($location['lng'] ?? null)
+                        ? $this->cities->nearest((float) $location['lat'], (float) $location['lng'])
+                        : null;
+                    $itemId = $this->items->insert([
+                        'route_id' => $routeId,
+                        'location_id' => $locationId,
+                        'city_geoname_id' => $nearestCity === null ? null : (int) $nearestCity['id'],
+                        'category' => $fields['category'],
+                        'order_index' => $fields['order_index'],
+                        'estimated_cost' => (int) $fields['estimated_cost'],
+                        'actual_cost' => null,
+                        'scheduled_time' => $fields['scheduled_time'],
+                        'note' => $fields['note'],
+                        'travel_mode' => $fields['travel_mode'],
+                        'created_at' => $now,
+                    ], true);
+                    if (! $itemId) {
+                        throw new \RuntimeException('Không thể thêm địa điểm theo đề xuất AI.', 500);
+                    }
+                    if ($isPremium) {
+                        (new ExpenseService())->ensureBlankSharesForItem($planId, (int) $itemId, $now);
+                    }
+                    $routesToRecalculate[(string) $routeId] = $routeId;
+                    $applied[] = ['type' => 'add_item', 'item_id' => (int) $itemId, 'route_id' => $routeId];
+                    continue;
+                }
+
+                throw new \RuntimeException('Loại thao tác AI không được hỗ trợ.', 422);
+            }
+
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể áp dụng thay đổi AI.', 500);
+            }
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+
+        if ($isPremium) {
+            foreach ($routesToRecalculate as $routeId) {
+                $this->recalculateSingleRoute((int) $routeId);
+            }
+        }
+
+        return [
+            'applied' => $applied,
+            'plan' => $this->detail($planId, $userId),
+        ];
     }
 
     /**
@@ -2871,6 +3305,149 @@ class PlanService
         return $code;
     }
 
+    private function recalculateAllRoutes(int $planId): void
+    {
+        $routes = $this->routes->where('plan_id', $planId)->findAll();
+        foreach ($routes as $route) {
+            $this->recalculateSingleRoute((int) $route['id']);
+        }
+    }
+
+    private function resolveAiRouteId(mixed $value, array $routeRefs): int
+    {
+        if (is_int($value) || (is_string($value) && ctype_digit($value))) {
+            $routeId = (int) $value;
+            if ($routeId > 0 && isset($routeRefs[(string) $routeId])) {
+                return $routeId;
+            }
+        }
+        if (is_string($value) && isset($routeRefs[$value])) {
+            return (int) $routeRefs[$value];
+        }
+        throw new \RuntimeException('Route trong đề xuất AI không tồn tại.', 422);
+    }
+
+    private function validateAiItemFields(array $fields): void
+    {
+        if (isset($fields['category'])
+            && (! is_string($fields['category'])
+                || ! in_array($fields['category'], ['di_chuyen', 'noi_o', 'an_uong', 'ca_phe', 'vui_choi', 'mua_sam'], true))) {
+            throw new \RuntimeException('Loại địa điểm trong đề xuất AI không hợp lệ.', 422);
+        }
+        if (isset($fields['travel_mode'])
+            && (! is_string($fields['travel_mode'])
+                || ! in_array($fields['travel_mode'], ['motorbike', 'car', 'walking'], true))) {
+            throw new \RuntimeException('Phương tiện di chuyển trong đề xuất AI không hợp lệ.', 422);
+        }
+        if (isset($fields['estimated_cost'])
+            && ((! is_int($fields['estimated_cost']) && ! ctype_digit((string) $fields['estimated_cost']))
+                || (int) $fields['estimated_cost'] < 0
+                || (int) $fields['estimated_cost'] > 1000000000)) {
+            throw new \RuntimeException('Chi phí dự kiến trong đề xuất AI không hợp lệ.', 422);
+        }
+        if (isset($fields['scheduled_time']) && $fields['scheduled_time'] !== null) {
+            if (! is_string($fields['scheduled_time'])
+                || preg_match('/^(?:[01]\d|2[0-3]):[0-5]\d$/', $fields['scheduled_time']) !== 1) {
+                throw new \RuntimeException('Khung giờ trong đề xuất AI không hợp lệ.', 422);
+            }
+        }
+        if (isset($fields['note']) && $fields['note'] !== null
+            && (! is_string($fields['note']) || mb_strlen($fields['note']) > 1000)) {
+            throw new \RuntimeException('Ghi chú địa điểm trong đề xuất AI quá dài.', 422);
+        }
+        if (isset($fields['order_index'])) {
+            $this->normalizeAiPositiveInteger($fields['order_index'], 'Thứ tự địa điểm');
+        }
+    }
+
+    private function normalizeAiPositiveInteger(mixed $value, string $label, int $max = 1000): int
+    {
+        if ((! is_int($value) && (! is_string($value) || ! ctype_digit($value)))
+            || (int) $value < 1 || (int) $value > $max) {
+            throw new \RuntimeException($label . ' trong đề xuất AI không hợp lệ.', 422);
+        }
+        return (int) $value;
+    }
+
+    private function resolveAiLocation(int $planId, mixed $location): int
+    {
+        if (! is_array($location)) {
+            throw new \RuntimeException('Địa điểm trong đề xuất AI không hợp lệ.', 422);
+        }
+        $source = (string) ($location['source'] ?? '');
+        $name = trim((string) ($location['name'] ?? ''));
+        $address = trim((string) ($location['address'] ?? ''));
+
+        if ($source === 'public') {
+            $locationId = (int) ($location['location_id'] ?? 0);
+            $row = $this->db->table('locations l')
+                ->select('l.id')
+                ->join('location_submissions ls', 'ls.location_id = l.id')
+                ->where('l.id', $locationId)
+                ->where('ls.status', 'approved')
+                ->get()->getRowArray();
+            if ($row === null) {
+                throw new \RuntimeException('Địa điểm công khai trong đề xuất AI không tồn tại hoặc chưa được duyệt.', 404);
+            }
+            return (int) $row['id'];
+        }
+
+        if (! in_array($source, ['osm', 'manual'], true)) {
+            throw new \RuntimeException('Nguồn địa điểm trong đề xuất AI không hợp lệ.', 422);
+        }
+        if ($name === '' || mb_strlen($name) > 255
+            || mb_strlen($address) > 500
+            || ! is_numeric($location['lat'] ?? null)
+            || ! is_numeric($location['lng'] ?? null)
+            || (float) $location['lat'] < -90 || (float) $location['lat'] > 90
+            || (float) $location['lng'] < -180 || (float) $location['lng'] > 180) {
+            throw new \RuntimeException('Thông tin địa điểm OSM/tọa độ trong đề xuất AI không hợp lệ.', 422);
+        }
+        $lat = round((float) $location['lat'], 7);
+        $lng = round((float) $location['lng'], 7);
+
+        if ($source === 'osm') {
+            $providerPlaceId = trim((string) ($location['provider_place_id'] ?? ''));
+            $locationId = (int) ($location['location_id'] ?? 0);
+            if ($providerPlaceId === '' || mb_strlen($providerPlaceId) > 255 || $locationId < 1) {
+                throw new \RuntimeException('Mã vị trí OSM trong đề xuất AI không hợp lệ.', 422);
+            }
+            $existing = $this->db->table('locations')
+                ->where('id', $locationId)
+                ->where('provider', 'osm')
+                ->where('provider_place_id', $providerPlaceId)
+                ->get()->getRowArray();
+            if ($existing === null) {
+                throw new \RuntimeException('Địa điểm OSM chưa được xác minh bởi hệ thống.', 422);
+            }
+            return (int) $existing['id'];
+        }
+
+        $providerPlaceId = 'plan_manual:' . hash('sha256', $lat . ':' . $lng . ':' . $name);
+        $existing = $this->db->table('locations')
+            ->where('provider', 'manual')
+            ->where('provider_place_id', $providerPlaceId)
+            ->get()->getRowArray();
+        if ($existing !== null) {
+            return (int) $existing['id'];
+        }
+        $now = date('Y-m-d H:i:s');
+        $inserted = $this->db->table('locations')->insert([
+            'provider' => 'manual',
+            'provider_place_id' => $providerPlaceId,
+            'name' => $name,
+            'address' => $address !== '' ? $address : null,
+            'lat' => $lat,
+            'lng' => $lng,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ]);
+        if (! $inserted) {
+            throw new \RuntimeException('Không thể lưu địa điểm thủ công theo đề xuất AI.', 500);
+        }
+        return (int) $this->db->insertID();
+    }
+
     private function nextOrder(int $routeId): int
     {
         return (int) ($this->db->table('location_items')->selectMax('order_index')
@@ -2919,7 +3496,7 @@ class PlanService
         }
 
         $routes = $this->db->query(
-            'SELECT id, day_number, name, order_index
+            'SELECT id, day_number, name, order_index, total_distance, total_duration_minutes
              FROM routes WHERE plan_id = ? ORDER BY day_number, order_index' . $lockSql,
             [$planId]
         )->getResultArray();
@@ -2930,6 +3507,7 @@ class PlanService
             $items = $this->db->query(
                 'SELECT li.id, li.route_id, li.location_id, li.category, li.order_index,
                         li.estimated_cost, li.actual_cost, li.scheduled_time, li.note, li.travel_mode,
+                        li.distance_from_prev_m, li.duration_from_prev_min, li.city_geoname_id,
                         r.day_number, l.name AS location_name, l.address
                  FROM location_items li
                  JOIN routes r ON r.id = li.route_id
@@ -2957,8 +3535,13 @@ class PlanService
                 'category' => $item['category'],
                 'order_index' => $item['order_index'],
                 'estimated_cost' => $item['estimated_cost'],
+                'actual_cost' => $item['actual_cost'],
                 'scheduled_time' => $item['scheduled_time'],
                 'note' => $item['note'],
+                'travel_mode' => $item['travel_mode'],
+                'distance_from_prev_m' => $item['distance_from_prev_m'],
+                'duration_from_prev_min' => $item['duration_from_prev_min'],
+                'city_geoname_id' => $item['city_geoname_id'],
             ];
         }
 
@@ -2973,6 +3556,9 @@ class PlanService
                 'id' => $route['id'],
                 'day_number' => $route['day_number'],
                 'order_index' => $route['order_index'],
+                'name' => $route['name'],
+                'total_distance' => $route['total_distance'],
+                'total_duration_minutes' => $route['total_duration_minutes'],
                 'items' => array_map(static fn ($item): int => (int) $item['id'], $routeItems),
             ];
             $route['items'] = array_map(static function (array $item): array {
@@ -2983,6 +3569,18 @@ class PlanService
             $contextRoutes[] = $route;
         }
 
+        $financialState = [];
+        if ($routeIds !== []) {
+            $shareRows = $this->db->query(
+                'SELECT es.*
+                 FROM expense_shares es
+                 JOIN location_items li ON li.id = es.location_item_id
+                 WHERE li.route_id IN (' . implode(',', array_fill(0, count($routeIds), '?')) . ')
+                 ORDER BY es.id' . $lockSql,
+                $routeIds
+            )->getResultArray();
+            $financialState = $shareRows;
+        }
         $fingerprint = hash('sha256', json_encode([
             'plan' => [
                 'id' => (int) $plan['id'],
@@ -2995,6 +3593,7 @@ class PlanService
             ],
             'routes' => $fingerprintRoutes,
             'items' => $fingerprintItems,
+            'expense_shares' => $financialState,
         ], JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR));
 
         return [
@@ -3002,6 +3601,73 @@ class PlanService
             'routes' => $contextRoutes,
             'fingerprint' => $fingerprint,
         ];
+    }
+
+    private function assertAiItemCanBeDeleted(int $itemId): void
+    {
+        $item = $this->db->query(
+            'SELECT actual_cost FROM location_items WHERE id = ? FOR UPDATE',
+            [$itemId]
+        )->getRowArray();
+        if ($item === null) {
+            throw new \RuntimeException('Không tìm thấy địa điểm cần xóa.', 404);
+        }
+        if ($item['actual_cost'] !== null) {
+            throw new \RuntimeException('Không thể xóa địa điểm đã có chi phí thực tế.', 409);
+        }
+        if ($this->db->table('expense_shares')->where('location_item_id', $itemId)->countAllResults() > 0) {
+            throw new \RuntimeException('Không thể xóa địa điểm đang có ô chia chi phí; hãy xử lý dữ liệu chi phí trước.', 409);
+        }
+    }
+
+    private function assertAiItemCanChangeLocation(int $itemId): void
+    {
+        $item = $this->db->query(
+            'SELECT actual_cost FROM location_items WHERE id = ? FOR UPDATE',
+            [$itemId]
+        )->getRowArray();
+        if ($item === null) {
+            throw new \RuntimeException('Không tìm thấy địa điểm cần sửa.', 404);
+        }
+        if ($item['actual_cost'] !== null) {
+            throw new \RuntimeException('Không thể đổi địa điểm đã có chi phí thực tế.', 409);
+        }
+        $shares = $this->db->query(
+            'SELECT * FROM expense_shares WHERE location_item_id = ? FOR UPDATE',
+            [$itemId]
+        )->getResultArray();
+        foreach ($shares as $share) {
+            if (($share['status'] ?? 'unpaid') !== 'unpaid'
+                || (int) ($share['amount_owed'] ?? 0) > 0
+                || (int) ($share['amount_paid'] ?? 0) > 0
+                || ! empty($share['paid_at'])
+                || ! empty($share['covered_by_share_id'])
+                || ! empty($share['covered_by_plan_member_id'])
+                || (array_key_exists('payment_status', $share) && $share['payment_status'] !== 'unpaid')
+                || (array_key_exists('is_paid', $share) && ! in_array($share['is_paid'], [0, '0', false, null], true))) {
+                throw new \RuntimeException('Không thể đổi địa điểm đang có dữ liệu chia chi phí.', 409);
+            }
+        }
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function approvedAiLocationCandidates(string $destination): array
+    {
+        $destination = trim($destination);
+        if ($destination === '') {
+            return [];
+        }
+        return $this->db->table('locations l')
+            ->select('l.id, l.name, l.address, l.provider_class, l.provider_type')
+            ->join('location_submissions ls', 'ls.location_id = l.id')
+            ->where('ls.status', 'approved')
+            ->groupStart()
+                ->like('l.name', $destination)
+                ->orLike('l.address', $destination)
+            ->groupEnd()
+            ->orderBy('l.name', 'ASC')
+            ->limit(12)
+            ->get()->getResultArray();
     }
 
     /** @return array<string,int> */

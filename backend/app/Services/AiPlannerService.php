@@ -70,7 +70,7 @@ PROMPT;
     /**
      * @return array{trip: array<string, mixed>, itinerary: array<string, mixed>}
      */
-    public function plan(mixed $request, ?int $userId = null, bool $isAdmin = false): array
+    public function plan(mixed $request, ?int $userId = null): array
     {
         if (! is_array($request)) {
             throw new AiServiceException('Dữ liệu Smart Plan không hợp lệ.', 400);
@@ -98,10 +98,6 @@ PROMPT;
             throw new AiServiceException('AI_PLANNER_MODEL chưa được cấu hình.', 503);
         }
 
-        if ($userId !== null) {
-            $this->usageQuota->consumeSmartPlan($userId, $isAdmin);
-        }
-
         try {
             $content = json_encode($input, JSON_UNESCAPED_UNICODE | JSON_THROW_ON_ERROR);
         } catch (JsonException) {
@@ -117,18 +113,24 @@ PROMPT;
             ['role' => 'user', 'content' => $content],
         ];
 
-        $response = $this->gateway->complete(
-            $model,
-            $messages,
-            6000,
-            'AI_PLANNER_MODEL',
-            ['type' => 'json_object']
-        );
+        $generate = function () use ($model, $messages, $trip): array {
+            $response = $this->gateway->complete(
+                $model,
+                $messages,
+                6000,
+                'AI_PLANNER_MODEL',
+                ['type' => 'json_object']
+            );
 
-        return [
-            'trip' => $trip,
-            'itinerary' => $this->parseItinerary($response, $trip['days']),
-        ];
+            return [
+                'trip' => $trip,
+                'itinerary' => $this->parseItinerary($response, $trip['days']),
+            ];
+        };
+
+        return $userId === null
+            ? $generate()
+            : $this->usageQuota->withSmartPlanQuota($userId, $generate);
     }
 
     /** @return array<string, mixed> */

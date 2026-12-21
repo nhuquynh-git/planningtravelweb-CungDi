@@ -8,7 +8,11 @@ use RuntimeException;
 
 class AiServiceException extends RuntimeException
 {
-    public function __construct(string $message, private readonly int $httpStatus)
+    public function __construct(
+        string $message,
+        private readonly int $httpStatus,
+        private readonly bool $retryable = true
+    )
     {
         parent::__construct($message);
     }
@@ -16,5 +20,10 @@ class AiServiceException extends RuntimeException
     public function httpStatus(): int
     {
         return $this->httpStatus;
+    }
+
+    public function isRetryable(): bool
+    {
+        return $this->retryable;
     }
 }

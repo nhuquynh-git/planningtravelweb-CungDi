@@ -22,4 +22,10 @@ export const aiPlannerService = {
   discardDraft: async (id) => unwrap(await api.delete(`/ai/planner/drafts/${id}`)),
   planAssistant: async (planId) => unwrap(await api.get(`/ai/plans/${planId}/assistant`)),
   sendPlanAssistant: async (planId, payload, options = {}) => unwrap(await api.post(`/ai/plans/${planId}/assistant`, payload, options)),
+  applyPlanAssistantProposal: (planId, proposalId) =>
+    unwrap(api.post(`/ai/plans/${planId}/assistant/proposals/${proposalId}/apply`, {})),
+  dismissPlanAssistantProposal: (planId, proposalId) =>
+    unwrap(api.post(`/ai/plans/${planId}/assistant/proposals/${proposalId}/dismiss`, {})),
+  undoPlanAssistantProposal: (planId, proposalId) =>
+    unwrap(api.post(`/ai/plans/${planId}/assistant/proposals/${proposalId}/undo`, {})),
 };
