@@ -89,27 +89,100 @@ final class ExpenseCalculatorTest extends CIUnitTestCase
         $this->assertSame(1600000, $summary['actual_total_cost']);
         $this->assertSame(1600000, $summary['total_owed']);
 
-        // Đã thu: Item 10 = 300k; Item 11 = 200k*3 (short) + 600k ứng trước = 1.200k.
-        $this->assertSame(1500000, $summary['collected']);
-        // Còn thiếu: 100k (unpaid) ở Item 10.
-        $this->assertSame(100000, $summary['outstanding']);
-        // Bất biến kế toán: collected + outstanding === total_owed.
+        // Đã thu theo SPEC §8:
+        // Item 10 = 100k (covers_other own) + 100k (covered) + 100k (paid) = 300k;
+        // Item 11 = 200k*3 (short) + 300k (min(paid, owed) của advanced) = 900k -> tổng 1.200k.
+        $this->assertSame(1200000, $summary['collected']);
+        // Còn thiếu: 100k (unpaid Item 10) + 100k*3 (short Item 11) = 400k.
+        $this->assertSame(400000, $summary['outstanding']);
+        // Bất biến kế toán 1: collected + outstanding === total_owed.
         $this->assertSame($summary['total_owed'], $summary['collected'] + $summary['outstanding']);
-        // Ứng trước đúng phần còn thiếu nên không có dư.
-        $this->assertSame(0, $summary['refund_due_total']);
+        // Ứng trước: M4 trả 600k cho phần 300k -> được hoàn 300k (không tính vào đã thu).
+        $this->assertSame(300000, $summary['refund_due_total']);
         // Tổng thực chi raw = 200+0+100+0 + 200+200+200+600 = 1.500k.
         $this->assertSame(1500000, $summary['total_paid_raw']);
+        // Bất biến kế toán 2: total_paid_raw === collected + refund_due_total.
+        $this->assertSame($summary['total_paid_raw'], $summary['collected'] + $summary['refund_due_total']);
 
-        // Kiểm tra tổng từng thành viên:
-        // M1: paid = 200k + 200k = 400k, outstanding = 100k, net = -100k
+        // Kiểm tra tổng từng thành viên khớp bất biến:
+        // M1: paid = 200k + 200k = 400k, outstanding = 100k, refund_due = 0, net = -100k
         $this->assertSame(400000, $result['member_summaries'][1]['paid']);
         $this->assertSame(100000, $result['member_summaries'][1]['outstanding']);
+        $this->assertSame(0, $result['member_summaries'][1]['refund_due']);
         $this->assertSame(-100000, $result['member_summaries'][1]['net_balance']);
-        // M4: paid = 600k; còn thiếu 100k ở Item 10, không có dư.
+        // M2: paid = 0 + 200k = 200k, outstanding = 100k, net = -100k
+        $this->assertSame(200000, $result['member_summaries'][2]['paid']);
+        $this->assertSame(100000, $result['member_summaries'][2]['outstanding']);
+        // M4: paid = 600k; còn thiếu 100k ở Item 10, được hoàn 300k ở Item 11 -> net = +200k.
         $this->assertSame(600000, $result['member_summaries'][4]['paid']);
         $this->assertSame(100000, $result['member_summaries'][4]['outstanding']);
-        $this->assertSame(0, $result['member_summaries'][4]['refund_due']);
-        $this->assertSame(-100000, $result['member_summaries'][4]['net_balance']);
+        $this->assertSame(300000, $result['member_summaries'][4]['refund_due']);
+        $this->assertSame(200000, $result['member_summaries'][4]['net_balance']);
+
+        // Bất biến 3-5: tổng các dòng thành viên bằng đúng summary toàn bảng.
+        $this->assertSame($summary['total_paid_raw'], array_sum(array_column($result['member_summaries'], 'paid')));
+        $this->assertSame($summary['outstanding'], array_sum(array_column($result['member_summaries'], 'outstanding')));
+        $this->assertSame($summary['refund_due_total'], array_sum(array_column($result['member_summaries'], 'refund_due')));
+        $this->assertSame(
+            $summary['total_paid_raw'] - $summary['total_owed'],
+            array_sum(array_column($result['member_summaries'], 'net_balance'))
+        );
+
+        // Kiểm tra ô advanced trả về đúng refund_due trên từng share.
+        $advancedShare = array_values(array_filter(
+            $result['shares'],
+            static fn (array $s): bool => $s['id'] === 8
+        ))[0];
+        $this->assertSame(300000, $advancedShare['refund_due']);
+    }
+
+    public function testSummarizeHandlesMultipleAdvancedPayersAndUnenteredNullShares(): void
+    {
+        $members = [
+            ['id' => 1, 'status' => 'active'],
+            ['id' => 2, 'status' => 'active'],
+            ['id' => 3, 'status' => 'active'],
+        ];
+        $items = [
+            ['id' => 30, 'route_id' => 1, 'location_id' => 300, 'category' => 'noi_o', 'location_name' => 'Khách sạn', 'estimated_cost' => 200000, 'actual_cost' => 600000],
+            ['id' => 31, 'route_id' => 1, 'location_id' => 301, 'category' => 'an_uong', 'location_name' => 'Quán ăn', 'estimated_cost' => 150000, 'actual_cost' => null],
+        ];
+        $shares = [
+            // Item 30: 2 người cùng ứng trước (M1 trả 350k/200k dư 150k, M2 trả 250k/200k dư 50k), M3 chưa đóng 200k.
+            ['id' => 1, 'plan_id' => 7, 'plan_member_id' => 1, 'location_item_id' => 30, 'amount_owed' => 200000, 'amount_paid' => 350000, 'status' => 'advanced', 'covered_by_share_id' => null, 'paid_at' => '2026-12-01 10:00:00'],
+            ['id' => 2, 'plan_id' => 7, 'plan_member_id' => 2, 'location_item_id' => 30, 'amount_owed' => 200000, 'amount_paid' => 250000, 'status' => 'advanced', 'covered_by_share_id' => null, 'paid_at' => '2026-12-01 10:00:00'],
+            ['id' => 3, 'plan_id' => 7, 'plan_member_id' => 3, 'location_item_id' => 30, 'amount_owed' => 200000, 'amount_paid' => 0, 'status' => 'unpaid', 'covered_by_share_id' => null, 'paid_at' => null],
+
+            // Item 31: tất cả ô đều chưa nhập (NULL) -> KHÔNG trộn estimated_cost (150k) và KHÔNG đổi sang waived.
+            ['id' => 4, 'plan_id' => 7, 'plan_member_id' => 1, 'location_item_id' => 31, 'amount_owed' => null, 'amount_paid' => 0, 'status' => 'unpaid', 'covered_by_share_id' => null, 'paid_at' => null],
+            ['id' => 5, 'plan_id' => 7, 'plan_member_id' => 2, 'location_item_id' => 31, 'amount_owed' => null, 'amount_paid' => 0, 'status' => 'unpaid', 'covered_by_share_id' => null, 'paid_at' => null],
+            ['id' => 6, 'plan_id' => 7, 'plan_member_id' => 3, 'location_item_id' => 31, 'amount_owed' => null, 'amount_paid' => 0, 'status' => 'unpaid', 'covered_by_share_id' => null, 'paid_at' => null],
+        ];
+
+        $result  = ExpenseCalculator::summarize($items, $members, $shares);
+        $summary = $result['summary'];
+
+        $this->assertSame(600000, $summary['total_owed']);
+        $this->assertSame(400000, $summary['collected']);
+        $this->assertSame(200000, $summary['outstanding']);
+        $this->assertSame(200000, $summary['refund_due_total']);
+        $this->assertSame(600000, $summary['total_paid_raw']);
+        $this->assertSame(3, $summary['unentered_cells_count']);
+
+        // Cả M1 và M2 đều nhận đúng phần refund_due của riêng mình (không bị ghi đè).
+        $this->assertSame(150000, $result['member_summaries'][1]['refund_due']);
+        $this->assertSame(50000, $result['member_summaries'][2]['refund_due']);
+        $this->assertSame(200000, $result['member_summaries'][3]['outstanding']);
+
+        // Ô chưa nhập giữ nguyên status = unpaid và amount_owed = null.
+        $item31Shares = array_values(array_filter(
+            $result['shares'],
+            static fn (array $s): bool => $s['location_item_id'] === 31
+        ));
+        foreach ($item31Shares as $s) {
+            $this->assertSame('unpaid', $s['status']);
+            $this->assertNull($s['amount_owed']);
+        }
     }
 
     public function testSummarizeKeepsFormerMembersHistoricalTotalsAndCountsOnlyActiveMembers(): void
@@ -138,9 +211,11 @@ final class ExpenseCalculatorTest extends CIUnitTestCase
         // Giữ nguyên số liệu lịch sử của thành viên left/removed trong toàn bộ tổng thực tế.
         $this->assertSame(300000, $summary['actual_total_cost']);
         $this->assertSame(300000, $summary['total_owed']);
-        $this->assertSame(290000, $summary['collected']);   // 100k + 40k + 150k ứng trước
-        $this->assertSame(10000, $summary['outstanding']);  // còn thiếu 10k
-        $this->assertSame(0, $summary['refund_due_total']);
+        $this->assertSame(240000, $summary['collected']);   // 100k (paid) + 40k (short) + 100k (min của advanced)
+        $this->assertSame(60000, $summary['outstanding']);  // 60k còn thiếu của M2 (short)
+        $this->assertSame(50000, $summary['refund_due_total']); // 50k ứng trước dư của M3 (150k - 100k)
+        $this->assertSame(290000, $summary['total_paid_raw']);
         $this->assertSame($summary['total_owed'], $summary['collected'] + $summary['outstanding']);
+        $this->assertSame($summary['total_paid_raw'], $summary['collected'] + $summary['refund_due_total']);
     }
 }

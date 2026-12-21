@@ -1882,11 +1882,6 @@ class PlanService
             ->select('id, owner_user_id, owner_id, title, plan_tier, destination_city_id')
             ->where('id', $planId)->get()->getRowArray();
         $isPremium = $plan !== null && ($plan['plan_tier'] ?? 'standard') === 'premium';
-        if ($isPremium && ! array_key_exists('actual_cost', $data)) {
-            $activeMemberCount = (int) $this->db->table('plan_members')
-                ->where('plan_id', $planId)->where('status', 'active')->countAllResults();
-            $actualCost = $estimatedCost * max(1, $activeMemberCount);
-        }
         $now = date('Y-m-d H:i:s');
 
         $this->db->transBegin();
@@ -1911,9 +1906,6 @@ class PlanService
             if ($isPremium) {
                 $expenseService = new ExpenseService();
                 $expenseService->ensureBlankSharesForItem($planId, (int) $id, $now);
-                if ($actualCost === 0) {
-                    $expenseService->setZeroCostSharesWaived($planId, (int) $id, $now);
-                }
                 if ($actualCost !== null) {
                     $expenseService->recalculatePlanActualTotal($planId);
                 }
