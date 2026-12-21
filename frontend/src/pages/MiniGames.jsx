@@ -19,11 +19,12 @@ const SETTINGS = [
 ];
 
 const initial = { players: 5, duration: '', equipment: '', setting: '' };
+const noFilters = {};
 
 export default function MiniGames() {
   const navigate = useNavigate();
   const [draftFilters, setDraftFilters] = useState(initial);
-  const [appliedFilters, setAppliedFilters] = useState(initial);
+  const [appliedFilters, setAppliedFilters] = useState(noFilters);
   const [games, setGames] = useState([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, per_page: 12, total: 0, pages: 0 });
@@ -59,7 +60,7 @@ export default function MiniGames() {
     setLoading(true);
     setPage(1);
     setDraftFilters(initial);
-    setAppliedFilters(initial);
+    setAppliedFilters(noFilters);
   };
   const pickRandom = async () => {
     try {
@@ -119,7 +120,6 @@ export default function MiniGames() {
               <div className="game-body">
                 <h3 className="game-name">{game.name}</h3>
                 <p className="game-player-count">{game.min_players}–{game.max_players} người</p>
-                <p>{game.description}</p>
                 <div className="game-meta">
                   <span>{game.min_minutes}–{game.max_minutes} phút</span>
                 </div>
