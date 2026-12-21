@@ -5,13 +5,14 @@ import {
   hasExpenseTotalMismatch,
 } from './expenseUtils.js';
 
-test('giữ nguyên trạng thái thật từ backend (không ép unpaid/paid 0đ sang Miễn phí)', () => {
+test('giữ nguyên đủ 7 trạng thái SPEC từ backend (không ghi đè Bao/Ứng trước/Được bao/Chưa đóng)', () => {
   assert.equal(getExpenseShareDisplayStatus({ status: 'unpaid', amount_owed: 0 }), 'unpaid');
   assert.equal(getExpenseShareDisplayStatus({ status: 'unpaid', amount_owed: null }), 'unpaid');
   assert.equal(getExpenseShareDisplayStatus({ status: 'paid', amount_owed: 0 }), 'paid');
+  assert.equal(getExpenseShareDisplayStatus({ status: 'short', amount_owed: 300000, amount_paid: 200000 }), 'short');
   assert.equal(getExpenseShareDisplayStatus({ status: 'waived', amount_owed: 0 }), 'waived');
-  assert.equal(getExpenseShareDisplayStatus({ status: 'covers_other', amount_owed: 100000 }), 'covers_other');
-  assert.equal(getExpenseShareDisplayStatus({ status: 'advanced', amount_owed: 100000 }), 'advanced');
+  assert.equal(getExpenseShareDisplayStatus({ status: 'covers_other', amount_owed: 240000, amount_paid: 480000 }), 'covers_other');
+  assert.equal(getExpenseShareDisplayStatus({ status: 'advanced', amount_owed: 300000, amount_paid: 700000 }), 'advanced');
 });
 
 test('giữ nguyên trạng thái Được bao và không ghi đè khi actual_cost bằng 0', () => {
