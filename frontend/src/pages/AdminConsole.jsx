@@ -15,6 +15,7 @@ const SECTIONS = [
   ['locations', 'Danh bạ địa điểm'],
   ['reports', 'Báo cáo nội dung'],
   ['users', 'Người dùng'],
+  ['newbie-missions', 'Nhiệm vụ tân thủ'],
   ['catalog', 'Danh mục mini game'],
   ['affiliates', 'Affiliate'],
   ['ai', 'Thống kê AI'],
@@ -71,6 +72,9 @@ function statusLabel(status) {
     hidden_by_admin: 'Đã ẩn',
     deleted: 'Đã xóa mềm',
     pending: 'Chờ duyệt',
+    valid: 'Hợp lệ',
+    invalid: 'Không hợp lệ',
+    rewarded: 'Đã cộng lượt',
     approved: 'Đã duyệt',
     hidden: 'Đã ẩn',
     visible: 'Đang hiển thị',
@@ -277,6 +281,8 @@ export default function AdminConsole() {
   const [grantNote, setGrantNote] = useState('');
   const [queryInput, setQueryInput] = useState('');
   const [query, setQuery] = useState('');
+  const [newbieEmails, setNewbieEmails] = useState('');
+  const [newbieAwardResults, setNewbieAwardResults] = useState([]);
   const [status, setStatus] = useState('');
   const [page, setPage] = useState(1);
   const [refreshKey, setRefreshKey] = useState(0);
@@ -301,6 +307,7 @@ export default function AdminConsole() {
     } else if (section === 'plans') request = adminConsoleService.plans(filters);
     else if (section === 'locations') request = adminConsoleService.locations(filters);
     else if (section === 'users') request = adminConsoleService.users(filters);
+    else if (section === 'newbie-missions') request = adminConsoleService.newbieMissions(filters);
     else if (section === 'reports') request = adminConsoleService.reports(filters);
     else if (section === 'catalog') request = adminConsoleService.catalog(filters);
     else if (section === 'affiliates') request = adminConsoleService.affiliates(filters);
@@ -336,6 +343,7 @@ export default function AdminConsole() {
     setStatus('');
     setPage(1);
     setSelectedIds([]);
+    setNewbieAwardResults([]);
     setEditingGame(null);
     setGrantingUser(null);
   };
@@ -404,6 +412,33 @@ export default function AdminConsole() {
     const note = askNote('Ghi chú xử lý (không bắt buộc):');
     if (note === null) return;
     runAction(() => adminConsoleService.resolveReport(report.id, action, note));
+  };
+  const reviewNewbieMission = (person, nextStatus) => runAction(
+    () => adminConsoleService.reviewNewbieMission(person.user_id, nextStatus),
+    nextStatus === 'valid' ? 'Đã đánh dấu tài khoản hợp lệ.' : 'Đã đánh dấu tài khoản không hợp lệ.',
+  );
+  const awardNewbieCredits = async (event) => {
+    event.preventDefault();
+    const emails = newbieEmails.split(/[\n,;]+/).map((email) => email.trim()).filter(Boolean);
+    if (emails.length === 0) {
+      setError('Nhập ít nhất một Gmail để xử lý.');
+      return;
+    }
+    setBusy(true);
+    setError('');
+    setNotice('');
+    setNewbieAwardResults([]);
+    try {
+      const result = await adminConsoleService.awardNewbieMissions(emails);
+      setNewbieAwardResults(result.results || []);
+      const awarded = (result.results || []).filter((item) => item.status === 'awarded').length;
+      setNotice(`Đã cộng lượt cho ${awarded} tài khoản hợp lệ; các email còn lại có lý do bên dưới.`);
+      setRefreshKey((key) => key + 1);
+    } catch (cause) {
+      setError(cause.message || 'Không thể xử lý danh sách Gmail.');
+    } finally {
+      setBusy(false);
+    }
   };
   const saveGame = ({ cover_photo: coverPhoto, ...form }) => runAction(async () => {
     const saved = await adminConsoleService.saveCatalog(form, editingGame?.id);
@@ -505,6 +540,13 @@ export default function AdminConsole() {
                 <label>Trạng thái<select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
                   <option value="">Tất cả</option>
                   {['active', 'hidden_by_admin', 'deleted']
+                    .map((value) => <option value={value} key={value}>{statusLabel(value)}</option>)}
+                </select></label>
+              )}
+              {section === 'newbie-missions' && (
+                <label>Trạng thái xác minh<select value={status} onChange={(event) => { setStatus(event.target.value); setPage(1); }}>
+                  <option value="">Tất cả</option>
+                  {['pending', 'valid', 'invalid', 'rewarded']
                     .map((value) => <option value={value} key={value}>{statusLabel(value)}</option>)}
                 </select></label>
               )}
@@ -667,13 +709,61 @@ export default function AdminConsole() {
                 { action: 'restore', label: 'Mở khóa', onClick: () => bulkAction('restore', 'Đã mở khóa các tài khoản đã chọn.') },
                 { action: 'hard_delete', label: 'Xóa cứng', danger: true, onClick: () => bulkAction('hard_delete', 'Đã xóa cứng các tài khoản đã chọn.') },
               ]} />
-              <DataTable><thead><tr><th><input type="checkbox" aria-label="Chọn tất cả người dùng trên trang này" title="Chọn tất cả người dùng trên trang này" checked={rows.length > 0 && rows.every((row) => selectedIds.includes(row.id))} onChange={toggleAll} /></th><th>Tài khoản</th><th>Vai trò / trạng thái</th><th>Lượt Premium</th><th>Đóng góp</th><th>Ngày tham gia</th><th>Thao tác</th></tr></thead>
-                <tbody>{rows.map((person) => <tr key={person.id}><td><input type="checkbox" checked={selectedIds.includes(person.id)} onChange={() => toggleSelected(person.id)} aria-label={`Chọn người dùng ${person.username}`} /></td><td><strong>{person.display_name || person.username}</strong><small>{person.email || person.username} · #{person.id}</small></td><td>{person.groups.join(', ') || 'user'}<small>{person.is_banned ? `Đã khóa${person.status_message ? `: ${person.status_message}` : ''}` : 'Đang hoạt động'}</small></td><td><strong>{numberFormat.format(person.premium_credits)}</strong> lượt</td><td>{person.plans_created} plan · {person.locations_contributed} địa điểm · {person.minigames_contributed} mini game</td><td>{displayDate(person.created_at)}</td><td className="admin-actions">
+              <DataTable><thead><tr><th><input type="checkbox" aria-label="Chọn tất cả người dùng trên trang này" title="Chọn tất cả người dùng trên trang này" checked={rows.length > 0 && rows.every((row) => selectedIds.includes(row.id))} onChange={toggleAll} /></th><th>Tài khoản</th><th>Vai trò / trạng thái</th><th>Lượt Premium</th><th>Nhiệm vụ tân thủ</th><th>Đóng góp</th><th>Ngày tham gia</th><th>Thao tác</th></tr></thead>
+                <tbody>{rows.map((person) => <tr key={person.id}><td><input type="checkbox" checked={selectedIds.includes(person.id)} onChange={() => toggleSelected(person.id)} aria-label={`Chọn người dùng ${person.username}`} /></td><td><strong>{person.display_name || person.username}</strong><small>{person.email || person.username} · #{person.id}</small></td><td>{person.groups.join(', ') || 'user'}<small>{person.is_banned ? `Đã khóa${person.status_message ? `: ${person.status_message}` : ''}` : 'Đang hoạt động'}</small></td><td><strong>{numberFormat.format(person.premium_credits)}</strong> lượt</td><td>{person.newbie_mission_completed_at ? 'Đã hoàn thành' : 'Chưa hoàn thành'}{person.newbie_mission_status && <small>{statusLabel(person.newbie_mission_status)}</small>}</td><td>{person.plans_created} plan · {person.locations_contributed} địa điểm · {person.minigames_contributed} mini game</td><td>{displayDate(person.created_at)}</td><td className="admin-actions">
                   <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => { setGrantingUser(person); setGrantPackage('credits_1'); setGrantNote(''); setGrantError(''); }}>Cộng lượt</button>
                   {person.is_banned ? <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.restoreUser(person.id))}>Mở khóa</button> : <button className="btn btn-danger-ghost btn-sm" disabled={busy || person.groups.includes('superadmin')} onClick={() => { const reason = askNote('Lý do khóa tài khoản:'); if (reason !== null) runAction(() => adminConsoleService.suspendUser(person.id, reason)); }}>Khóa</button>}
                   {isSuperadmin && !person.groups.includes('superadmin') && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { const grant = !person.groups.includes('admin'); if (window.confirm(grant ? 'Cấp quyền admin cho tài khoản này?' : 'Thu hồi quyền admin?')) runAction(() => adminConsoleService.setAdminRole(person.id, grant)); }}>{person.groups.includes('admin') ? 'Thu hồi admin' : 'Cấp admin'}</button>}
                   <button className="btn btn-danger-ghost btn-sm" disabled={busy || person.groups.includes('superadmin')} onClick={() => { if (window.confirm(`Xóa cứng tài khoản "${person.username}" khỏi database?`)) runAction(() => adminConsoleService.bulkUsers([person.id], 'hard_delete'), 'Đã xóa cứng tài khoản.'); }}>Xóa cứng</button>
                 </td></tr>)}</tbody>
+              </DataTable>
+              <PageNavigation pagination={pagination} onChange={setPage} />
+            </section>
+          )}
+
+          {!loading && section === 'newbie-missions' && (
+            <section className="admin-panel">
+              <div className="admin-panel-head">
+                <div>
+                  <h2>Nhiệm vụ tân thủ <span className="admin-count">{numberFormat.format(pagination?.total || 0)}</span></h2>
+                  <p>Xác minh thủ công theo Google Form. Chỉ Gmail đã xác minh trong tài khoản mới được nhận thưởng.</p>
+                </div>
+              </div>
+              <form className="newbie-admin-award-form" onSubmit={awardNewbieCredits}>
+                <label>Gmail cần cộng lượt (mỗi dòng hoặc ngăn bằng dấu phẩy)
+                  <textarea rows="4" value={newbieEmails} onChange={(event) => setNewbieEmails(event.target.value)} placeholder="ten@gmail.com&#10;tenkhac@gmail.com" />
+                </label>
+                <button className="btn btn-primary btn-sm" disabled={busy}>
+                  {busy ? 'Đang xử lý…' : 'Cộng 1 lượt cho Gmail hợp lệ'}
+                </button>
+              </form>
+              {newbieAwardResults.length > 0 && (
+                <div className="newbie-admin-award-results" role="status">
+                  {newbieAwardResults.map((result, index) => (
+                    <p key={`${result.email}-${index}`} className={result.status === 'awarded' ? 'is-awarded' : 'is-skipped'}>
+                      <strong>{result.email}</strong> — {result.status === 'awarded'
+                        ? `Đã cộng ${result.credits} lượt (số dư: ${result.balance})`
+                        : `Bỏ qua: ${result.reason}`}
+                    </p>
+                  ))}
+                </div>
+              )}
+              <DataTable><thead><tr><th>Tài khoản</th><th>Chứng nhận</th><th>Hoàn thành</th><th>Xác minh</th><th>Đã cộng lượt</th><th>Thao tác</th></tr></thead>
+                <tbody>{rows.map((person) => <tr key={person.user_id}>
+                  <td><strong>{person.display_name || person.username}</strong><small>{person.verified_email || 'Chưa có Gmail đã xác minh'} · #{person.user_id}</small></td>
+                  <td>{person.certificate_code}</td>
+                  <td>{displayDate(person.completed_at)}</td>
+                  <td>{statusLabel(person.verification_status)}{person.reviewed_at && <small>{displayDate(person.reviewed_at)}</small>}</td>
+                  <td>{person.rewarded_at ? displayDate(person.rewarded_at) : 'Chưa cộng'}</td>
+                  <td className="admin-actions">
+                    {person.verification_status !== 'rewarded' && (
+                      <>
+                        <button className="btn btn-primary btn-sm" disabled={busy} onClick={() => reviewNewbieMission(person, 'valid')}>Hợp lệ</button>
+                        <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => reviewNewbieMission(person, 'invalid')}>Không hợp lệ</button>
+                      </>
+                    )}
+                  </td>
+                </tr>)}</tbody>
               </DataTable>
               <PageNavigation pagination={pagination} onChange={setPage} />
             </section>

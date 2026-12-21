@@ -331,13 +331,16 @@ class AdminManagementService
         }
         $rows = $this->db->query(
             'SELECT u.id, u.username, u.premium_credits, COALESCE(u.email, ei.email) AS email,
-                    up.display_name, u.created_at, u.status, u.status_message,
+                   up.display_name, u.created_at, u.status, u.status_message,
+                   nma.completed_at AS newbie_mission_completed_at,
+                   nma.verification_status AS newbie_mission_status,
                     COALESCE(gu.user_groups, \'\') AS user_groups,
                     COALESCE(pc.total, 0) AS plans_created,
                     COALESCE(lc.total, 0) AS locations_contributed,
                     COALESCE(mc.total, 0) AS minigames_contributed
              FROM users u
              LEFT JOIN user_profiles up ON up.user_id = u.id
+             LEFT JOIN newbie_mission_accounts nma ON nma.user_id = u.id
              LEFT JOIN (
                  SELECT user_id, MAX(secret) AS email FROM auth_identities
                  WHERE type = \'email_password\' GROUP BY user_id

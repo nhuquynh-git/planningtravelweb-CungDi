@@ -7,6 +7,7 @@ export const EMPTY_PLAN_FORM = {
   title: '',
   destination: '',
   destination_city_id: '',
+  destination_city_ids: [],
   type: 'nghi_duong',
   start_date: '',
   end_date: '',
@@ -15,7 +16,7 @@ export const EMPTY_PLAN_FORM = {
   plan_tier: 'standard',
 };
 
-const FORM_FIELDS = ['title', 'destination', 'destination_city_id', 'type', 'start_date', 'end_date', 'description', 'visibility', 'plan_tier'];
+const FORM_FIELDS = ['title', 'destination', 'destination_city_id', 'destination_city_ids', 'type', 'start_date', 'end_date', 'description', 'visibility', 'plan_tier'];
 
 function getDefaultStorage() {
   try {
@@ -57,8 +58,11 @@ export function validatePlanCreateForm(form) {
     errors.title = 'Tên plan tối đa 255 ký tự.';
   }
 
-  if (!destination || !form?.destination_city_id) {
-    errors.destination = 'Vui lòng nhập điểm đến.';
+  const destinationIds = Array.isArray(form?.destination_city_ids)
+    ? form.destination_city_ids
+    : (form?.destination_city_id ? [form.destination_city_id] : []);
+  if (!destination || destinationIds.length === 0) {
+    errors.destination = 'Vui lòng chọn ít nhất một điểm đến.';
   } else if (destination.length > 255) {
     errors.destination = 'Điểm đến tối đa 255 ký tự.';
   }
@@ -107,6 +111,9 @@ export function savePlanCreateDraft(
     title: String(form?.title ?? ''),
     destination: String(form?.destination ?? ''),
     destination_city_id: String(form?.destination_city_id ?? ''),
+    destination_city_ids: Array.isArray(form?.destination_city_ids)
+      ? form.destination_city_ids.map(String)
+      : (form?.destination_city_id ? [String(form.destination_city_id)] : []),
     type: PLAN_TYPES.includes(form?.type) ? form.type : EMPTY_PLAN_FORM.type,
     start_date: String(form?.start_date ?? ''),
     end_date: String(form?.end_date ?? ''),
@@ -159,6 +166,9 @@ export function loadPlanCreateDraft(
         title: String(savedForm.title ?? ''),
         destination: String(savedForm.destination ?? ''),
         destination_city_id: String(savedForm.destination_city_id ?? ''),
+        destination_city_ids: Array.isArray(savedForm.destination_city_ids)
+          ? savedForm.destination_city_ids.map(String)
+          : (savedForm.destination_city_id ? [String(savedForm.destination_city_id)] : []),
         type: PLAN_TYPES.includes(savedForm.type) ? savedForm.type : EMPTY_PLAN_FORM.type,
         start_date: String(savedForm.start_date ?? ''),
         end_date: String(savedForm.end_date ?? ''),

@@ -53,6 +53,8 @@ test('validatePlanCreateForm báo lỗi từng trường khi thiếu thông tin 
   const valid = validatePlanCreateForm({
     title: 'Chuyến đi Đà Lạt',
     destination: 'Đà Lạt',
+    destination_city_id: '1',
+    destination_city_ids: ['1', '2'],
     start_date: '',
     end_date: '',
   });
@@ -65,6 +67,8 @@ test('lưu và khôi phục nháp form tạo plan theo userId, kèm cờ hadPhot
   const inputForm = {
     title: 'Khám phá Tây Bắc',
     destination: 'Hà Giang',
+    destination_city_id: '1',
+    destination_city_ids: ['1', '2'],
     type: 'adventure',
     start_date: '2026-12-20',
     end_date: '2026-12-23',

@@ -39,7 +39,7 @@ export default function PlanCreate() {
   // Khôi phục nháp ngay ở khởi tạo state (tránh gọi setState trong useEffect và an toàn với StrictMode).
   const [initialDraft] = useState(() => loadPlanCreateDraft(user?.id));
   const [form, setForm] = useState(() => initialDraft?.form ?? EMPTY_PLAN_FORM);
-  const [selectedCity, setSelectedCity] = useState(null);
+  const [selectedCities, setSelectedCities] = useState([]);
   const [photoReminder, setPhotoReminder] = useState(() => Boolean(initialDraft?.hadPhoto));
   const [notice, setNotice] = useState(() => {
     const purchased = location.state?.creditPurchased;
@@ -67,13 +67,16 @@ export default function PlanCreate() {
   }, [fetchCurrentUser]);
 
   useEffect(() => {
-    if (!form.destination_city_id) return;
+    const cityIds = form.destination_city_ids?.length
+      ? form.destination_city_ids
+      : (form.destination_city_id ? [form.destination_city_id] : []);
+    if (cityIds.length === 0) return;
     let active = true;
-    cityService.get(form.destination_city_id)
-      .then((city) => { if (active) setSelectedCity(city); })
+    Promise.all(cityIds.map((id) => cityService.get(id)))
+      .then((cities) => { if (active) setSelectedCities(cities); })
       .catch((err) => { if (active) setError(err.message); });
     return () => { active = false; };
-  }, [form.destination_city_id]);
+  }, [form.destination_city_id, form.destination_city_ids]);
 
   useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
 
@@ -93,12 +96,19 @@ export default function PlanCreate() {
   };
 
   const selectCity = (city) => {
+    if (!city || selectedCities.some((selected) => String(selected.id) === String(city.id))) return;
+    if (selectedCities.length >= 20) {
+      setError('Mỗi plan chọn tối đa 20 điểm đến.');
+      return;
+    }
+    const nextCities = [...selectedCities, city];
     idempotencyKeyRef.current = generateIdempotencyKey();
-    setSelectedCity(city);
+    setSelectedCities(nextCities);
     setForm((previous) => ({
       ...previous,
-      destination: city ? cityLabel(city) : '',
-      destination_city_id: city ? String(city.id) : '',
+      destination: selectedCities.length === 0 ? cityLabel(city) : previous.destination,
+      destination_city_id: String(nextCities[0].id),
+      destination_city_ids: nextCities.map((destinationCity) => String(destinationCity.id)),
     }));
     setFieldErrors((previous) => {
       if (!previous.destination) return previous;
@@ -106,6 +116,19 @@ export default function PlanCreate() {
       delete next.destination;
       return next;
     });
+    setError('');
+  };
+
+  const removeCity = (cityId) => {
+    const nextCities = selectedCities.filter((city) => String(city.id) !== String(cityId));
+    idempotencyKeyRef.current = generateIdempotencyKey();
+    setSelectedCities(nextCities);
+    setForm((previous) => ({
+      ...previous,
+      destination: nextCities.length > 0 ? cityLabel(nextCities[0]) : '',
+      destination_city_id: nextCities.length > 0 ? String(nextCities[0].id) : '',
+      destination_city_ids: nextCities.map((city) => String(city.id)),
+    }));
     setError('');
   };
 
@@ -247,14 +270,25 @@ export default function PlanCreate() {
         </label>
 
         <div className="field">
-          <span>Điểm đến *</span>
+            <span>Điểm đến *</span>
+            <div className="selected-destination-list" aria-label="Điểm đến đã chọn">
+              {selectedCities.map((city, index) => (
+                <span className="selected-destination-chip" key={city.id}>
+                  {index === 0 && <strong>Chính:</strong>}
+                  {cityLabel(city)}
+                  <button type="button" aria-label={`Xóa ${cityLabel(city)}`} onClick={() => removeCity(city.id)}>×</button>
+                </span>
+              ))}
+            </div>
           <CityPicker
-            selectedCity={selectedCity}
-            defaultValue={form.destination}
+              key={selectedCities.length}
+              selectedCity={null}
+              defaultValue=""
             onSelect={selectCity}
             error={fieldErrors.destination}
-            required
+              required={selectedCities.length === 0}
           />
+            <small className="city-picker-hint">Chọn tối đa 20 thành phố hoặc vùng; điểm đầu tiên được chọn là điểm đến chính.</small>
         </div>
 
         <fieldset className="chip-field">

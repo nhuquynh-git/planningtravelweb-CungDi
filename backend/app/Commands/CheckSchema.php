@@ -41,6 +41,7 @@ class CheckSchema extends BaseCommand
         $this->checkTypes();
         $this->checkEnums();
         $this->checkCityCatalog();
+        $this->checkNewbieMissions();
         $this->checkUniques();
         $this->checkChecks();
         $this->checkForeignKeys();
@@ -253,7 +254,7 @@ class CheckSchema extends BaseCommand
             $missing = array_merge($missing, array_map(
                 static fn (string $column): string => 'cities.' . $column,
                 array_diff(
-                    ['geoname_id', 'name', 'name_vi', 'ascii_name', 'alternate_names', 'country_code', 'feature_type', 'capital_geoname_id', 'latitude', 'longitude', 'population'],
+                    ['geoname_id', 'name', 'name_vi', 'ascii_name', 'alternate_names', 'country_code', 'feature_type', 'capital_geoname_id', 'admin1_geoname_id', 'latitude', 'longitude', 'population'],
                     $this->columnNames('cities')
                 )
             ));
@@ -261,6 +262,7 @@ class CheckSchema extends BaseCommand
         foreach ([
             ['plans', 'destination_city_id'],
             ['location_items', 'city_geoname_id'],
+            ['locations', 'city_geoname_id'],
         ] as [$table, $column]) {
             if (! $this->db->fieldExists($column, $table)) {
                 $missing[] = $table . '.' . $column;
@@ -270,7 +272,46 @@ class CheckSchema extends BaseCommand
         $this->add(
             'Danh mục thành phố và liên kết lịch trình',
             $missing,
-            $missing === [] ? 'Bảng và cột thành phố tồn tại' : 'Thiếu: ' . implode(', ', $missing)
+            $missing === [] ? 'Bảng và cột thành phố/vùng tồn tại' : 'Thiếu: ' . implode(', ', $missing)
+        );
+        $destinationMissing = [];
+        if (! $this->db->tableExists('plan_destinations')) {
+            $destinationMissing[] = 'plan_destinations';
+        } else {
+            $destinationMissing = array_merge($destinationMissing, array_map(
+                static fn (string $column): string => 'plan_destinations.' . $column,
+                array_diff(['id', 'plan_id', 'city_geoname_id', 'created_at'], $this->columnNames('plan_destinations'))
+            ));
+        }
+        $this->add(
+            'Nhiều điểm đến trên plan',
+            $destinationMissing,
+            $destinationMissing === [] ? 'plan_destinations và quan hệ vùng tồn tại' : 'Thiếu: ' . implode(', ', $destinationMissing)
+        );
+    }
+
+    private function checkNewbieMissions(): void
+    {
+        $missing = [];
+        $expected = [
+            'newbie_mission_settings' => ['id', 'campaign_start_at', 'created_at'],
+            'newbie_mission_accounts' => ['user_id', 'certificate_code', 'verification_status', 'completed_at', 'reviewed_at', 'rewarded_at', 'created_at', 'updated_at'],
+            'newbie_mission_events' => ['id', 'user_id', 'event_type', 'reference_key', 'created_at'],
+        ];
+        foreach ($expected as $table => $columns) {
+            if (! $this->db->tableExists($table)) {
+                $missing[] = $table;
+                continue;
+            }
+            $missing = array_merge($missing, array_map(
+                static fn (string $column): string => $table . '.' . $column,
+                array_diff($columns, $this->columnNames($table))
+            ));
+        }
+        $this->add(
+            'Nhiệm vụ tân thủ',
+            $missing,
+            $missing === [] ? 'Bảng tiến độ, chứng nhận và sự kiện tồn tại' : 'Thiếu: ' . implode(', ', $missing)
         );
     }
 

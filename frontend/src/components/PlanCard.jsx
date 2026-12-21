@@ -21,6 +21,10 @@ export default function PlanCard({ plan, showStats = true, interactive = true, b
   const budget = totalBudget;
   const budgetLabel = budgetMode === 'estimated' ? 'Tổng dự tính' : 'Tổng dự toán';
   const hasBudget = hasTotalBudget;
+  const destinations = Array.isArray(plan.destination_cities)
+    ? plan.destination_cities.map((city) => `${city.name_vi || city.name}${city.country_code ? `, ${city.country_code}` : ''}`).join(' · ')
+    : '';
+  const destinationLabel = destinations || plan.destination || plan.destination_name || 'Đang cập nhật điểm đến';
 
   const interactionStats = [
     { key: 'likes', icon: 'heart', label: 'lượt thích' },
@@ -41,7 +45,7 @@ export default function PlanCard({ plan, showStats = true, interactive = true, b
       </div>
       <div className="plan-card-body">
         <h3>{plan.title}</h3>
-        <p className="plan-card-sub"><Icon name="pin" size={14} /><span>{plan.destination || plan.destination_name || 'Đang cập nhật điểm đến'}{hasMemberCount ? ` · ${memberCount} người đi` : ''}</span></p>
+        <p className="plan-card-sub"><Icon name="pin" size={14} /><span>{destinationLabel}{hasMemberCount ? ` · ${memberCount} người đi` : ''}</span></p>
         <div className="plan-card-details">
           <span className="plan-card-duration">
             <Icon name="calendar" size={14} />

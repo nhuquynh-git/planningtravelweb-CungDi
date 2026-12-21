@@ -104,6 +104,11 @@
 .create-layout { display: grid; grid-template-columns: minmax(0, 1fr) 300px; gap: 24px; align-items: start; }
 .create-form, .create-aside > div { background: #fff; border: 1px solid var(--cd-border); border-radius: 16px; padding: 24px; box-shadow: var(--shadow-sm); }
 .create-form h2 { font-size: 22px; margin-bottom: 6px; }
+.selected-destination-list { display: flex; flex-wrap: wrap; gap: 8px; margin: 2px 0 8px; }
+.selected-destination-chip { display: inline-flex; align-items: center; gap: 6px; max-width: 100%; padding: 6px 9px; color: var(--cd-ink); background: #eef7f5; border: 1px solid #cce4df; border-radius: 999px; font-size: 12px; }
+.selected-destination-chip strong { color: var(--cd-teal); }
+.selected-destination-chip button { display: grid; width: 20px; height: 20px; place-items: center; padding: 0; color: var(--cd-muted); background: transparent; border: 0; border-radius: 50%; cursor: pointer; }
+.selected-destination-chip button:hover { color: var(--cd-danger); background: #fff; }
 .chip-field, .choice-field { border: 0; padding: 0; margin: 0 0 16px; }
 .chip-field legend, .choice-field legend { font-size: 12px; font-weight: 600; color: var(--cd-muted); padding: 0; margin-bottom: 8px; }
 .chip-row { display: flex; flex-wrap: wrap; gap: 8px; }
@@ -223,6 +228,7 @@
 .picker-form { margin-top: 16px; padding-top: 16px; border-top: 1px solid var(--cd-border); display: grid; gap: 4px; }
 .picker-form > strong { font-size: 13px; }
 .route-location-subtitle { margin: -10px 0 12px; color: var(--cd-muted); font-size: 12px; }
+.route-location-destination-filter { margin: -5px 0 12px; color: var(--cd-muted); font-size: 12px; }
 .route-location-tabs { display: flex; gap: 5px; width: fit-content; margin-bottom: 12px; padding: 4px; border: 1px solid var(--cd-border); border-radius: var(--cd-radius); background: var(--cd-bg); }
 .route-location-tabs button { min-height: 36px; padding: 0 12px; border: 0; border-radius: var(--cd-radius); background: transparent; color: var(--cd-muted); font-size: 12px; font-weight: 700; }
 .route-location-tabs button[aria-pressed="true"] { background: var(--cd-teal); color: #fff; }

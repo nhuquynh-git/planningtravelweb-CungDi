@@ -590,6 +590,7 @@ class AuthService
         } else {
             $db->table('user_profiles')->where('user_id', $userId)->update(['avatar' => $path]);
         }
+        (new NewbieMissionService())->recordAvatarUpdate($userId);
 
         return ['avatar_url' => $path];
     }

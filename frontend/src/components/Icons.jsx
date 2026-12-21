@@ -28,6 +28,7 @@ const PATHS = {
   comment: <><path d="M20 11.5a7.5 7.5 0 0 1-7.5 7.5H6l-3 2v-6a7.5 7.5 0 1 1 17-3.5z" /><path d="M8 11h8M8 14h5" /></>,
   send: <><path d="m22 2-7 20-4-9-9-4z" /><path d="M22 2 11 13" /></>,
   share: <><path d="M12 16V4M7 9l5-5 5 5" /><path d="M5 13v6h14v-6" /></>,
+  download: <><path d="M12 3v12M7 10l5 5 5-5" /><path d="M5 18v3h14v-3" /></>,
   bookmark: <><path d="M6 4.5A1.5 1.5 0 0 1 7.5 3h9A1.5 1.5 0 0 1 18 4.5V21l-6-4-6 4z" /></>,
   image: <><rect x="3" y="4" width="18" height="16" rx="2" /><circle cx="8.5" cy="9" r="1.5" /><path d="m21 15-5-5L5 20" /></>,
   logout: <><path d="M10 4H5v16h5M14 8l4 4-4 4M9 12h9" /></>,

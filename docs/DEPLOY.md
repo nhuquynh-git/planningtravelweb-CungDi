@@ -43,6 +43,7 @@ Các biến bắt buộc:
 - Cloudflare Turnstile: `VITE_TURNSTILE_SITE_KEY`, `CAPTCHA_ENABLED=true`, `CAPTCHA_SECRET_KEY`. Tạo widget cho domain production; site key được nhúng vào frontend build, secret chỉ truyền cho backend.
 - Admin: `ADMIN_EMAIL`, `ADMIN_USERNAME`, `ADMIN_PASSWORD`.
 - Thanh toán SePay: `BANK_ACCOUNT_NUMBER`, `BANK_ACCOUNT_NAME`, `PAYMENT_WEBHOOK_SECRET` (HMAC secret của webhook), `PAYMENT_WEBHOOK_SIGNATURE_HEADER=X-SePay-Signature`, `PAYMENT_WEBHOOK_TIMESTAMP_HEADER=X-SePay-Timestamp`.
+- Google Form nhiệm vụ tân thủ: `NEWBIE_MISSION_FORM_URL=https://forms.gle/TNmGCoUoogtHWwuh7`.
 - OAuth tùy chọn: `GOOGLE_*`, `FACEBOOK_*`.
 - DNS tùy chọn: `DUCKDNS_DOMAIN`, `DUCKDNS_TOKEN`.
 
@@ -50,10 +51,37 @@ Các biến bắt buộc:
 
 ## 3. Build và chạy
 
+Trước lần deploy có migration, tạo bản backup riêng không bị cron backup tự dọn. Script backup gồm database MySQL và các volume upload; nếu lệnh backup hoặc kiểm tra file thất bại thì **dừng deploy**, không chạy migration:
+
 ```bash
 cd /opt/cungdi
+umask 077
+backup_dir="/opt/cungdi/backups/pre-newbie-$(date -u +%Y%m%dT%H%M%SZ)"
+DEPLOY_DIR=/opt/cungdi BACKUP_DIR="$backup_dir" BACKUP_KEEP_COUNT=0 bash /opt/cungdi/scripts/backup.sh
+backup_archive="$(find "$backup_dir" -maxdepth 1 -type f -name 'cungdi-*.tar.gz' -print -quit)"
+test -n "$backup_archive"
+test -s "$backup_archive"
+tar -tzf "$backup_archive" | grep -Fxq db.sql.gz
+tar -xOf "$backup_archive" db.sql.gz | gzip -t
+sha256sum "$backup_archive" | tee "$backup_archive.sha256"
+```
+
+Giữ nguyên thư mục `pre-newbie-*` và tải thêm một bản về máy/ổ lưu trữ riêng trước khi tiếp tục. Trước khi chạy migration, đối chiếu lịch sử migration production với các migration trong commit; lệnh `migrate -n App` chạy **tất cả** migration App còn thiếu, không chỉ migration nhiệm vụ tân thủ. Không tiếp tục nếu có migration chưa được kiểm tra hoặc lịch sử DB không khớp.
+
+Để xem migration đã ghi trên production:
+
+```bash
+docker compose --env-file .env.production -f compose.production.yaml exec -T db sh -c \
+  'mysql -uroot -p"$MYSQL_ROOT_PASSWORD" "$MYSQL_DATABASE" -e "SELECT id, version, class, namespace, time, batch FROM migrations ORDER BY id;"'
+```
+
+Sau khi đã tạo backup và đối chiếu lịch sử migration, cập nhật code từ `main` rồi build image:
+
+```bash
+cd /opt/cungdi
+git pull --ff-only origin main
 docker compose --env-file .env.production -f compose.production.yaml pull db 9router
-docker compose --env-file .env.production -f compose.production.yaml build php caddy
+docker compose --env-file .env.production -f compose.production.yaml build frontend php caddy
 docker compose --env-file .env.production -f compose.production.yaml up -d db 9router
 ```
 
@@ -63,12 +91,8 @@ Chạy migration theo thứ tự:
 docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark migrate -n "CodeIgniter\Shield"
 docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark migrate -n "CodeIgniter\Settings"
 docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark migrate -n App
-```
-
-Nạp danh mục thành phố bắt buộc để tìm điểm đến:
-
-```bash
 docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark db:seed Cities5000Seeder
+docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark check:schema
 ```
 
 Nếu muốn có dữ liệu mẫu không dùng `DemoDataSeeder`, có thể seed riêng:
@@ -90,7 +114,7 @@ docker compose --env-file .env.production -f compose.production.yaml run --rm ph
 Khởi động PHP/Caddy:
 
 ```bash
-docker compose --env-file .env.production -f compose.production.yaml up -d php caddy
+docker compose --env-file .env.production -f compose.production.yaml up -d frontend php caddy
 curl -fsS "https://${DOMAIN}/api/health"
 docker compose --env-file .env.production -f compose.production.yaml ps
 ```

@@ -8,6 +8,7 @@ use App\Services\AdminDashboardService;
 use App\Services\AdminGameService;
 use App\Services\AdminManagementService;
 use App\Services\AuthService;
+use App\Services\NewbieMissionService;
 use CodeIgniter\HTTP\ResponseInterface;
 
 class AdminConsole extends BaseApiController
@@ -16,6 +17,7 @@ class AdminConsole extends BaseApiController
     private AdminDashboardService $dashboard;
     private AdminManagementService $management;
     private AdminGameService $games;
+    private NewbieMissionService $newbieMissions;
 
     public function __construct()
     {
@@ -23,6 +25,7 @@ class AdminConsole extends BaseApiController
         $this->dashboard = new AdminDashboardService();
         $this->management = new AdminManagementService();
         $this->games = new AdminGameService();
+        $this->newbieMissions = new NewbieMissionService();
     }
 
     public function dashboard(): ResponseInterface
@@ -99,6 +102,48 @@ class AdminConsole extends BaseApiController
     public function users(): ResponseInterface
     {
         return $this->handle(fn () => $this->success($this->management->users($this->filters())));
+    }
+
+    public function newbieMissions(): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success($this->newbieMissions->adminList([
+            'q' => $this->request->getGet('q'),
+            'status' => $this->request->getGet('status'),
+            'page' => $this->request->getGet('page'),
+            'per_page' => $this->request->getGet('per_page'),
+        ])));
+    }
+
+    public function reviewNewbieMission($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id): ResponseInterface {
+            $status = $this->body()['status'] ?? '';
+            if (! is_string($status)) {
+                throw new \RuntimeException('Trạng thái xác minh không hợp lệ', 422);
+            }
+
+            return $this->success(
+                $this->newbieMissions->review((int) $id, $status),
+                $status === 'valid' ? 'Đã xác minh hợp lệ' : 'Đã đánh dấu không hợp lệ'
+            );
+        });
+    }
+
+    public function awardNewbieMissions(): ResponseInterface
+    {
+        return $this->handle(function (): ResponseInterface {
+            $emails = $this->body()['emails'] ?? null;
+            if (! is_array($emails) || $emails === [] || count($emails) > 100) {
+                throw new \RuntimeException('Nhập từ 1 đến 100 Gmail mỗi lần', 422);
+            }
+            foreach ($emails as $email) {
+                if (! is_string($email)) {
+                    throw new \RuntimeException('Danh sách Gmail không hợp lệ', 422);
+                }
+            }
+
+            return $this->success($this->newbieMissions->awardByEmails($emails));
+        });
     }
 
     public function suspendUser($id): ResponseInterface

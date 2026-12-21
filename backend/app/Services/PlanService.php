@@ -81,6 +81,21 @@ class PlanService
                 $errors['destination'] = 'Vui lòng chọn một thành phố có trong danh mục.';
             }
         }
+        if (array_key_exists('destination_city_ids', $data)) {
+            $cityIds = $data['destination_city_ids'];
+            if (! is_array($cityIds) || $cityIds === [] || count($cityIds) > 20) {
+                $errors['destination'] = 'Vui lòng chọn từ 1 đến 20 điểm đến.';
+            } else {
+                foreach ($cityIds as $destinationId) {
+                    if ((! is_int($destinationId) && ! is_string($destinationId))
+                        || ! ctype_digit((string) $destinationId) || (int) $destinationId < 1
+                        || $this->cities->findById((int) $destinationId) === null) {
+                        $errors['destination'] = 'Một hoặc nhiều điểm đến không có trong danh mục.';
+                        break;
+                    }
+                }
+            }
+        }
 
         $rawType = $data['type'] ?? 'resort';
         if ($rawType !== '' && $rawType !== null && ! in_array((string) $rawType, self::VALID_PLAN_TYPES, true)) {
@@ -141,9 +156,8 @@ class PlanService
 
         $title       = trim((string) $data['title']);
         $destination = trim((string) $data['destination']);
-        $destinationCityId = isset($data['destination_city_id']) && $data['destination_city_id'] !== ''
-            ? (int) $data['destination_city_id']
-            : null;
+        $destinationCityIds = $this->normalizeDestinationCityIds($data);
+        $destinationCityId = $destinationCityIds[0] ?? null;
 
         $startRaw = isset($data['start_date']) ? trim((string) $data['start_date']) : '';
         $endRaw   = isset($data['end_date']) ? trim((string) $data['end_date']) : '';
@@ -200,6 +214,7 @@ class PlanService
                 throw new \RuntimeException($first, $errors !== [] ? 422 : 500);
             }
             $planId = (int) $planId;
+            $this->syncPlanDestinations($planId, $destinationCityIds, $now);
 
             $memberInserted = $this->db->table('plan_members')->insert([
                 'plan_id'          => $planId,
@@ -496,6 +511,9 @@ class PlanService
         $this->addUnsettledCostFlags($lists['joined']);
 
         $lists['pagination'] = $pagination;
+        foreach (['created', 'joined', 'pending', 'saved'] as $key) {
+            $this->attachDestinationCities($lists[$key]);
+        }
         return $lists;
     }
 
@@ -1137,6 +1155,7 @@ class PlanService
         $planIds = array_map(static fn ($row) => (int) $row['id'], $rows);
         $interactions = $this->exploreInteractions($planIds);
         $this->addExploreEstimatedTotals($rows);
+        $this->attachDestinationCities($rows);
 
         foreach ($rows as &$row) {
             $row['interactions'] = $interactions[(int) $row['id']];
@@ -1190,10 +1209,14 @@ class PlanService
                 $stopPlanQuery->orWhereIn('li.city_geoname_id', $capitalCityIds);
             }
 
+            $destinationPlanQuery = $this->db->table('plan_destinations')
+                ->select('plan_id')
+                ->whereIn('city_geoname_id', clone $cityQuery);
             $query->groupStart()
                 ->like('plans.destination', $filters['destination'])
                 ->orLike('plans.destination_name', $filters['destination'])
                 ->orWhereIn('plans.destination_city_id', $cityQuery)
+                ->orWhereIn('plans.id', $destinationPlanQuery)
                 ->orWhereIn('plans.id', $stopPlanQuery)
                 ->groupEnd();
         }
@@ -1295,6 +1318,7 @@ class PlanService
         $plan['destination_city'] = isset($plan['destination_city_id'])
             ? $this->cities->findById((int) $plan['destination_city_id'])
             : null;
+        $plan['destination_cities'] = $this->destinationCities((int) $plan['id']);
 
         $routes = $this->routes->where('plan_id', $planId)
             ->orderBy('day_number', 'asc')->orderBy('order_index', 'asc')->findAll();
@@ -1488,6 +1512,8 @@ class PlanService
                 throw new \RuntimeException('Không thể tạo bản sao plan', 500);
             }
             $copyId = (int) $copyId;
+            $sourceDestinationIds = $this->destinationCityIds($planId);
+            $this->syncPlanDestinations($copyId, $sourceDestinationIds, $now);
 
             if (! $this->db->table('plan_members')->insert([
                 'plan_id'          => $copyId,
@@ -1716,14 +1742,22 @@ class PlanService
         $previousPlan = $this->plans->find($planId);
         $previousVisibility = (string) ($previousPlan['visibility'] ?? 'private');
         $allowed = [
-            'title', 'destination_name', 'destination', 'destination_city_id', 'description', 'type',
+            'title', 'destination_name', 'destination', 'destination_city_id', 'destination_city_ids', 'description', 'type',
             'plan_photo_url', 'visibility', 'start_date', 'end_date', 'duration_days',
         ];
         $patch = [];
         foreach ($allowed as $field) {
-            if (array_key_exists($field, $data)) {
+            if ($field !== 'destination_city_ids' && array_key_exists($field, $data)) {
                 $patch[$field] = $data[$field];
             }
+        }
+        $destinationCityIds = null;
+        if (array_key_exists('destination_city_ids', $data)) {
+            $destinationCityIds = $this->normalizeDestinationCityIds($data);
+            if ($destinationCityIds === []) {
+                throw new \RuntimeException('Vui lòng chọn ít nhất một điểm đến', 422);
+            }
+            $patch['destination_city_id'] = $destinationCityIds[0];
         }
         if (array_key_exists('destination', $patch) || array_key_exists('destination_name', $patch)) {
             $destination = trim((string) ($patch['destination'] ?? $patch['destination_name']));
@@ -1754,7 +1788,26 @@ class PlanService
         if (array_key_exists('duration_days', $patch)) {
             $patch['duration_days'] = $this->normalizeDurationDays($patch['duration_days']);
         }
-        $this->db->table('plans')->where('id', $planId)->update($patch);
+        $this->db->transBegin();
+        try {
+            $this->db->table('plans')->where('id', $planId)->update($patch);
+            if ($destinationCityIds !== null) {
+                $this->syncPlanDestinations($planId, $destinationCityIds, gmdate('Y-m-d H:i:s'));
+            } elseif (array_key_exists('destination_city_id', $patch)) {
+                $this->syncPlanDestinations(
+                    $planId,
+                    $patch['destination_city_id'] === null ? [] : [(int) $patch['destination_city_id']],
+                    gmdate('Y-m-d H:i:s')
+                );
+            }
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể cập nhật điểm đến cho plan', 500);
+            }
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
 
         $plan = $this->plans->find($planId);
         if (array_key_exists('visibility', $patch)
@@ -1929,6 +1982,12 @@ class PlanService
             ? $this->cities->nearest((float) $location['lat'], (float) $location['lng'])
             : null;
         $cityGeonameId = $nearestCity === null ? null : (int) $nearestCity['id'];
+        if ($cityGeonameId !== null) {
+            $this->db->table('locations')
+                ->where('id', $locationId)
+                ->where('city_geoname_id IS NULL', null, false)
+                ->update(['city_geoname_id' => $cityGeonameId]);
+        }
 
         $travelMode = (string) ($data['travel_mode'] ?? 'motorbike');
         if (! in_array($travelMode, ['motorbike', 'car', 'walking'], true)) {
@@ -2018,8 +2077,32 @@ class PlanService
     private function routeDestinationWarning(int $planId, int $newCityId, int $destinationCityId): ?array
     {
         $destinationCity = $this->cities->findById($destinationCityId);
-        if ($destinationCity === null || ($destinationCity['feature_type'] ?? 'city') !== 'city'
-            || $destinationCity['latitude'] === null || $destinationCity['longitude'] === null) {
+        $newCity = $this->cities->findById($newCityId);
+        if ($destinationCity === null || $newCity === null) {
+            return null;
+        }
+        $destinationIds = $this->destinationCityIds($planId);
+        $regionIds = [];
+        foreach ($destinationIds as $destinationId) {
+            $selected = $this->cities->findById($destinationId);
+            if (($selected['feature_type'] ?? '') === 'region') {
+                $regionIds[] = $destinationId;
+            }
+        }
+        if (in_array($newCityId, $destinationIds, true)
+            || ($regionIds !== [] && in_array((int) ($newCity['admin1_geoname_id'] ?? 0), $regionIds, true))) {
+            return null;
+        }
+        if (($destinationCity['feature_type'] ?? 'city') === 'region') {
+            $region = $this->db->table('cities')
+                ->select('capital_geoname_id')
+                ->where('geoname_id', $destinationCityId)
+                ->get()->getRowArray();
+            $destinationCity = ! empty($region['capital_geoname_id'])
+                ? $this->cities->findById((int) $region['capital_geoname_id'])
+                : null;
+        }
+        if ($destinationCity === null || $destinationCity['latitude'] === null || $destinationCity['longitude'] === null) {
             return null;
         }
         $firstStop = $this->db->table('location_items li')
@@ -2031,8 +2114,7 @@ class PlanService
             ->orderBy('li.order_index', 'asc')
             ->orderBy('li.id', 'asc')
             ->get()->getRowArray();
-        $newCity = $this->cities->findById($newCityId);
-        if ($firstStop === null || $newCity === null
+        if ($firstStop === null
             || (int) $firstStop['geoname_id'] === $newCityId) {
             return null;
         }
@@ -3293,6 +3375,119 @@ class PlanService
         }
 
         return $days;
+    }
+
+    /** @return list<int> */
+    private function normalizeDestinationCityIds(array $data): array
+    {
+        $rawIds = $data['destination_city_ids'] ?? null;
+        if ($rawIds === null) {
+            $singleId = $data['destination_city_id'] ?? null;
+            if ($singleId === null || $singleId === '') {
+                return [];
+            }
+            $rawIds = [$singleId];
+        }
+        if (! is_array($rawIds) || count($rawIds) > 20) {
+            throw new \RuntimeException('Danh sách điểm đến không hợp lệ', 422);
+        }
+
+        $ids = [];
+        foreach ($rawIds as $rawId) {
+            if ((! is_int($rawId) && ! is_string($rawId))
+                || ! ctype_digit((string) $rawId) || (int) $rawId < 1
+                || $this->cities->findById((int) $rawId) === null) {
+                throw new \RuntimeException('Một hoặc nhiều điểm đến không có trong danh mục', 422);
+            }
+            $ids[] = (int) $rawId;
+        }
+
+        return array_values(array_unique($ids));
+    }
+
+    /** @param list<int> $cityIds */
+    private function syncPlanDestinations(int $planId, array $cityIds, string $createdAt): void
+    {
+        $this->db->table('plan_destinations')->where('plan_id', $planId)->delete();
+        foreach ($cityIds as $cityId) {
+            if (! $this->db->table('plan_destinations')->insert([
+                'plan_id' => $planId,
+                'city_geoname_id' => $cityId,
+                'created_at' => $createdAt,
+            ])) {
+                throw new \RuntimeException('Không thể lưu điểm đến cho plan', 500);
+            }
+        }
+    }
+
+    /** @return list<int> */
+    private function destinationCityIds(int $planId): array
+    {
+        $ids = array_map(
+            static fn (array $row): int => (int) $row['city_geoname_id'],
+            $this->db->table('plan_destinations')
+                ->select('city_geoname_id')
+                ->where('plan_id', $planId)
+                ->orderBy('id', 'asc')
+                ->get()->getResultArray()
+        );
+        if ($ids !== []) {
+            return $ids;
+        }
+
+        $plan = $this->db->table('plans')->select('destination_city_id')->where('id', $planId)->get()->getRowArray();
+
+        return $plan !== null && $plan['destination_city_id'] !== null
+            ? [(int) $plan['destination_city_id']]
+            : [];
+    }
+
+    /** @return list<array<string,mixed>> */
+    private function destinationCities(int $planId): array
+    {
+        $destinations = $this->db->table('plan_destinations pd')
+            ->select('c.geoname_id AS id, c.name, c.name_vi, c.ascii_name, c.country_code, c.feature_type, c.latitude, c.longitude')
+            ->join('cities c', 'c.geoname_id = pd.city_geoname_id')
+            ->where('pd.plan_id', $planId)
+            ->orderBy('pd.id', 'asc')
+            ->get()->getResultArray();
+        if ($destinations !== []) {
+            return $destinations;
+        }
+
+        $ids = $this->destinationCityIds($planId);
+
+        return array_values(array_filter(array_map(
+            fn (int $id): ?array => $this->cities->findById($id),
+            $ids
+        )));
+    }
+
+    /** @param list<array<string,mixed>> $plans */
+    private function attachDestinationCities(array &$plans): void
+    {
+        $planIds = array_values(array_unique(array_map(
+            static fn (array $plan): int => (int) $plan['id'],
+            $plans
+        )));
+        if ($planIds === []) {
+            return;
+        }
+        $destinationsByPlan = [];
+        $destinations = $this->db->table('plan_destinations pd')
+            ->select('pd.plan_id, c.geoname_id AS id, c.name, c.name_vi, c.ascii_name, c.country_code, c.feature_type, c.latitude, c.longitude')
+            ->join('cities c', 'c.geoname_id = pd.city_geoname_id')
+            ->whereIn('pd.plan_id', $planIds)
+            ->orderBy('pd.id', 'asc')
+            ->get()->getResultArray();
+        foreach ($destinations as $destination) {
+            $destinationsByPlan[(int) $destination['plan_id']][] = $destination;
+        }
+        foreach ($plans as &$plan) {
+            $plan['destination_cities'] = $destinationsByPlan[(int) $plan['id']]
+                ?? $this->destinationCities((int) $plan['id']);
+        }
+        unset($plan);
     }
 
     private function generateInviteCode(): string

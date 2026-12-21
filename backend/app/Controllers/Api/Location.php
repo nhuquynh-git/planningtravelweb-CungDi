@@ -57,7 +57,33 @@ class Location extends BaseApiController
             'provider_class' => $this->request->getGet('provider_class'),
             'page' => $this->request->getGet('page'),
             'per_page' => $this->request->getGet('per_page'),
+            'city_ids' => $this->cityIdsFromQuery(),
         ])));
+    }
+
+    /** @return list<int> */
+    private function cityIdsFromQuery(): array
+    {
+        $raw = $this->request->getGet('city_ids');
+        if ($raw === null || $raw === '') {
+            return [];
+        }
+        if (! is_string($raw)) {
+            throw new \RuntimeException('Danh sách điểm đến không hợp lệ', 422);
+        }
+        $parts = explode(',', $raw);
+        if (count($parts) > 20) {
+            throw new \RuntimeException('Chỉ được lọc tối đa 20 điểm đến', 422);
+        }
+        $ids = [];
+        foreach ($parts as $part) {
+            if (! ctype_digit($part) || (int) $part < 1) {
+                throw new \RuntimeException('Danh sách điểm đến không hợp lệ', 422);
+            }
+            $ids[] = (int) $part;
+        }
+
+        return array_values(array_unique($ids));
     }
 
     public function show($id): ResponseInterface

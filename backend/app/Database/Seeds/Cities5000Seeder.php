@@ -20,6 +20,7 @@ class Cities5000Seeder extends Seeder
         if (! is_file($regionsPath) || ! is_readable($regionsPath)) {
             throw new \RuntimeException('Không tìm thấy backend/data/admin1CodesASCII.txt để nạp vùng hành chính.');
         }
+        $admin1Ids = $this->loadAdmin1Ids($regionsPath);
 
         $handle = fopen($path, 'rb');
         if ($handle === false) {
@@ -80,6 +81,7 @@ class Cities5000Seeder extends Seeder
                     'population' => (int) $fields[14],
                     'alternate_names' => $fields[3] === '' ? null : $fields[3],
                     'capital_geoname_id' => null,
+                    'admin1_geoname_id' => $admin1Ids[$admin1Key] ?? null,
                 ];
                 if (count($batch) >= 500) {
                     $inserted += $this->insertBatch($batch);
@@ -95,10 +97,36 @@ class Cities5000Seeder extends Seeder
         }
         $translated = $this->seedVietnameseNames();
         $regions = $this->seedAdmin1Regions($regionsPath, $administrativeSeats, $cityIds);
+        $assignedLocations = $this->assignExistingLocationsToCities();
         $assigned = $this->assignExistingStopsToCities();
         echo "Đã nạp/cập nhật {$inserted} thành phố, {$translated} bí danh tiếng Việt cho thành phố, "
             . "{$regions['count']} vùng hành chính ({$regions['capitals']} có thủ phủ), "
-            . "{$regions['legacy_aliases']} bí danh tỉnh cũ và gắn {$assigned} điểm dừng cũ với thành phố gần nhất.\n";
+            . "{$regions['legacy_aliases']} bí danh tỉnh cũ, gắn {$assignedLocations} địa điểm công khai và "
+            . "{$assigned} điểm dừng với thành phố gần nhất.\n";
+    }
+
+    /** @return array<string,int> */
+    private function loadAdmin1Ids(string $path): array
+    {
+        $handle = fopen($path, 'rb');
+        if ($handle === false) {
+            throw new \RuntimeException('Không thể đọc backend/data/admin1CodesASCII.txt.');
+        }
+
+        $ids = [];
+        try {
+            while (($line = fgets($handle)) !== false) {
+                $fields = explode("\t", rtrim($line, "\r\n"));
+                if (count($fields) !== 4 || ! ctype_digit($fields[3])) {
+                    throw new \RuntimeException('Dữ liệu GeoNames admin1CodesASCII.txt không hợp lệ.');
+                }
+                $ids[$fields[0]] = (int) $fields[3];
+            }
+        } finally {
+            fclose($handle);
+        }
+
+        return $ids;
     }
 
     private function seedVietnameseNames(): int
@@ -194,6 +222,7 @@ class Cities5000Seeder extends Seeder
                     'population' => $seat['population'] ?? 0,
                     'alternate_names' => $aliases === [] ? null : implode(',', $aliases),
                     'capital_geoname_id' => $seat['geoname_id'] ?? null,
+                    'admin1_geoname_id' => null,
                 ];
                 if (count($regionBatch) >= 500) {
                     $this->assertRegionBatchHasNoCityCollisions($regionBatch);
@@ -342,6 +371,31 @@ class Cities5000Seeder extends Seeder
         return $assigned;
     }
 
+    private function assignExistingLocationsToCities(): int
+    {
+        $locations = $this->db->table('locations l')
+            ->select('l.id, l.lat, l.lng')
+            ->where('l.city_geoname_id IS NULL', null, false)
+            ->where('l.lat IS NOT NULL', null, false)
+            ->where('l.lng IS NOT NULL', null, false)
+            ->get()->getResultArray();
+        $cities = new \App\Services\CityCatalogService();
+        $assigned = 0;
+        foreach ($locations as $location) {
+            $city = $cities->nearest((float) $location['lat'], (float) $location['lng']);
+            if ($city === null) {
+                continue;
+            }
+            $this->db->table('locations')
+                ->where('id', $location['id'])
+                ->where('city_geoname_id IS NULL', null, false)
+                ->update(['city_geoname_id' => (int) $city['id']]);
+            $assigned += $this->db->affectedRows();
+        }
+
+        return $assigned;
+    }
+
     /** @param list<array<string,int|float|string|null>> $rows */
     private function insertBatch(array $rows): int
     {
@@ -353,13 +407,14 @@ class Cities5000Seeder extends Seeder
             )) . ')';
         }
         $this->db->query(
-            'INSERT INTO cities (geoname_id, name, name_vi, ascii_name, country_code, feature_type, latitude, longitude, population, alternate_names, capital_geoname_id) VALUES '
+            'INSERT INTO cities (geoname_id, name, name_vi, ascii_name, country_code, feature_type, latitude, longitude, population, alternate_names, capital_geoname_id, admin1_geoname_id) VALUES '
             . implode(', ', $values)
             . ' ON DUPLICATE KEY UPDATE name = VALUES(name), ascii_name = VALUES(ascii_name), '
             . 'name_vi = COALESCE(VALUES(name_vi), name_vi), country_code = VALUES(country_code), '
             . 'feature_type = VALUES(feature_type), latitude = VALUES(latitude), longitude = VALUES(longitude), '
             . 'population = VALUES(population), alternate_names = COALESCE(VALUES(alternate_names), alternate_names), '
-            . 'capital_geoname_id = COALESCE(VALUES(capital_geoname_id), capital_geoname_id)'
+            . 'capital_geoname_id = COALESCE(VALUES(capital_geoname_id), capital_geoname_id), '
+            . 'admin1_geoname_id = COALESCE(VALUES(admin1_geoname_id), admin1_geoname_id)'
         );
 
         return count($rows);

@@ -24,7 +24,7 @@ class CityCatalogService
         }
 
         $builder = $this->db->table('cities')
-            ->select('geoname_id AS id, name, name_vi, ascii_name, country_code, feature_type, latitude, longitude')
+            ->select('geoname_id AS id, name, name_vi, ascii_name, country_code, feature_type, latitude, longitude, admin1_geoname_id, capital_geoname_id')
             ->groupStart()
             ->like('name', $query)
             ->orLike('name_vi', $query)
@@ -81,7 +81,7 @@ class CityCatalogService
     public function findById(int $cityId): ?array
     {
         return $this->db->table('cities')
-            ->select('geoname_id AS id, name, name_vi, ascii_name, country_code, feature_type, latitude, longitude')
+            ->select('geoname_id AS id, name, name_vi, ascii_name, country_code, feature_type, latitude, longitude, admin1_geoname_id, capital_geoname_id')
             ->where('geoname_id', $cityId)
             ->get()->getRowArray();
     }
