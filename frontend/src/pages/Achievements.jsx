@@ -75,9 +75,27 @@ export default function Achievements() {
 
       <section className="achievement-metrics">
         <article><strong>{progress.plan_milestones ?? 0}</strong><span>Plan đạt thành tựu</span></article>
-        <article><strong>{data?.approved_location_count ?? 0}/10</strong><span>Địa điểm đã duyệt trong chu kỳ</span></article>
+        <article><strong>{data?.approved_location_count ?? 0}</strong><span>Địa điểm đã được duyệt</span></article>
         <article><strong>{progress.location_stars ?? 0}</strong><span>Sao từ địa điểm</span></article>
         <article><strong>{progress.purchase_stars ?? 0}</strong><span>Sao từ mua lượt</span></article>
+      </section>
+
+      <section className="achievement-guide">
+        <h2>Cách kiếm sao</h2>
+        <div className="achievement-guide-grid">
+          <article>
+            <strong>+1 sao / plan</strong>
+            <p>Mỗi plan công khai của bạn đạt cùng lúc 100 lượt thích và 25 bình luận. Mỗi plan chỉ nhận sao một lần.</p>
+          </article>
+          <article>
+            <strong>+1 sao / 10 địa điểm</strong>
+            <p>Đề xuất địa điểm hợp lệ và được admin duyệt. Cứ đủ 10 địa điểm được duyệt, bạn nhận thêm 1 sao.</p>
+          </article>
+          <article>
+            <strong>+1 sao / 1 lượt mua</strong>
+            <p>Đơn mua Premium được xác nhận thành công: mua 1 lượt được 1 sao, 10 lượt được 10 sao.</p>
+          </article>
+        </div>
       </section>
 
       <section className="achievement-history">

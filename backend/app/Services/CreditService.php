@@ -87,6 +87,10 @@ class CreditService
      */
     public function redeemAchievementStars(int $userId): array
     {
+        if (! $this->db->tableExists('user_achievement_accounts')
+            || ! $this->db->tableExists('achievement_events')) {
+            throw new \RuntimeException('Chức năng thành tựu chưa được kích hoạt. Vui lòng chạy migration App.', 409);
+        }
         $this->db->transBegin();
         try {
             $account = $this->db->query(

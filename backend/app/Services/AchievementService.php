@@ -15,6 +15,21 @@ class AchievementService
 
     public function summary(int $userId): array
     {
+        if (! $this->db->tableExists('user_achievement_accounts')
+            || ! $this->db->tableExists('achievement_events')) {
+            return [
+                'stars' => 0,
+                'approved_location_count' => 0,
+                'progress' => [
+                    'plan_milestones' => 0,
+                    'location_stars' => 0,
+                    'purchase_stars' => 0,
+                    'redeemed_stars' => 0,
+                ],
+                'events' => [],
+            ];
+        }
+
         $account = $this->db->table('user_achievement_accounts')
             ->select('stars, approved_location_count, updated_at')
             ->where('user_id', $userId)->get()->getRowArray();
@@ -58,6 +73,10 @@ class AchievementService
 
     public function checkPlanMilestone(int $planId): void
     {
+        if (! $this->db->tableExists('user_achievement_accounts')
+            || ! $this->db->tableExists('achievement_events')) {
+            return;
+        }
         $plan = $this->db->table('plans')
             ->select('owner_user_id, owner_id, title')
             ->where('id', $planId)->get()->getRowArray();
@@ -82,6 +101,10 @@ class AchievementService
     /** Gọi sau khi một đề xuất địa điểm mới được duyệt. */
     public function recordApprovedLocation(int $submissionId, int $userId): void
     {
+        if (! $this->db->tableExists('user_achievement_accounts')
+            || ! $this->db->tableExists('achievement_events')) {
+            return;
+        }
         $this->db->transBegin();
         try {
             $this->ensureAccountLocked($userId);
@@ -131,6 +154,10 @@ class AchievementService
 
     public function recordCreditPurchase(int $orderId, int $userId, int $credits): void
     {
+        if (! $this->db->tableExists('user_achievement_accounts')
+            || ! $this->db->tableExists('achievement_events')) {
+            return;
+        }
         $this->awardUnique(
             $userId,
             'credit_purchase',
@@ -143,6 +170,10 @@ class AchievementService
     /** Dùng trong transaction xác nhận đơn mua lượt để tránh cộng sao rời rạc. */
     public function recordCreditPurchaseInTransaction(int $orderId, int $userId, int $credits): void
     {
+        if (! $this->db->tableExists('user_achievement_accounts')
+            || ! $this->db->tableExists('achievement_events')) {
+            return;
+        }
         $this->ensureAccountLocked($userId);
         $this->awardUniqueLocked(
             $userId,
