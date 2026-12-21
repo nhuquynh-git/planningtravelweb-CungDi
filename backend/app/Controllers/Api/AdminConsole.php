@@ -222,6 +222,16 @@ class AdminConsole extends BaseApiController
         });
     }
 
+    public function uploadCatalogPhoto($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id): ResponseInterface {
+            [$adminId] = $this->adminContext();
+            $data = $this->games->saveMiniGamePhoto((int) $id, $adminId, $this->request->getFile('photo'));
+
+            return $this->success($data, 'Đã cập nhật ảnh bìa mini game');
+        });
+    }
+
     public function publishCatalog($id): ResponseInterface
     {
         return $this->handle(function () use ($id): ResponseInterface {

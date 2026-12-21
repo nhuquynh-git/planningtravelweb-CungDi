@@ -66,6 +66,7 @@
 .admin-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .admin-form-wide { grid-column: 1 / -1; }
 .admin-form textarea { resize: vertical; }
+.admin-mini-game-cover-preview img { width: 220px; height: 130px; object-fit: cover; border: 1px solid var(--cd-border); border-radius: 10px; background: var(--cd-bg); }
 .admin-tag-options { display: flex; flex-wrap: wrap; align-items: center; gap: 9px; color: var(--cd-muted); font-size: 11px; }
 .admin-tag-options strong { color: var(--cd-ink); }
 .admin-tag-options label { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }

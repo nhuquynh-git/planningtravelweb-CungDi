@@ -121,6 +121,7 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->post('admin/minigames/catalog/bulk', 'Api\AdminConsole::bulkCatalog');
         $routes->post('admin/minigames/catalog', 'Api\AdminConsole::saveCatalog');
         $routes->put('admin/minigames/catalog/(:num)', 'Api\AdminConsole::saveCatalog/$1');
+        $routes->post('admin/minigames/catalog/(:num)/photo', 'Api\AdminConsole::uploadCatalogPhoto/$1');
         $routes->post('admin/minigames/catalog/(:num)/publish', 'Api\AdminConsole::publishCatalog/$1');
         $routes->get('admin/minigames/affiliates', 'Api\AdminConsole::affiliates');
         $routes->post('admin/minigames/affiliates', 'Api\AdminConsole::saveAffiliate');

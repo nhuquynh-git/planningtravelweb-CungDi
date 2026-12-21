@@ -37,6 +37,11 @@ export const adminConsoleService = {
   saveCatalog: (data, id) => (id
     ? api.put(`/admin/minigames/catalog/${id}`, data)
     : api.post('/admin/minigames/catalog', data)).then(unwrap),
+  uploadCatalogPhoto: (id, file) => {
+    const formData = new FormData();
+    formData.append('photo', file);
+    return api.upload(`/admin/minigames/catalog/${id}/photo`, formData).then(unwrap);
+  },
   publishCatalog: (id, isPublished) => api.post(`/admin/minigames/catalog/${id}/publish`, { is_published: isPublished }).then(unwrap),
   affiliates: (filters) => api.get(`/admin/minigames/affiliates${queryString(filters)}`).then(unwrap),
   saveAffiliate: (data, id) => (id

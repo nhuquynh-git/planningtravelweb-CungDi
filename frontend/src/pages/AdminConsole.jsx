@@ -3,8 +3,10 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { adminConsoleService } from '../services/adminConsoleService';
 import { creditService } from '../services/creditService';
+import { API_ORIGIN } from '../services/apiConfig';
 import { Modal, Pagination as PageNavigation } from '../components';
 import { CREDIT_PACKAGE_LABELS } from '../constants/labels';
+import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
 import './AdminConsole.css';
 
 const SECTIONS = [
@@ -143,7 +145,25 @@ function GameForm({ game, onSave, onCancel, busy }) {
   const [tipsText, setTipsText] = useState(Array.isArray(game.tips) ? game.tips.join('\n') : '');
   const [rolesText, setRolesText] = useState(game.role_suggestions ? JSON.stringify(game.role_suggestions, null, 2) : '');
   const [formError, setFormError] = useState('');
+  const [photo, setPhoto] = useState(null);
+  const [preview, setPreview] = useState('');
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+
+  const choosePhoto = (event) => {
+    const file = event.target.files?.[0] ?? null;
+    try {
+      validatePhoto(file);
+      if (preview) URL.revokeObjectURL(preview);
+      setPhoto(file);
+      setPreview(file ? URL.createObjectURL(file) : '');
+      setFormError('');
+    } catch (error) {
+      event.target.value = '';
+      setFormError(error.message);
+    }
+  };
 
   const submit = (event) => {
     event.preventDefault();
@@ -154,6 +174,7 @@ function GameForm({ game, onSave, onCancel, busy }) {
       }).filter((step) => step.content);
       onSave({
         ...form,
+        cover_photo: photo,
         min_players: Number(form.min_players),
         max_players: Number(form.max_players),
         min_minutes: Number(form.min_minutes),
@@ -184,7 +205,11 @@ function GameForm({ game, onSave, onCancel, busy }) {
       {formError && <p className="inline-error">{formError}</p>}
       <div className="admin-form-grid">
         <label>Tên<input required maxLength="255" value={form.name} onChange={(event) => update('name', event.target.value)} /></label>
-        <label>Ảnh bìa URL<input value={form.cover_url || ''} onChange={(event) => update('cover_url', event.target.value)} /></label>
+        <label>
+          Ảnh bìa từ máy
+          <input type="file" accept={PHOTO_ACCEPT} onChange={choosePhoto} />
+          <small>JPG, PNG hoặc WebP · tối đa 5 MB</small>
+        </label>
         <label>Mức người chơi thấp nhất<input type="number" min="1" value={form.min_players} onChange={(event) => update('min_players', event.target.value)} /></label>
         <label>Mức người chơi cao nhất<input type="number" min="1" value={form.max_players} onChange={(event) => update('max_players', event.target.value)} /></label>
         <label>Thời lượng thấp nhất (phút)<input type="number" min="1" value={form.min_minutes} onChange={(event) => update('min_minutes', event.target.value)} /></label>
@@ -194,6 +219,14 @@ function GameForm({ game, onSave, onCancel, busy }) {
         <label>Mẹo chơi — mỗi dòng một mẹo<textarea rows="3" value={tipsText} onChange={(event) => setTipsText(event.target.value)} /></label>
         <label>Gợi ý vai trò (JSON)<textarea rows="3" value={rolesText} onChange={(event) => setRolesText(event.target.value)} /></label>
       </div>
+      {(preview || form.cover_url) && (
+        <div className="admin-mini-game-cover-preview">
+          <img
+            src={preview || (form.cover_url.startsWith('/') ? `${API_ORIGIN}${form.cover_url}` : form.cover_url)}
+            alt="Xem trước ảnh bìa mini game"
+          />
+        </div>
+      )}
       <div className="admin-tag-options">
         <strong>Dụng cụ</strong>
         {['none', 'paper', 'cards', 'phone', 'ball'].map((value) => (
@@ -342,8 +375,12 @@ export default function AdminConsole() {
     if (note === null) return;
     runAction(() => adminConsoleService.resolveReport(report.id, action, note));
   };
-  const saveGame = (form) => runAction(async () => {
-    await adminConsoleService.saveCatalog(form, editingGame?.id);
+  const saveGame = ({ cover_photo: coverPhoto, ...form }) => runAction(async () => {
+    const saved = await adminConsoleService.saveCatalog(form, editingGame?.id);
+    const gameId = editingGame?.id || saved?.id;
+    if (coverPhoto && gameId) {
+      await adminConsoleService.uploadCatalogPhoto(gameId, coverPhoto);
+    }
     setEditingGame(null);
   }, 'Đã lưu mini game.');
   const saveAffiliate = (event) => {
