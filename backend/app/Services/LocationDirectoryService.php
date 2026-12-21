@@ -6,6 +6,7 @@ namespace App\Services;
 
 use App\Libraries\LocationSubmissionPhotoStorage;
 use App\Libraries\LocationReviewPhotoStorage;
+use App\Libraries\LocalStorage;
 use CodeIgniter\HTTP\Files\UploadedFile;
 
 class LocationDirectoryService
@@ -688,6 +689,54 @@ class LocationDirectoryService
         }
     }
 
+    public function updatePublicLocationPhoto(int $locationId, int $adminId, ?UploadedFile $photo): string
+    {
+        $this->assertPublicLocation($locationId);
+        if ($photo === null) {
+            throw new \RuntimeException('Vui lòng chọn ảnh địa điểm', 422);
+        }
+        $location = $this->db->table('locations')
+            ->select('initial_photo_url')
+            ->where('id', $locationId)
+            ->get()->getRowArray();
+        if ($location === null) {
+            throw new \RuntimeException('Không tìm thấy địa điểm công khai', 404);
+        }
+
+        $storage = new LocalStorage('public/uploads/location-covers', '/uploads/location-covers');
+        $path = $storage->save($photo);
+        $this->db->transBegin();
+        try {
+            $this->db->table('locations')->where('id', $locationId)->update([
+                'initial_photo_url' => $path,
+                'cover_review_id' => null,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            (new AdminAuditService())->record($adminId, 'update', 'location', $locationId, [
+                'cover_url' => $path,
+            ]);
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể cập nhật ảnh địa điểm', 500);
+            }
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            try {
+                $storage->delete($path);
+            } catch (\RuntimeException $cleanupError) {
+                log_message('warning', 'Không thể xóa ảnh địa điểm tải lên chưa được lưu: ' . $cleanupError->getMessage());
+            }
+            throw $e;
+        }
+
+        $oldPath = (string) ($location['initial_photo_url'] ?? '');
+        if ($oldPath !== '' && $oldPath !== $path) {
+            $this->deletePublishedLocationPhoto($oldPath, $storage);
+        }
+
+        return $path;
+    }
+
     /** @return array{path:string,mime:string} */
     public function pendingReviewPhoto(int $reviewId): array
     {
@@ -1060,6 +1109,19 @@ class LocationDirectoryService
             $storage->deletePublished($url);
         } catch (\RuntimeException $e) {
             log_message('warning', 'Không thể xóa ảnh địa điểm đã phát hành: ' . $e->getMessage());
+        }
+    }
+
+    private function deletePublishedLocationPhoto(string $url, LocalStorage $storage): void
+    {
+        try {
+            if (str_starts_with($url, '/uploads/location-submissions/')) {
+                (new LocationSubmissionPhotoStorage())->deletePublished($url);
+            } elseif (str_starts_with($url, '/uploads/location-covers/')) {
+                $storage->delete($url);
+            }
+        } catch (\RuntimeException $e) {
+            log_message('warning', 'Không thể xóa ảnh địa điểm đã thay thế: ' . $e->getMessage());
         }
     }
 

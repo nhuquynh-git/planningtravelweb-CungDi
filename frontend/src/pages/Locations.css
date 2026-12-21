@@ -131,6 +131,7 @@
 .location-detail-cover.has-fallback { display: grid; place-items: center; }
 .location-detail-cover.has-fallback > div { display: grid; justify-items: center; gap: 10px; color: var(--cd-teal); font-size: 13px; }
 .location-cover-label { position: absolute; left: 14px; bottom: 14px; display: inline-flex; align-items: center; gap: 6px; padding: 7px 10px; border-radius: 999px; background: rgba(18,39,48,.78); color: #fff; font-size: 11px; }
+.location-cover-admin-edit { position: absolute; right: 14px; bottom: 14px; display: inline-flex; align-items: center; gap: 6px; }
 .location-detail-heading { padding: 12px 0; }
 .location-detail-type { display: inline-flex; padding: 5px 9px; border-radius: 999px; background: rgba(14,107,115,.09); color: var(--cd-teal); font-size: 10px; font-weight: 800; text-transform: uppercase; }
 .location-detail-heading h1 { margin: 10px 0; font-size: clamp(26px, 4vw, 38px); line-height: 1.12; letter-spacing: -.03em; }

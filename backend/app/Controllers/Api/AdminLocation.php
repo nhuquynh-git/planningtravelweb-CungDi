@@ -223,6 +223,20 @@ class AdminLocation extends BaseApiController
         });
     }
 
+    public function uploadCover($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id) {
+            $adminId = $this->adminId();
+            $photo = $this->request->getFile('photo');
+            if ($photo !== null && $photo->getError() === UPLOAD_ERR_NO_FILE) {
+                $photo = null;
+            }
+            $path = $this->directory->updatePublicLocationPhoto((int) $id, $adminId, $photo);
+
+            return $this->success(['cover_url' => $path], 'Đã cập nhật ảnh địa điểm');
+        });
+    }
+
     private function adminId(): int
     {
         $user = $this->auth->getCurrentUser();

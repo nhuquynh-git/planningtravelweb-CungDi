@@ -106,6 +106,7 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->post('admin/location-review-reports/(:num)/resolve', 'Api\AdminLocation::resolveReviewReport/$1');
         $routes->post('admin/location-review-reports/bulk', 'Api\AdminLocation::bulkReviewReports');
         $routes->post('admin/locations/(:num)/cover', 'Api\AdminLocation::chooseCover/$1');
+        $routes->post('admin/locations/(:num)/cover/upload', 'Api\AdminLocation::uploadCover/$1');
         $routes->post('admin/plans/(:num)/hide', 'Api\AdminPlan::hide/$1');
         $routes->post('admin/plans/(:num)/restore', 'Api\AdminPlan::restore/$1');
         $routes->get('admin/dashboard', 'Api\AdminConsole::dashboard');
