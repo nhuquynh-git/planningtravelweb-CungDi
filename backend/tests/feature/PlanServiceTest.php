@@ -40,6 +40,28 @@ final class PlanServiceTest extends DatabaseTestCase
         $this->assertMatchesRegularExpression('/^CD-[A-F0-9]{8}$/', $plan['invite_code']);
     }
 
+    public function testOwnerCanUpdatePlanTypeAndInvalidTypeIsRejected(): void
+    {
+        $service = new PlanService();
+        $userId = $this->firstUserId();
+        $plan = $service->create($userId, [
+            'title' => 'Plan đổi loại hình',
+            'destination' => 'Đà Lạt',
+            'type' => 'resort',
+            'visibility' => 'private',
+        ]);
+
+        $updated = $service->update((int) $plan['id'], $userId, ['type' => 'culture']);
+        $this->assertSame('culture', $updated['type']);
+
+        try {
+            $service->update((int) $plan['id'], $userId, ['type' => 'unknown']);
+            $this->fail('Loại hình không hợp lệ phải bị từ chối.');
+        } catch (\RuntimeException $exception) {
+            $this->assertSame(422, $exception->getCode());
+        }
+    }
+
     public function testPrivatePlanHidesInteractions(): void
     {
         $service = new PlanService();
