@@ -24,6 +24,7 @@ const SUGGESTIONS = [
   'Gợi ý cách phân bố thời gian ngày 1',
   'Đề xuất địa điểm ăn trưa gần các điểm hiện có',
   'Nên đổi thứ tự các điểm trong plan này không?',
+  'Thêm một địa điểm cà phê vào buổi chiều ngày 1',
 ];
 
 export default function TravelPlanAssistant({ planId, planTitle }) {
@@ -33,6 +34,8 @@ export default function TravelPlanAssistant({ planId, planTitle }) {
   const [draft, setDraft] = useState('');
   const [isLoadingConversation, setIsLoadingConversation] = useState(true);
   const [isSending, setIsSending] = useState(false);
+  const [proposal, setProposal] = useState(null);
+  const [isApplyingProposal, setIsApplyingProposal] = useState(false);
   const [error, setError] = useState('');
   const bottomRef = useRef(null);
   const inputRef = useRef(null);
@@ -47,6 +50,7 @@ export default function TravelPlanAssistant({ planId, planTitle }) {
         if (!active) return;
         setConversationId(result.conversation_id);
         setMessages(result.messages ?? []);
+        if (result.proposal) setProposal(result.proposal);
       })
       .catch((requestError) => {
         if (active) setError(requestError.message);
@@ -92,7 +96,7 @@ export default function TravelPlanAssistant({ planId, planTitle }) {
 
   const sendMessage = async (value = draft) => {
     const message = value.trim();
-    if (!planId || !message || sendingRef.current) return;
+    if (!planId || !message || sendingRef.current || proposal?.status === 'pending') return;
 
     const requestId = requestIdRef.current + 1;
     requestIdRef.current = requestId;
@@ -120,6 +124,7 @@ export default function TravelPlanAssistant({ planId, planTitle }) {
         ...current.filter((item) => item.id !== `pending-${requestId}`),
         ...result.messages,
       ]);
+      setProposal(result.proposal ?? null);
     } catch (requestError) {
       if (controller.signal.aborted || requestId !== requestIdRef.current) return;
       setMessages((current) => current.filter((item) => item.id !== `pending-${requestId}`));
@@ -130,6 +135,50 @@ export default function TravelPlanAssistant({ planId, planTitle }) {
         sendingRef.current = false;
         setIsSending(false);
       }
+    }
+  };
+
+  const applyProposal = async () => {
+    if (!proposal || isApplyingProposal) return;
+    setIsApplyingProposal(true);
+    setError('');
+    try {
+      await aiPlannerService.applyPlanAssistantProposal(planId, proposal.id);
+      setProposal({ ...proposal, status: 'applied' });
+      window.dispatchEvent(new Event('plan:updated'));
+    } catch (requestError) {
+      setError(requestError.message || 'Không thể áp dụng thay đổi AI.');
+    } finally {
+      setIsApplyingProposal(false);
+    }
+  };
+
+  const undoProposal = async () => {
+    if (!proposal || isApplyingProposal) return;
+    setIsApplyingProposal(true);
+    setError('');
+    try {
+      await aiPlannerService.undoPlanAssistantProposal(planId, proposal.id);
+      setProposal(null);
+      window.dispatchEvent(new Event('plan:updated'));
+    } catch (requestError) {
+      setError(requestError.message || 'Không thể hoàn tác thay đổi AI.');
+    } finally {
+      setIsApplyingProposal(false);
+    }
+  };
+
+  const dismissProposal = async () => {
+    if (!proposal || isApplyingProposal) return;
+    setIsApplyingProposal(true);
+    setError('');
+    try {
+      await aiPlannerService.dismissPlanAssistantProposal(planId, proposal.id);
+      setProposal(null);
+    } catch (requestError) {
+      setError(requestError.message || 'Không thể bỏ đề xuất AI.');
+    } finally {
+      setIsApplyingProposal(false);
     }
   };
 
@@ -186,13 +235,13 @@ export default function TravelPlanAssistant({ planId, planTitle }) {
                   <Icon name="compass" size={24} />
                 </span>
                 <h2>Hỏi về plan này</h2>
-                <p>AI chỉ đọc dữ liệu của plan hiện tại và chỉ gợi ý, không tự sửa lịch trình.</p>
+                <p>AI có thể đề xuất thêm, sửa, xóa hoặc dời địa điểm/route. Bạn sẽ xem đề xuất và bấm Áp dụng trước khi plan thay đổi.</p>
                 <div className="travel-chatbot__suggestions" aria-label="Câu hỏi gợi ý">
                   {SUGGESTIONS.map((suggestion) => (
                     <button
                       key={suggestion}
                       type="button"
-                      disabled={isSending}
+                      disabled={isSending || proposal?.status === 'pending'}
                       onClick={() => sendMessage(suggestion)}
                     >
                       {suggestion}
@@ -222,6 +271,50 @@ export default function TravelPlanAssistant({ planId, planTitle }) {
                 )}
               </div>
             ))}
+            {proposal && (
+              <section className="travel-chatbot__proposal" aria-label="Đề xuất thay đổi plan">
+                <strong>{proposal.status === 'applied' ? 'Thay đổi AI đã áp dụng' : 'AI đề xuất thay đổi plan'}</strong>
+                <p>{proposal.summary}</p>
+                <ul className="travel-chatbot__proposal-list">
+                  {proposal.operations.map((operation, index) => (
+                    <li key={`${proposal.id}-${index}`}>
+                      <span>{operation.preview || operation.type}</span>
+                      {operation.location?.address && (
+                        <small>{operation.location.address}</small>
+                      )}
+                      {operation.location?.source && (
+                        <small>
+                          {operation.location.source === 'osm'
+                            ? 'Đã xác minh qua OpenStreetMap'
+                            : operation.location.source === 'public'
+                              ? 'Danh bạ địa điểm đã duyệt'
+                              : 'Tọa độ nhập thủ công'}
+                          {operation.location.lat != null && operation.location.lng != null
+                            ? ` · ${operation.location.lat}, ${operation.location.lng}`
+                            : ''}
+                        </small>
+                      )}
+                    </li>
+                  ))}
+                </ul>
+                <div className="travel-chatbot__proposal-actions">
+                  {proposal.status === 'applied' ? (
+                    <button type="button" className="travel-chatbot__proposal-apply" disabled={isApplyingProposal} onClick={undoProposal}>
+                      {isApplyingProposal ? 'Đang hoàn tác...' : 'Hoàn tác'}
+                    </button>
+                  ) : (
+                    <>
+                      <button type="button" className="travel-chatbot__proposal-dismiss" disabled={isApplyingProposal} onClick={dismissProposal}>
+                        Hủy đề xuất
+                      </button>
+                      <button type="button" className="travel-chatbot__proposal-apply" disabled={isApplyingProposal} onClick={applyProposal}>
+                        {isApplyingProposal ? 'Đang áp dụng...' : 'Áp dụng thay đổi'}
+                      </button>
+                    </>
+                  )}
+                </div>
+              </section>
+            )}
             {isSending && (
               <div className="travel-chatbot__thinking" role="status">
                 <span aria-hidden="true"><i /><i /><i /></span>
@@ -251,12 +344,12 @@ export default function TravelPlanAssistant({ planId, planTitle }) {
               placeholder="Hỏi Cùng Đi AI về plan này..."
               onChange={(event) => setDraft(event.target.value)}
               onKeyDown={handleKeyDown}
-              disabled={isLoadingConversation || isSending}
+              disabled={isLoadingConversation || isSending || proposal?.status === 'pending'}
             />
             <button
               type="submit"
               aria-label="Gửi tin nhắn"
-              disabled={isSending || isLoadingConversation || !draft.trim()}
+              disabled={isSending || isLoadingConversation || proposal?.status === 'pending' || !draft.trim()}
             >
               <Icon name="send" size={19} />
             </button>

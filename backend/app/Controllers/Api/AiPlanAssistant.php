@@ -43,6 +43,43 @@ class AiPlanAssistant extends BaseApiController
         });
     }
 
+    public function applyProposal($planId, $proposalId): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            (new AiPlanAssistantService())->applyProposal(
+                (int) $planId,
+                $this->userId(),
+                $proposalId
+            ),
+            'Đã áp dụng thay đổi AI vào plan'
+        ));
+    }
+
+    public function dismissProposal($planId, $proposalId): ResponseInterface
+    {
+        return $this->handle(function () use ($planId, $proposalId): ResponseInterface {
+            (new AiPlanAssistantService())->dismissProposal(
+                (int) $planId,
+                $this->userId(),
+                $proposalId
+            );
+
+            return $this->success(null, 'Đã bỏ đề xuất AI');
+        });
+    }
+
+    public function undoProposal($planId, $proposalId): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            (new AiPlanAssistantService())->undoProposal(
+                (int) $planId,
+                $this->userId(),
+                $proposalId
+            ),
+            'Đã hoàn tác thay đổi AI'
+        ));
+    }
+
     private function userId(): int
     {
         $user = $this->auth->getCurrentUser();

@@ -378,6 +378,74 @@
   color: var(--cd-teal);
 }
 
+.travel-chatbot__proposal {
+  display: grid;
+  gap: 7px;
+  margin: 4px 0;
+  padding: 12px;
+  border: 1px solid #b9d8d7;
+  border-radius: 12px;
+  background: #eef7f6;
+  color: var(--cd-ink);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.travel-chatbot__proposal p,
+.travel-chatbot__proposal small {
+  margin: 0;
+  color: var(--cd-muted);
+}
+
+.travel-chatbot__proposal-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.travel-chatbot__proposal-list li {
+  padding-left: 2px;
+}
+
+.travel-chatbot__proposal-list li small {
+  display: block;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.travel-chatbot__proposal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.travel-chatbot__proposal-actions button {
+  min-height: 38px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.travel-chatbot__proposal-dismiss {
+  border: 1px solid var(--cd-border);
+  background: #fff;
+  color: var(--cd-ink);
+}
+
+.travel-chatbot__proposal-apply {
+  border: 0;
+  background: var(--cd-teal);
+  color: #fff;
+}
+
+.travel-chatbot__proposal-actions button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
 .travel-chatbot__thinking {
   display: flex;
   align-items: center;

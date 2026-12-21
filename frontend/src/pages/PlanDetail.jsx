@@ -88,6 +88,11 @@ export default function PlanDetail() {
     .catch((err) => setError(err.message))
     .finally(() => setLoading(false)), [id]);
   useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => {
+    const refreshAfterAiChange = () => { fetchData(); };
+    window.addEventListener('plan:updated', refreshAfterAiChange);
+    return () => window.removeEventListener('plan:updated', refreshAfterAiChange);
+  }, [fetchData]);
 
   // Deep link từ thông báo "Xem chi phí": mở tab thực tế và cuộn tới phần chi phí.
   useEffect(() => {

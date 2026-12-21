@@ -70,6 +70,9 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->delete('ai/planner/drafts/(:num)', 'Api\AiPlanner::discardDraft/$1');
         $routes->get('ai/plans/(:num)/assistant', 'Api\AiPlanAssistant::show/$1');
         $routes->post('ai/plans/(:num)/assistant', 'Api\AiPlanAssistant::send/$1');
+        $routes->post('ai/plans/(:num)/assistant/proposals/(:num)/apply', 'Api\AiPlanAssistant::applyProposal/$1/$2');
+        $routes->post('ai/plans/(:num)/assistant/proposals/(:num)/dismiss', 'Api\AiPlanAssistant::dismissProposal/$1/$2');
+        $routes->post('ai/plans/(:num)/assistant/proposals/(:num)/undo', 'Api\AiPlanAssistant::undoProposal/$1/$2');
 
         $routes->get('auth/me', 'Api\Auth::me');
         $routes->put('auth/profile', 'Api\Auth::profile');

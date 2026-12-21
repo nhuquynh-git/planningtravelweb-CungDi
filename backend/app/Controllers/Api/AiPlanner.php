@@ -36,16 +36,14 @@ class AiPlanner extends BaseApiController
             }
 
             $data = $this->jsonBody();
-            $groups = is_array($user['groups'] ?? null) ? $user['groups'] : [];
-            $isAdmin = in_array('admin', $groups, true) || in_array('superadmin', $groups, true);
-            $result = (new AiPlannerService())->plan($data, (int) $user['id'], $isAdmin);
+            $result = (new AiPlannerService())->plan($data, (int) $user['id']);
 
             return $this->response->setJSON([
                 'success' => true,
                 ...$result,
             ]);
         } catch (AiServiceException $exception) {
-            if ($exception->httpStatus() === 429) {
+            if ($exception->httpStatus() === 429 && $exception->isRetryable()) {
                 $this->response->setHeader('Retry-After', '60');
             } elseif ($exception->httpStatus() === 503) {
                 $this->response->setHeader('Retry-After', '30');
