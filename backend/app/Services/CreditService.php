@@ -80,6 +80,77 @@ class CreditService
     }
 
     /**
+     * Đổi 10 sao thành tựu lấy 1 lượt Premium.
+     * Cập nhật sao và lượt đều trong một transaction, idempotent theo event key riêng.
+     *
+     * @return array{stars:int,credits:int,balance:int}
+     */
+    public function redeemAchievementStars(int $userId): array
+    {
+        $this->db->transBegin();
+        try {
+            $account = $this->db->query(
+                'SELECT stars FROM user_achievement_accounts WHERE user_id = ? FOR UPDATE',
+                [$userId]
+            )->getRowArray();
+            $stars = (int) ($account['stars'] ?? 0);
+            if ($stars < 10) {
+                throw new \RuntimeException('Bạn cần tối thiểu 10 sao để đổi 1 lượt Premium', 409);
+            }
+
+            $updated = $this->db->query(
+                'UPDATE user_achievement_accounts
+                 SET stars = stars - 10, updated_at = ?
+                 WHERE user_id = ? AND stars >= 10',
+                [date('Y-m-d H:i:s'), $userId]
+            );
+            if ($this->db->affectedRows() !== 1) {
+                throw new \RuntimeException('Số sao đã thay đổi, vui lòng tải lại', 409);
+            }
+
+            $this->db->query(
+                'UPDATE users SET premium_credits = premium_credits + 1 WHERE id = ?',
+                [$userId]
+            );
+            if ($this->db->affectedRows() !== 1) {
+                throw new \RuntimeException('Không tìm thấy người dùng', 404);
+            }
+
+            $balance = $this->balance($userId);
+            $ledgerInserted = $this->db->table('credit_ledger')->insert([
+                'user_id'       => $userId,
+                'order_id'      => null,
+                'type'          => 'adjust',
+                'delta'         => 1,
+                'balance_after' => $balance,
+                'created_at'    => date('Y-m-d H:i:s'),
+            ]);
+            if (! $ledgerInserted) {
+                throw new \RuntimeException('Không thể ghi sổ lượt Premium', 500);
+            }
+
+            $referenceKey = 'star_redemption:' . bin2hex(random_bytes(16));
+            $this->db->table('achievement_events')->insert([
+                'user_id'       => $userId,
+                'event_type'    => 'star_redemption',
+                'reference_key' => $referenceKey,
+                'stars_delta'   => -10,
+                'metadata'      => json_encode(['premium_credit_delta' => 1], JSON_UNESCAPED_UNICODE),
+                'created_at'    => date('Y-m-d H:i:s'),
+            ]);
+
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+
+        $remaining = (int) $this->db->table('user_achievement_accounts')
+            ->select('stars')->where('user_id', $userId)->get()->getRowArray()['stars'];
+        return ['stars' => $remaining, 'credits' => 1, 'balance' => $balance];
+    }
+
+    /**
      * Tạo đơn mua lượt (chưa cộng lượt). Nếu người dùng đang có đơn chờ thanh toán
      * còn hiệu lực thì trả lại đơn đó để tránh chuyển tiền hai lần cho hai đơn.
      *
@@ -577,6 +648,12 @@ class CreditService
                 throw new \RuntimeException('Không thể ghi sổ lượt Premium', 500);
             }
 
+            (new AchievementService())->recordCreditPurchaseInTransaction(
+                $orderId,
+                (int) $order['user_id'],
+                $credits
+            );
+
             (new NotificationService())->notifyCreditPurchased(
                 (int) $order['user_id'],
                 $orderId,
@@ -921,6 +998,12 @@ class CreditService
                 'balance_after' => $balance,
                 'created_at'    => date('Y-m-d H:i:s'),
             ]);
+
+            (new AchievementService())->recordCreditPurchaseInTransaction(
+                $orderId,
+                (int) $order['user_id'],
+                $credits
+            );
 
             (new NotificationService())->notifyCreditPurchased(
                 (int) $order['user_id'],

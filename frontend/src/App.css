@@ -2,16 +2,16 @@
 .site-shell { min-height: 100vh; display: flex; flex-direction: column; background: var(--cd-bg); }
 .site-main { flex: 1; }
 .site-footer { display: flex; justify-content: space-between; gap: 16px; padding: 18px 32px; background: var(--cd-teal-dark); color: rgba(255,255,255,.75); font-size: 12px; }
-.smart-plan-page { max-width: 860px; padding: 24px; border: 1px solid var(--cd-border); border-radius: 16px; background: #fff; box-shadow: var(--shadow-sm); }
-.smart-plan-page .travel-smart-plan__intro h2 { font-size: 24px; }
+.smart-plan-page { max-width: 1120px; width: calc(100% - 48px); padding: 32px; border: 1px solid var(--cd-border); border-radius: 16px; background: #fff; box-shadow: var(--shadow-sm); }
+.smart-plan-page .travel-smart-plan__intro h2 { font-size: 28px; }
 .smart-plan-page .travel-smart-plan__intro p,
 .smart-plan-page .travel-smart-plan__saved label,
 .smart-plan-page .travel-smart-plan__form label,
-.smart-plan-page .travel-smart-plan__optimize label { font-size: 13px; }
+.smart-plan-page .travel-smart-plan__optimize label { font-size: 15px; }
 .smart-plan-page .travel-smart-plan__form input,
+.smart-plan-page .travel-smart-plan__saved select { min-height: 48px; font-size: 16px; }
 .smart-plan-page .travel-smart-plan__form textarea,
-.smart-plan-page .travel-smart-plan__saved select,
-.smart-plan-page .travel-smart-plan__optimize textarea { font-size: 14px; }
+.smart-plan-page .travel-smart-plan__optimize textarea { min-height: 72px; font-size: 16px; }
 .app-loading { min-height: 100vh; display: grid; place-content: center; justify-items: center; gap: 12px; color: var(--cd-muted); }
 .loading-spinner { width: 28px; height: 28px; border: 3px solid var(--cd-border); border-top-color: var(--cd-teal); border-radius: 50%; animation: spin .8s linear infinite; }
 @keyframes spin { to { transform: rotate(360deg); } }
@@ -547,6 +547,7 @@ input[type="file"]::file-selector-button { border: 1px solid var(--cd-border); b
   .route-location-settings { order: -1; }
 }
 @media (max-width: 520px) {
+  .smart-plan-page { width: calc(100% - 24px); padding: 18px; }
   .route-location-cards { grid-template-columns: 1fr; max-height: 340px; }
   .route-location-tabs { width: 100%; }
   .route-location-tabs button { flex: 1; padding: 0 7px; font-size: 10px; }

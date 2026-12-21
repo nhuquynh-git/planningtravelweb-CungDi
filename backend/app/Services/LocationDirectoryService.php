@@ -839,6 +839,9 @@ class LocationDirectoryService
             }
             throw $e;
         }
+        if ($approve) {
+            (new AchievementService())->recordApprovedLocation($submissionId, $submitterId);
+        }
         if ($approve && $privatePhotoKey !== null) {
             $this->deleteSubmissionPhoto($photoStorage, $privatePhotoKey);
         }

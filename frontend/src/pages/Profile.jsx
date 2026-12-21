@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import Icon from '../components/Icons';
 import { API_ORIGIN } from '../services/apiConfig';
 import { LoadingStatus } from '../components';
+import { achievementService } from '../services/achievementService';
 import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
 
 const EDITABLE = [
@@ -23,10 +24,19 @@ export default function Profile() {
   const [message, setMessage] = useState('');
   const [error, setError] = useState('');
   const [failedAvatar, setFailedAvatar] = useState('');
+  const [achievementStars, setAchievementStars] = useState(0);
 
   useEffect(() => {
     if (!loading) fetchCurrentUser();
   }, [loading, fetchCurrentUser]);
+
+  useEffect(() => {
+    let active = true;
+    achievementService.summary()
+      .then((data) => { if (active) setAchievementStars(data.stars ?? 0); })
+      .catch(() => {});
+    return () => { active = false; };
+  }, []);
 
   const handleAvatar = async (event) => {
     const file = event.target.files?.[0];
@@ -211,6 +221,7 @@ export default function Profile() {
           </div>
 
           <div className="profile-stats">
+            <StatCard icon="premium" value={achievementStars} label="Sao thành tựu" tone="yellow" />
             <StatCard icon="premium" value={stats.premium_credits ?? 0} label="Lượt Premium" tone="yellow" />
             <StatCard icon="plan" value={stats.plans_created ?? 0} label="Plan đã tạo" tone="teal" />
             <StatCard icon="users" value={stats.plans_joined ?? 0} label="Plan đang tham gia" tone="teal" />

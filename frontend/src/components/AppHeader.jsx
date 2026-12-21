@@ -97,6 +97,9 @@ export default function AppHeader() {
                   <button type="button" onClick={() => { setUserOpen(false); navigate('/profile'); }}>
                     <Icon name="users" size={18} /> Hồ sơ
                   </button>
+                  <button type="button" onClick={() => { setUserOpen(false); navigate('/achievements'); }}>
+                    <Icon name="premium" size={18} /> Thành tựu
+                  </button>
                   {user?.groups?.some((group) => ['admin', 'superadmin'].includes(group)) && (
                     <>
                       <button type="button" onClick={() => { setUserOpen(false); navigate('/admin'); }}>

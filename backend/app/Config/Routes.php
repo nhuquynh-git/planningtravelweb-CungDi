@@ -68,8 +68,6 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->get('ai/planner/drafts/(:num)', 'Api\AiPlanner::showDraft/$1');
         $routes->put('ai/planner/drafts/(:num)', 'Api\AiPlanner::updateDraft/$1');
         $routes->delete('ai/planner/drafts/(:num)', 'Api\AiPlanner::discardDraft/$1');
-        $routes->get('ai/planner/drafts/(:num)/conversion', 'Api\AiPlanner::draftConversionPreview/$1');
-        $routes->post('ai/planner/drafts/(:num)/plan', 'Api\AiPlanner::createPlanFromDraft/$1');
         $routes->get('ai/plans/(:num)/assistant', 'Api\AiPlanAssistant::show/$1');
         $routes->post('ai/plans/(:num)/assistant', 'Api\AiPlanAssistant::send/$1');
 
@@ -139,6 +137,8 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->post('plans/(:num)/upgrade', 'Api\Plan::upgrade/$1');
         $routes->get('credits/balance', 'Api\Credit::balance');
         $routes->get('credits/history', 'Api\Credit::history');
+        $routes->get('achievements', 'Api\Achievement::summary');
+        $routes->post('achievements/redeem', 'Api\Achievement::redeem');
         $routes->get('credits/orders', 'Api\Credit::orders');
         $routes->get('credits/orders/active', 'Api\Credit::active');
         $routes->post('credits/purchase', 'Api\Credit::purchase');

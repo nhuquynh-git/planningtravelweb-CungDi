@@ -1356,6 +1356,9 @@ class PlanService
                     $planId, $ownerId, $userId, (string) ($planRow['title'] ?? '')
                 );
             }
+            if ($kind === 'like') {
+                (new AchievementService())->checkPlanMilestone($planId);
+            }
         } else {
             if ($kind !== 'save') {
                 $this->detail($planId, $userId);
@@ -1598,6 +1601,7 @@ class PlanService
                 $planId, $parentUserId, $userId, $planTitle, $commentId, $content
             );
         }
+        (new AchievementService())->checkPlanMilestone($planId);
 
         return ['id' => $commentId];
     }
