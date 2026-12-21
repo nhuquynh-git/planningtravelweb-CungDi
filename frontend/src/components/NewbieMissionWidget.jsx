@@ -52,6 +52,7 @@ export default function NewbieMissionWidget() {
   if (!isAuthenticated) return null;
 
   const summary = snapshot.userId === user?.id ? snapshot.summary : null;
+  if (summary?.completed) return null;
   const error = snapshot.userId === user?.id ? snapshot.error : '';
   const missions = summary?.missions ?? [];
   const completedCount = missions.filter((mission) => mission.completed).length;

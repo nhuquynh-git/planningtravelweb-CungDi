@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { notificationService } from '../services/notificationService';
 import Icon from './Icons';
+import UserAvatar from './UserAvatar';
 import logoFinal from '../assets/logo_final_background.png';
 
 const TABS = [
@@ -85,7 +86,7 @@ export default function AppHeader() {
                 aria-label="Mở menu người dùng"
                 onClick={() => setUserOpen((v) => !v)}
               >
-                <span className="avatar">{initials}</span>
+                <UserAvatar className="avatar" name={initials} src={user?.avatar_url} />
               </button>
               {userOpen && (
                 <div className="user-dropdown">

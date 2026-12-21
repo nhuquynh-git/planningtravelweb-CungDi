@@ -58,6 +58,7 @@ export default function TravelSmartPlan() {
   const [instruction, setInstruction] = useState('');
   const [draftId, setDraftId] = useState('');
   const [draftsByUser, setDraftsByUser] = useState({});
+  const [quotaByUser, setQuotaByUser] = useState({});
   const [isPlanning, setIsPlanning] = useState(false);
   const [isSaving, setIsSaving] = useState(false);
   const [error, setError] = useState('');
@@ -65,6 +66,7 @@ export default function TravelSmartPlan() {
   const requestRef = useRef(null);
   const bottomRef = useRef(null);
   const drafts = user?.id ? draftsByUser[user.id] ?? [] : [];
+  const quota = user?.id ? quotaByUser[user.id] ?? null : null;
   const isLoadingDrafts = Boolean(
     user?.id && !Object.prototype.hasOwnProperty.call(draftsByUser, user.id),
   );
@@ -80,9 +82,10 @@ export default function TravelSmartPlan() {
 
     let active = true;
     aiPlannerService.drafts()
-      .then(({ drafts: savedDrafts }) => {
+      .then(({ drafts: savedDrafts, quota: smartPlanQuota }) => {
         if (active) {
           setDraftsByUser((current) => ({ ...current, [user.id]: savedDrafts }));
+          setQuotaByUser((current) => ({ ...current, [user.id]: smartPlanQuota }));
         }
       })
       .catch((requestError) => {
@@ -117,6 +120,7 @@ export default function TravelSmartPlan() {
         trip: toApiTrip(trip),
       }, { signal: controller.signal });
       if (controller.signal.aborted) return;
+      setQuotaByUser((current) => ({ ...current, [user.id]: result.quota }));
       setTrip(fromApiTrip(result.trip));
       setItinerary(result.itinerary);
       setInstruction('');
@@ -201,6 +205,7 @@ export default function TravelSmartPlan() {
       setDraftId(String(saved.id));
       const result = await aiPlannerService.drafts();
       setDraftsByUser((current) => ({ ...current, [user.id]: result.drafts }));
+      setQuotaByUser((current) => ({ ...current, [user.id]: result.quota }));
       setNotice('Đã lưu lịch trình vào tài khoản. Đây là bản nháp AI, chưa tạo plan.');
     } catch (requestError) {
       setError(requestError.message);
@@ -271,6 +276,11 @@ export default function TravelSmartPlan() {
             </button>
           ) : null}
         </div>
+        {quota && (
+          <p className="travel-smart-plan__quota" role="status">
+            Bạn còn {quota.remaining}/{quota.limit} lượt Smart Plan miễn phí.
+          </p>
+        )}
 
       <form className="travel-smart-plan__form" onSubmit={createItinerary}>
         <label>

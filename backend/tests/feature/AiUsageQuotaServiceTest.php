@@ -76,6 +76,36 @@ final class AiUsageQuotaServiceTest extends DatabaseTestCase
         $this->assertSame(0, $count);
     }
 
+    public function testSmartPlanQuotaReportsRemainingUses(): void
+    {
+        $userId = $this->firstUserId();
+        $quota = new AiUsageQuotaService($this->db);
+
+        $this->assertSame(
+            ['used' => 0, 'limit' => 5, 'remaining' => 5],
+            $quota->getSmartPlanQuota($userId)
+        );
+
+        $this->db->table('users')->where('id', $userId)->update(['smart_plan_uses' => 3]);
+        $this->assertSame(
+            ['used' => 3, 'limit' => 5, 'remaining' => 2],
+            $quota->getSmartPlanQuota($userId)
+        );
+    }
+
+    public function testSuccessfulSmartPlanResultIncludesUpdatedQuota(): void
+    {
+        $userId = $this->firstUserId();
+        $quota = new AiUsageQuotaService($this->db);
+
+        $result = $quota->withSmartPlanQuota($userId, static fn (): array => ['itinerary' => []]);
+
+        $this->assertSame(
+            ['used' => 1, 'limit' => 5, 'remaining' => 4],
+            $result['quota']
+        );
+    }
+
     public function testPlanAssistantKeeps15PerDayAnd40PerPlanLimits(): void
     {
         $userId = $this->firstUserId();
