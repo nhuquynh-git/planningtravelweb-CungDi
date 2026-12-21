@@ -888,6 +888,35 @@ class PlanService
         return $hasHistory;
     }
 
+    /** @param list<array<string,mixed>> $plans */
+    private function addExploreEstimatedTotals(array &$plans): void
+    {
+        $planIds = [];
+        foreach ($plans as $plan) {
+            $planIds[(int) $plan['id']] = true;
+        }
+        if ($planIds === []) {
+            return;
+        }
+
+        $rows = $this->db->table('routes r')
+            ->select('r.plan_id, COALESCE(SUM(li.estimated_cost), 0) AS estimated_total_cost')
+            ->join('location_items li', 'li.route_id = r.id')
+            ->whereIn('r.plan_id', array_keys($planIds))
+            ->groupBy('r.plan_id')
+            ->get()->getResultArray();
+        $totals = [];
+        foreach ($rows as $row) {
+            $totals[(int) $row['plan_id']] = (int) $row['estimated_total_cost'];
+        }
+
+        foreach ($plans as &$plan) {
+            $planId = (int) $plan['id'];
+            $plan['estimated_total_cost'] = $totals[$planId] ?? 0;
+        }
+        unset($plan);
+    }
+
     /** @param array<string,list<array<string,mixed>>> $lists */
     private function addAccountInteractions(array &$lists): void
     {
@@ -1054,6 +1083,7 @@ class PlanService
             ->get()->getResultArray();
         $planIds = array_map(static fn ($row) => (int) $row['id'], $rows);
         $interactions = $this->exploreInteractions($planIds);
+        $this->addExploreEstimatedTotals($rows);
 
         foreach ($rows as &$row) {
             $row['interactions'] = $interactions[(int) $row['id']];

@@ -13,25 +13,14 @@ export default function PlanCard({ plan, showStats = true, interactive = true, b
   const durationDays = getPlanDurationDays(plan);
   const memberCount = Number(plan.active_member_count);
   const hasMemberCount = Number.isInteger(memberCount) && memberCount >= 0;
-  const perPersonBudget = Number(plan.est_cost_per_person_day);
-  const hasPerPersonBudget = plan.est_cost_per_person_day !== null
-    && plan.est_cost_per_person_day !== undefined
-    && Number.isFinite(perPersonBudget)
-    && perPersonBudget >= 0;
   const totalBudget = Number(plan.estimated_total_cost);
   const hasTotalBudget = plan.estimated_total_cost !== null
     && plan.estimated_total_cost !== undefined
     && Number.isFinite(totalBudget)
     && totalBudget > 0;
-  const estimatedGroupTotal = totalBudget * (hasMemberCount ? Math.max(1, memberCount) : 1);
-  const showEstimatedTotal = budgetMode === 'estimated';
-  const budget = showEstimatedTotal
-    ? estimatedGroupTotal
-    : (hasPerPersonBudget ? perPersonBudget : totalBudget);
-  const budgetLabel = showEstimatedTotal
-    ? 'Tổng dự tính'
-    : (hasPerPersonBudget ? 'Ngân sách/người/ngày' : 'Tổng dự toán');
-  const hasBudget = showEstimatedTotal ? hasTotalBudget : (hasPerPersonBudget || hasTotalBudget);
+  const budget = totalBudget;
+  const budgetLabel = budgetMode === 'estimated' ? 'Tổng dự tính' : 'Tổng dự toán';
+  const hasBudget = hasTotalBudget;
 
   const interactionStats = [
     { key: 'likes', icon: 'heart', label: 'lượt thích' },
@@ -60,7 +49,7 @@ export default function PlanCard({ plan, showStats = true, interactive = true, b
           </span>
           <span className="plan-card-budget">
             <small>{budgetLabel}</small>
-            <strong>{hasBudget ? formatVnd(budget) : 'Chưa cập nhật'}</strong>
+            <strong>{hasBudget ? `${formatVnd(budget)} / người` : 'Chưa cập nhật'}</strong>
           </span>
         </div>
         {showStats && (
