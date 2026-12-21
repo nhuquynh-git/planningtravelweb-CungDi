@@ -8,9 +8,6 @@ REMOTE_METHOD="${BACKUP_REMOTE_METHOD:-}"
 REMOTE_DEST="${BACKUP_REMOTE_DEST:-}"
 
 cd "$DEPLOY_DIR"
-set -a
-. ./.env.production
-set +a
 
 mkdir -p "$BACKUP_DIR"
 stamp="$(date -u +%Y%m%dT%H%M%SZ)"

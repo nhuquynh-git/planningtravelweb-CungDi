@@ -2,6 +2,7 @@ import { BrowserRouter, Routes, Route, Navigate, Outlet } from 'react-router-dom
 import { AuthProvider, useAuth } from './contexts/AuthContext';
 import { AppHeader } from './components';
 import TravelSmartPlan from './components/TravelSmartPlan';
+import NewbieMissionWidget from './components/NewbieMissionWidget';
 import Login from './pages/Login';
 import Register from './pages/Register';
 import ForgotPassword from './pages/ForgotPassword';
@@ -75,38 +76,41 @@ function SiteLayout() {
 
 function AppRoutes() {
   return (
-    <Routes>
-      <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
-      <Route path="/register" element={<Register />} />
-      <Route path="/forgot-password" element={<PublicRoute><ForgotPassword /></PublicRoute>} />
-      <Route path="/set-password" element={<SetPassword />} />
+    <>
+      <Routes>
+        <Route path="/login" element={<PublicRoute><Login /></PublicRoute>} />
+        <Route path="/register" element={<Register />} />
+        <Route path="/forgot-password" element={<PublicRoute><ForgotPassword /></PublicRoute>} />
+        <Route path="/set-password" element={<SetPassword />} />
 
-      <Route element={<SiteLayout />}>
-        <Route path="/" element={<Home />} />
-        <Route path="/locations" element={<Locations />} />
-        <Route path="/locations/suggest" element={<ProtectedRoute><LocationSuggestion /></ProtectedRoute>} />
-        <Route path="/locations/suggest/:locationId" element={<ProtectedRoute><LocationSuggestion /></ProtectedRoute>} />
-        <Route path="/locations/:id" element={<LocationDetail />} />
-        <Route path="/my-plans" element={<ProtectedRoute><MyPlans /></ProtectedRoute>} />
-        <Route path="/admin/locations" element={<AdminRoute><AdminLocations /></AdminRoute>} />
-        <Route path="/admin/credit-orders" element={<AdminRoute><AdminCredits /></AdminRoute>} />
-        <Route path="/admin/credit-orders/:orderId" element={<AdminRoute><AdminCredits /></AdminRoute>} />
-        <Route path="/admin" element={<AdminRoute><AdminConsole /></AdminRoute>} />
-        <Route path="/plans/new" element={<ProtectedRoute><PlanCreate /></ProtectedRoute>} />
-        <Route path="/plans/:id" element={<PlanDetail />} />
-        <Route path="/smart-plan" element={<ProtectedRoute><div className="page-shell smart-plan-page"><TravelSmartPlan /></div></ProtectedRoute>} />
-        <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
-        <Route path="/achievements" element={<ProtectedRoute><Achievements /></ProtectedRoute>} />
-        <Route path="/newbie-mission" element={<ProtectedRoute><NewbieMissions /></ProtectedRoute>} />
-        <Route path="/mini-games" element={<MiniGames />} />
-        <Route path="/mini-games/:id" element={<MiniGameDetail />} />
-        <Route path="/premium" element={<Premium />} />
-        <Route path="/premium/history" element={<ProtectedRoute><PremiumHistory /></ProtectedRoute>} />
-        <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
-      </Route>
+        <Route element={<SiteLayout />}>
+          <Route path="/" element={<Home />} />
+          <Route path="/locations" element={<Locations />} />
+          <Route path="/locations/suggest" element={<ProtectedRoute><LocationSuggestion /></ProtectedRoute>} />
+          <Route path="/locations/suggest/:locationId" element={<ProtectedRoute><LocationSuggestion /></ProtectedRoute>} />
+          <Route path="/locations/:id" element={<LocationDetail />} />
+          <Route path="/my-plans" element={<ProtectedRoute><MyPlans /></ProtectedRoute>} />
+          <Route path="/admin/locations" element={<AdminRoute><AdminLocations /></AdminRoute>} />
+          <Route path="/admin/credit-orders" element={<AdminRoute><AdminCredits /></AdminRoute>} />
+          <Route path="/admin/credit-orders/:orderId" element={<AdminRoute><AdminCredits /></AdminRoute>} />
+          <Route path="/admin" element={<AdminRoute><AdminConsole /></AdminRoute>} />
+          <Route path="/plans/new" element={<ProtectedRoute><PlanCreate /></ProtectedRoute>} />
+          <Route path="/plans/:id" element={<PlanDetail />} />
+          <Route path="/smart-plan" element={<ProtectedRoute><div className="page-shell smart-plan-page"><TravelSmartPlan /></div></ProtectedRoute>} />
+          <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
+          <Route path="/achievements" element={<ProtectedRoute><Achievements /></ProtectedRoute>} />
+          <Route path="/newbie-mission" element={<ProtectedRoute><NewbieMissions /></ProtectedRoute>} />
+          <Route path="/mini-games" element={<MiniGames />} />
+          <Route path="/mini-games/:id" element={<MiniGameDetail />} />
+          <Route path="/premium" element={<Premium />} />
+          <Route path="/premium/history" element={<ProtectedRoute><PremiumHistory /></ProtectedRoute>} />
+          <Route path="/notifications" element={<ProtectedRoute><Notifications /></ProtectedRoute>} />
+        </Route>
 
-      <Route path="*" element={<Navigate to="/" replace />} />
-    </Routes>
+        <Route path="*" element={<Navigate to="/" replace />} />
+      </Routes>
+      <NewbieMissionWidget />
+    </>
   );
 }
 

@@ -227,15 +227,15 @@ Thêm:
 Tùy chọn đẩy ngoài VM:
 
 ```bash
-BACKUP_REMOTE_METHOD=rclone
-BACKUP_REMOTE_DEST=remote:cungdi-backups
+DEPLOY_DIR=/opt/cungdi BACKUP_REMOTE_METHOD=rclone BACKUP_REMOTE_DEST=remote:cungdi-backups \
+  bash /opt/cungdi/scripts/backup.sh
 ```
 
 hoặc:
 
 ```bash
-BACKUP_REMOTE_METHOD=scp
-BACKUP_REMOTE_DEST=user@backup-host:/backups/cungdi
+DEPLOY_DIR=/opt/cungdi BACKUP_REMOTE_METHOD=scp BACKUP_REMOTE_DEST=user@backup-host:/backups/cungdi \
+  bash /opt/cungdi/scripts/backup.sh
 ```
 
 Khôi phục: xem [restore.md](../scripts/restore.md).
