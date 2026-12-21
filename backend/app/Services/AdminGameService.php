@@ -59,6 +59,8 @@ class AdminGameService
                     }
                 }
             }
+        } else {
+            $data['is_published'] = 1;
         }
         $now = date('Y-m-d H:i:s');
         $this->db->transBegin();

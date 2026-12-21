@@ -45,7 +45,7 @@ const initialDateRange = () => {
 const isEnabled = (value) => value === true || value === 1 || value === '1';
 const emptyGame = {
   name: '', description: '', min_players: 2, max_players: 8, min_minutes: 5, max_minutes: 30,
-  cover_url: '', tags: [], rule_steps: [], tips: [], role_suggestions: null,
+  cover_url: '', is_published: true, tags: [], rule_steps: [], tips: [], role_suggestions: null,
 };
 const emptyAffiliate = {
   location_id: '', mini_game_id: '', provider: '', link_type: 'hotel', title: '', image_url: '', price: '', url: '', active: true,
