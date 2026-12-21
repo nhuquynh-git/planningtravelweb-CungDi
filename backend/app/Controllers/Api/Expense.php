@@ -55,6 +55,38 @@ class Expense extends BaseApiController
         ));
     }
 
+    public function createCustom($planId): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->createCustomExpense((int) $planId, $this->uid(), $this->body()),
+            'Đã thêm cột chi phí'
+        ));
+    }
+
+    public function updateCustom($planId, $customId): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->updateCustomExpense((int) $planId, (int) $customId, $this->uid(), $this->body()),
+            'Đã cập nhật cột chi phí'
+        ));
+    }
+
+    public function deleteCustom($planId, $customId): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->deleteCustomExpense((int) $planId, (int) $customId, $this->uid()),
+            'Đã xóa cột chi phí'
+        ));
+    }
+
+    public function splitCustom($planId, $customId): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success(
+            $this->service->splitCustomExpense((int) $planId, (int) $customId, $this->uid(), $this->body()),
+            'Đã chia đều cột chi phí'
+        ));
+    }
+
     // ---------------------------------------------------------------- helpers
 
     /** @return array<string,mixed> */

@@ -216,6 +216,28 @@ export default function PlanDetail() {
     }
   };
 
+  const moveRouteBy = async (routeId, direction) => {
+    const routes = plan?.routes ?? [];
+    const index = routes.findIndex((route) => route.id === routeId);
+    const nextIndex = index + direction;
+    if (index < 0 || nextIndex < 0 || nextIndex >= routes.length) return;
+    const ids = routes.map((route) => route.id);
+    [ids[index], ids[nextIndex]] = [ids[nextIndex], ids[index]];
+    const byId = new Map(routes.map((route) => [route.id, route]));
+    setPlan((previous) => ({
+      ...previous,
+      routes: ids.map((id) => byId.get(id)).filter(Boolean),
+    }));
+    try {
+      await planService.reorderRoutes(id, ids);
+      setError('');
+      await fetchData();
+    } catch (err) {
+      setError(err.message);
+      await fetchData();
+    }
+  };
+
   const startItemDrag = (route, item) => {
     setDrag({ id: item.id, routeId: route.id });
     setDragOrder({
@@ -312,6 +334,29 @@ export default function PlanDetail() {
       } else {
         await planService.reorder(pending.sourceRouteId, pending.targetIds);
       }
+      setError('');
+      await fetchData();
+    } catch (err) {
+      setError(err.message);
+      await fetchData();
+    }
+  };
+
+  const moveItemWithinRoute = async (route, itemId, direction) => {
+    const ids = route.items.map((item) => item.id);
+    const index = ids.indexOf(itemId);
+    const nextIndex = index + direction;
+    if (index < 0 || nextIndex < 0 || nextIndex >= ids.length) return;
+    [ids[index], ids[nextIndex]] = [ids[nextIndex], ids[index]];
+    const byId = new Map(route.items.map((item) => [item.id, item]));
+    setPlan((previous) => ({
+      ...previous,
+      routes: previous.routes.map((entry) => entry.id === route.id
+        ? { ...entry, items: ids.map((id) => byId.get(id)).filter(Boolean) }
+        : entry),
+    }));
+    try {
+      await planService.reorder(route.id, ids);
       setError('');
       await fetchData();
     } catch (err) {
@@ -647,7 +692,7 @@ export default function PlanDetail() {
       <section className="detail-section">
         <div className="plan-section-heading">
           <div><span className="section-eyebrow">LỊCH TRÌNH</span><h2>Khám phá từng ngày</h2></div>
-          {plan.can_edit && <p className="page-hint">Kéo thả route để đổi thứ tự; kéo thả địa điểm trong hoặc giữa route.</p>}
+          {plan.can_edit && <p className="page-hint">Trên máy tính có thể kéo thả route/địa điểm. Trên điện thoại dùng nút mũi tên hoặc mục “Chuyển sang route”.</p>}
         </div>
         <div className="route-grid" onDragOver={dragRouteOver} onDrop={dropRouteDrag}>
           {plan.routes.map((route) => {
@@ -672,6 +717,8 @@ export default function PlanDetail() {
                   </div>
                   {plan.can_edit && (
                     <span className="route-tools">
+                      <button type="button" className="icon-button" aria-label="Di chuyển route lên" onClick={() => moveRouteBy(route.id, -1)}><Icon name="up" size={16} /></button>
+                      <button type="button" className="icon-button" aria-label="Di chuyển route xuống" onClick={() => moveRouteBy(route.id, 1)}><Icon name="down" size={16} /></button>
                       <button type="button" className="icon-button" aria-label="Sửa route" onClick={() => setEditingRoute(route)}><Icon name="edit" size={17} /></button>
                       <button type="button" className="icon-button" aria-label="Xóa route" onClick={() => setDeleting({ type: 'route', id: route.id })}><Icon name="trash" size={17} /></button>
                     </span>
@@ -738,6 +785,8 @@ export default function PlanDetail() {
                           </div>
                           {plan.can_edit && (
                             <div className="route-item-tools">
+                              <button type="button" className="icon-button" aria-label="Di chuyển địa điểm lên" onClick={() => moveItemWithinRoute(route, item.id, -1)}><Icon name="up" size={15} /></button>
+                              <button type="button" className="icon-button" aria-label="Di chuyển địa điểm xuống" onClick={() => moveItemWithinRoute(route, item.id, 1)}><Icon name="down" size={15} /></button>
                               <button type="button" className="icon-button" aria-label="Sửa địa điểm" onClick={() => setEditingItem(item)}><Icon name="edit" size={16} /></button>
                               <button type="button" className="icon-button" aria-label="Xóa địa điểm" onClick={() => setDeleting({ type: 'item', id: item.id })}><Icon name="trash" size={16} /></button>
                             </div>
@@ -879,6 +928,7 @@ export default function PlanDetail() {
       {editingItem && (
         <ItemEditor
           item={editingItem}
+          routes={plan.routes}
           memberCount={plan.active_member_count ?? 1}
           onClose={() => setEditingItem(null)}
           onSaved={() => { setEditingItem(null); fetchData(); }}
@@ -1465,17 +1515,33 @@ function LocationPicker({ route, onClose, onAdded }) {
   );
 }
 
-function ItemEditor({ item, memberCount, onClose, onSaved, setError }) {
+function ItemEditor({ item, routes = [], memberCount, onClose, onSaved, setError }) {
   const [form, setForm] = useState({
     category: item.category, travel_mode: item.travel_mode,
     estimated_cost: item.estimated_cost === null || item.estimated_cost === undefined ? '' : String(item.estimated_cost),
     note: item.note || '',
+    route_id: item.route_id ?? '',
   });
   const memberTotal = Math.max(1, Number(memberCount) || 1);
   const estimatedPerPerson = form.estimated_cost === '' ? 0 : Number(form.estimated_cost);
   const save = async () => {
     try {
-      await planService.updateItem(item.id, { ...form, estimated_cost: estimatedPerPerson });
+      const nextRouteId = Number(form.route_id);
+      if (nextRouteId > 0 && nextRouteId !== Number(item.route_id)) {
+        const sourceRoute = routes.find((route) => route.id === Number(item.route_id));
+        const targetRoute = routes.find((route) => route.id === nextRouteId);
+        await planService.moveItem(item.id, {
+          route_id: nextRouteId,
+          source_ids: (sourceRoute?.items ?? []).map((entry) => entry.id),
+          target_ids: (targetRoute?.items ?? []).map((entry) => entry.id),
+        });
+      }
+      await planService.updateItem(item.id, {
+        category: form.category,
+        travel_mode: form.travel_mode,
+        estimated_cost: estimatedPerPerson,
+        note: form.note,
+      });
       onSaved();
     } catch (err) { setError(err.message); }
   };
@@ -1489,6 +1555,13 @@ function ItemEditor({ item, memberCount, onClose, onSaved, setError }) {
           {TRAVEL_MODES.map((m) => <option key={m} value={m}>{TRAVEL_MODE_LABELS[m]}</option>)}
         </select></label>
       </div>
+      {routes.length > 1 && (
+        <label className="field"><span>Chuyển sang route</span>
+          <select value={form.route_id} onChange={(e) => setForm({ ...form, route_id: e.target.value })}>
+            {routes.map((route) => <option key={route.id} value={route.id}>{routeCardTitle(route)}</option>)}
+          </select>
+        </label>
+      )}
       <label className="field"><span>Chi phí dự tính / người</span>
         <input type="text" inputMode="numeric" autoComplete="off" placeholder="0" value={form.estimated_cost} onChange={(e) => setForm({ ...form, estimated_cost: e.target.value.replace(/[^\d]/g, '') })} />
       </label>

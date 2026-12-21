@@ -161,6 +161,7 @@
 .route-card { display: flex; flex-direction: column; gap: 14px; padding: 18px; border: 1px solid var(--cd-border); border-radius: 16px; background: #fff; box-shadow: var(--shadow-sm); }
 .route-card.is-route-dragging { opacity: .55; transform: scale(.98); }
 .route-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
+.route-tools { display: flex; flex-wrap: wrap; justify-content: flex-end; gap: 3px; }
 .route-head-text { min-width: 0; }
 .route-title { margin: 0; color: var(--cd-ink); font-size: 19px; font-weight: 800; line-height: 1.28; letter-spacing: -.2px; overflow-wrap: anywhere; }
 .route-subtitle { margin: 4px 0 0; color: var(--cd-muted); font-size: 13px; line-height: 1.4; overflow-wrap: anywhere; }
@@ -581,6 +582,10 @@ input[type="file"]::file-selector-button { border: 1px solid var(--cd-border); b
   .plan-overview { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .plan-section-heading { align-items: flex-start; flex-direction: column; gap: 4px; }
   .route-card { padding: 14px; }
+  .route-card[draggable="true"], .route-item[draggable="true"] { touch-action: pan-y; }
+  .route-tools { max-width: 132px; }
+  .route-tools .icon-button { width: 40px; height: 40px; }
+  .route-item-tools .icon-button { width: 40px; height: 40px; }
   .route-item-cover { font-size: 11px; }
   .route-item-body { padding: 11px 6px 11px 12px; }
   .route-item-text strong { font-size: 15px; }

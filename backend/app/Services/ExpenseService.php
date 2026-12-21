@@ -298,6 +298,188 @@ class ExpenseService
 
     // ------------------------------------------------------------------ read & write APIs
 
+    public function createCustomExpense(int $planId, int $userId, array $data): array
+    {
+        $access = $this->assertPremiumAccess($planId, $userId, true);
+        $name = trim((string) ($data['name'] ?? ''));
+        if ($name === '') {
+            throw new \RuntimeException('Tên cột chi phí là bắt buộc', 422);
+        }
+        if (mb_strlen($name) > 150) {
+            throw new \RuntimeException('Tên cột chi phí không được quá 150 ký tự', 422);
+        }
+
+        $actualCost = array_key_exists('actual_cost', $data)
+            ? ExpenseCalculator::parseNonNegativeInt($data['actual_cost'], 'Giá tiền', true)
+            : null;
+        $now = date('Y-m-d H:i:s');
+
+        $this->db->transBegin();
+        $customId = $this->db->table('plan_custom_expenses')->insert([
+            'plan_id' => $planId,
+            'name' => $name,
+            'actual_cost' => $actualCost,
+            'created_by' => $userId,
+            'created_at' => $now,
+            'updated_at' => $now,
+        ], true);
+        if (! $customId) {
+            $this->db->transRollback();
+            throw new \RuntimeException('Không thể thêm cột chi phí', 500);
+        }
+
+        $members = $this->db->table('plan_members')
+            ->select('id')
+            ->where('plan_id', $planId)
+            ->where('status', 'active')
+            ->orderBy('id', 'asc')
+            ->get()->getResultArray();
+        foreach ($members as $member) {
+            $this->db->table('plan_custom_expense_shares')->insert([
+                'plan_id' => $planId,
+                'custom_expense_id' => (int) $customId,
+                'plan_member_id' => (int) $member['id'],
+                'amount_owed' => null,
+                'amount_paid' => 0,
+                'status' => 'unpaid',
+                'payment_status' => 'unpaid',
+                'is_paid' => 0,
+                'created_at' => $now,
+                'updated_at' => $now,
+            ]);
+        }
+        $this->db->transComplete();
+
+        if (! $this->db->transStatus()) {
+            throw new \RuntimeException('Không thể lưu cột chi phí', 500);
+        }
+        return $this->getActualExpenses($planId, $userId);
+    }
+
+    public function updateCustomExpense(int $planId, int $customId, int $userId, array $data): array
+    {
+        $this->assertPremiumAccess($planId, $userId, true);
+        $custom = $this->db->table('plan_custom_expenses')
+            ->where('id', $customId)->where('plan_id', $planId)
+            ->get()->getRowArray();
+        if ($custom === null) {
+            throw new \RuntimeException('Không tìm thấy cột chi phí', 404);
+        }
+
+        $patch = [];
+        if (array_key_exists('name', $data)) {
+            $name = trim((string) $data['name']);
+            if ($name === '' || mb_strlen($name) > 150) {
+                throw new \RuntimeException('Tên cột chi phí không hợp lệ', 422);
+            }
+            $patch['name'] = $name;
+        }
+        if (array_key_exists('actual_cost', $data)) {
+            $patch['actual_cost'] = ExpenseCalculator::parseNonNegativeInt($data['actual_cost'], 'Giá tiền', true);
+        }
+        if ($patch !== []) {
+            $patch['updated_at'] = date('Y-m-d H:i:s');
+            $this->db->table('plan_custom_expenses')->where('id', $customId)->update($patch);
+        }
+        return $this->getActualExpenses($planId, $userId);
+    }
+
+    public function deleteCustomExpense(int $planId, int $customId, int $userId): array
+    {
+        $this->assertPremiumAccess($planId, $userId, true);
+        $this->db->table('plan_custom_expense_shares')
+            ->where('plan_id', $planId)->where('custom_expense_id', $customId)->delete();
+        $this->db->table('plan_custom_expenses')
+            ->where('id', $customId)->where('plan_id', $planId)->delete();
+        return $this->getActualExpenses($planId, $userId);
+    }
+
+    public function splitCustomExpense(int $planId, int $customId, int $userId, array $data): array
+    {
+        $this->assertPremiumAccess($planId, $userId, true);
+        $custom = $this->db->table('plan_custom_expenses')
+            ->where('id', $customId)->where('plan_id', $planId)
+            ->get()->getRowArray();
+        if ($custom === null) {
+            throw new \RuntimeException('Không tìm thấy cột chi phí', 404);
+        }
+        $actualCost = ExpenseCalculator::parseNonNegativeInt($data['actual_cost'] ?? null, 'Giá tiền', false);
+        $members = $this->db->table('plan_members')
+            ->select('id')->where('plan_id', $planId)->where('status', 'active')
+            ->orderBy('id', 'asc')->get()->getResultArray();
+        $memberIds = array_map(static fn (array $row): int => (int) $row['id'], $members);
+        $allocation = ExpenseCalculator::splitEvenly($actualCost, $memberIds);
+        $now = date('Y-m-d H:i:s');
+
+        $this->db->transStart();
+        $this->db->table('plan_custom_expenses')->where('id', $customId)->update([
+            'actual_cost' => $actualCost,
+            'updated_at' => $now,
+        ]);
+        foreach ($allocation as $memberId => $owed) {
+            $exists = $this->db->table('plan_custom_expense_shares')
+                ->where('custom_expense_id', $customId)->where('plan_member_id', $memberId)
+                ->get()->getRowArray();
+            $status = $owed === 0 ? 'waived' : 'unpaid';
+            $fields = [
+                'plan_id' => $planId,
+                'custom_expense_id' => $customId,
+                'plan_member_id' => $memberId,
+                'amount_owed' => $owed,
+                'amount_paid' => 0,
+                'status' => $status,
+                'payment_status' => ExpenseCalculator::toLegacyPaymentStatus($status),
+                'is_paid' => ExpenseCalculator::toIsPaidFlag($status),
+                'updated_at' => $now,
+            ];
+            if ($exists) {
+                $this->db->table('plan_custom_expense_shares')->where('id', (int) $exists['id'])->update($fields);
+            } else {
+                $fields['created_at'] = $now;
+                $this->db->table('plan_custom_expense_shares')->insert($fields);
+            }
+        }
+        $this->db->transComplete();
+        return $this->getActualExpenses($planId, $userId);
+    }
+
+    private function updateCustomShare(int $planId, int $shareId, int $userId, array $data): array
+    {
+        $this->assertPremiumAccess($planId, $userId, true);
+        $share = $this->db->table('plan_custom_expense_shares')
+            ->where('id', $shareId)->where('plan_id', $planId)
+            ->get()->getRowArray();
+        if ($share === null) {
+            throw new \RuntimeException('Không tìm thấy ô chi phí tùy chỉnh', 404);
+        }
+        $status = ExpenseCalculator::normalizeStatus((string) ($data['status'] ?? 'unpaid'));
+        $owed = array_key_exists('amount_owed', $data)
+            ? ExpenseCalculator::parseNonNegativeInt($data['amount_owed'], 'Số tiền phải đóng', true)
+            : ($share['amount_owed'] !== null ? (int) $share['amount_owed'] : null);
+        $paid = array_key_exists('amount_paid', $data)
+            ? ExpenseCalculator::parseNonNegativeInt($data['amount_paid'], 'Số tiền đã đóng', false)
+            : (int) ($share['amount_paid'] ?? 0);
+        if ($status === 'paid') {
+            $paid = (int) ($owed ?? 0);
+        } elseif ($status === 'unpaid') {
+            $paid = 0;
+        } elseif ($status === 'waived') {
+            $owed = 0;
+            $paid = 0;
+        }
+        $now = date('Y-m-d H:i:s');
+        $this->db->table('plan_custom_expense_shares')->where('id', $shareId)->update([
+            'amount_owed' => $owed,
+            'amount_paid' => $paid,
+            'status' => $status,
+            'payment_status' => ExpenseCalculator::toLegacyPaymentStatus($status),
+            'is_paid' => ExpenseCalculator::toIsPaidFlag($status),
+            'paid_at' => in_array($status, ['paid', 'advanced', 'short'], true) ? $now : null,
+            'updated_at' => $now,
+        ]);
+        return $this->getActualExpenses($planId, $userId);
+    }
+
     /**
      * Lấy đầy đủ bảng chi phí thực tế (thành viên × địa điểm + tổng hợp) của plan Premium.
      * Chỉ Trưởng nhóm và Thành viên active của plan Premium mới được truy cập.
@@ -368,6 +550,53 @@ class ExpenseService
                 ->get()->getResultArray();
         }
 
+        if ($this->db->tableExists('plan_custom_expenses')) {
+            $customRows = $this->db->table('plan_custom_expenses')
+                ->where('plan_id', $planId)
+                ->orderBy('id', 'asc')
+                ->get()->getResultArray();
+            foreach ($customRows as $custom) {
+                $customId = (int) $custom['id'];
+                $virtualId = -$customId;
+                $itemRows[] = [
+                    'id' => $virtualId,
+                    'route_id' => null,
+                    'route_name' => null,
+                    'day_number' => null,
+                    'location_id' => null,
+                    'location_name' => (string) $custom['name'],
+                    'category' => null,
+                    'order_index' => null,
+                    'estimated_cost' => 0,
+                    'actual_cost' => $custom['actual_cost'] !== null ? (int) $custom['actual_cost'] : null,
+                    'custom_expense' => true,
+                    'custom_expense_id' => $customId,
+                ];
+            }
+
+            if ($memberIds !== []) {
+                $customShareRows = $this->db->table('plan_custom_expense_shares')
+                    ->where('plan_id', $planId)
+                    ->whereIn('plan_member_id', $memberIds)
+                    ->orderBy('id', 'asc')
+                    ->get()->getResultArray();
+                foreach ($customShareRows as $share) {
+                    $shareRows[] = [
+                        'id' => -((int) $share['id']),
+                        'plan_id' => $planId,
+                        'plan_member_id' => (int) $share['plan_member_id'],
+                        'location_item_id' => -((int) $share['custom_expense_id']),
+                        'amount_owed' => $share['amount_owed'] !== null ? (int) $share['amount_owed'] : null,
+                        'amount_paid' => (int) ($share['amount_paid'] ?? 0),
+                        'status' => (string) ($share['status'] ?? 'unpaid'),
+                        'paid_at' => $share['paid_at'] ?? null,
+                        'covered_by_share_id' => null,
+                        'custom_expense_share_id' => (int) $share['id'],
+                    ];
+                }
+            }
+        }
+
         $computed = ExpenseCalculator::summarize($itemRows, $members, $shareRows);
 
         $memberStatusById = [];
@@ -402,6 +631,9 @@ class ExpenseService
     {
         $access = $this->assertPremiumAccess($planId, $userId, true);
         $plan   = $access['plan'];
+        if ($shareId < 0) {
+            return $this->updateCustomShare($planId, -$shareId, $userId, $data);
+        }
         $now    = date('Y-m-d H:i:s');
 
         $this->db->transBegin();

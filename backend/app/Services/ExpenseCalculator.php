@@ -421,6 +421,8 @@ class ExpenseCalculator
                 'total_paid_raw'    => $stats['total_paid_raw'],
                 'total_refund_due'  => $stats['total_refund_due'],
                 'unentered_count'   => $stats['unentered_count'],
+                'custom_expense'    => ! empty($item['custom_expense']),
+                'custom_expense_id' => isset($item['custom_expense_id']) ? (int) $item['custom_expense_id'] : null,
             ];
         }
 

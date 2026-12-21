@@ -190,6 +190,10 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->put('plans/(:num)/expenses/shares/(:num)', 'Api\Expense::updateShare/$1/$2');
         $routes->put('plans/(:num)/expenses/items/(:num)', 'Api\Expense::updateItemActualCost/$1/$2');
         $routes->post('plans/(:num)/expenses/items/(:num)/split-equal', 'Api\Expense::splitItemEvenly/$1/$2');
+        $routes->post('plans/(:num)/expenses/custom', 'Api\Expense::createCustom/$1');
+        $routes->put('plans/(:num)/expenses/custom/(:num)', 'Api\Expense::updateCustom/$1/$2');
+        $routes->delete('plans/(:num)/expenses/custom/(:num)', 'Api\Expense::deleteCustom/$1/$2');
+        $routes->post('plans/(:num)/expenses/custom/(:num)/split-equal', 'Api\Expense::splitCustom/$1/$2');
 
         // Thông báo trong ứng dụng
         $routes->get('notifications', 'Api\Notification::index');
