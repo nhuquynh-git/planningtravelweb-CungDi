@@ -113,6 +113,9 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->post('admin/plans/bulk', 'Api\AdminConsole::bulkPlans');
         $routes->post('admin/plans/(:num)/official', 'Api\AdminConsole::official/$1');
         $routes->get('admin/users', 'Api\AdminConsole::users');
+        $routes->get('admin/newbie-missions', 'Api\AdminConsole::newbieMissions');
+        $routes->post('admin/newbie-missions/(:num)/review', 'Api\AdminConsole::reviewNewbieMission/$1');
+        $routes->post('admin/newbie-missions/award', 'Api\AdminConsole::awardNewbieMissions');
         $routes->post('admin/users/bulk', 'Api\AdminConsole::bulkUsers');
         $routes->post('admin/users/(:num)/suspend', 'Api\AdminConsole::suspendUser/$1');
         $routes->post('admin/users/(:num)/restore', 'Api\AdminConsole::restoreUser/$1');
@@ -142,6 +145,8 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->get('credits/history', 'Api\Credit::history');
         $routes->get('achievements', 'Api\Achievement::summary');
         $routes->post('achievements/redeem', 'Api\Achievement::redeem');
+        $routes->get('newbie-mission', 'Api\NewbieMission::summary');
+        $routes->post('newbie-mission/minigames/(:num)/view', 'Api\NewbieMission::recordMinigameView/$1');
         $routes->get('credits/orders', 'Api\Credit::orders');
         $routes->get('credits/orders/active', 'Api\Credit::active');
         $routes->post('credits/purchase', 'Api\Credit::purchase');

@@ -566,6 +566,9 @@ export default function PlanDetail() {
         <div className="plan-hero-content">
           <div className="badge-row">
             <span className="badge badge-teal"><Icon name="pin" size={14} /> {plan.destination || plan.destination_name || 'Chưa chọn điểm đến'}</span>
+            {(plan.destination_cities?.length ?? 0) > 1 && (
+              <span className="badge badge-teal">{plan.destination_cities.map(cityLabel).join(' · ')}</span>
+            )}
             {(plan.plan_tier ?? 'standard') === 'premium' && (
               <span className="badge badge-public">
                 <Icon name="premium" size={14} /> {PLAN_TIER_LABELS.premium}
@@ -639,7 +642,9 @@ export default function PlanDetail() {
       </section>
 
       <section className="plan-overview" aria-label="Thông tin tóm tắt">
-        <article><span>Điểm đến</span><strong>{plan.destination || plan.destination_name || 'Chưa cập nhật'}</strong></article>
+        <article><span>Điểm đến</span><strong>{plan.destination_cities?.length
+          ? plan.destination_cities.map(cityLabel).join(' · ')
+          : (plan.destination || plan.destination_name || 'Chưa cập nhật')}</strong></article>
         <article><span>Loại hình</span><strong>{PLAN_TYPE_LABELS[plan.type] || plan.type}</strong></article>
         <article><span>Dự tính mỗi người</span><strong>{formatVnd(cost?.estimated_total_cost ?? plan.estimated_total_cost ?? 0)}</strong></article>
       </section>
@@ -856,6 +861,7 @@ export default function PlanDetail() {
       {pickerRoute && (
         <LocationPicker
           route={pickerRoute}
+          plan={plan}
           onClose={() => setPickerRoute(null)}
           onAdded={(result) => {
             setPickerRoute(null);
@@ -1236,7 +1242,7 @@ function PlanComments({ planId, isAuthenticated, currentPath, count, onCountChan
   );
 }
 
-function LocationPicker({ route, onClose, onAdded }) {
+function LocationPicker({ route, plan, onClose, onAdded }) {
   const [source, setSource] = useState('public');
   const [query, setQuery] = useState('');
   const [recentSearches, setRecentSearches] = useState(() => getRecentLocationSearches());
@@ -1248,6 +1254,10 @@ function LocationPicker({ route, onClose, onAdded }) {
   const [busy, setBusy] = useState(false);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
+  const destinationCityIds = (plan.destination_cities ?? (plan.destination_city ? [plan.destination_city] : []))
+    .map((city) => city.id)
+    .filter((id) => Number(id) > 0);
+  const destinationCityFilter = destinationCityIds.join(',');
 
   const resetForm = () => setForm({
     category: 'an_uong', estimated_cost: '', travel_mode: 'motorbike', note: '',
@@ -1259,7 +1269,13 @@ function LocationPicker({ route, onClose, onAdded }) {
     setError('');
     try {
       if (activeSource === 'public') {
-        const data = await locationService.directory({ q: cleanedQuery, page: 1, per_page: 12, sort: 'rating' });
+        const data = await locationService.directory({
+          q: cleanedQuery,
+          page: 1,
+          per_page: 12,
+          sort: 'rating',
+          city_ids: destinationCityFilter,
+        });
         setResults(data.locations ?? []);
       } else {
         setResults(await locationService.search(cleanedQuery));
@@ -1276,12 +1292,17 @@ function LocationPicker({ route, onClose, onAdded }) {
 
   useEffect(() => {
     let active = true;
-    locationService.directory({ page: 1, per_page: 12, sort: 'rating' })
+    locationService.directory({
+      page: 1,
+      per_page: 12,
+      sort: 'rating',
+      city_ids: destinationCityFilter,
+    })
       .then((data) => { if (active) setResults(data.locations ?? []); })
       .catch((err) => { if (active) setError(err.message); })
       .finally(() => { if (active) setLoading(false); });
     return () => { active = false; };
-  }, []);
+  }, [destinationCityFilter]);
 
   const add = async () => {
     if (!selected) return;
@@ -1325,6 +1346,13 @@ function LocationPicker({ route, onClose, onAdded }) {
           {loading ? 'Đang tìm...' : 'Tìm kiếm'}
         </button>
       </form>
+      {source === 'public' && destinationCityIds.length > 0 && (
+        <p className="route-location-destination-filter">
+          Danh bạ chỉ hiện địa điểm thuộc ít nhất một điểm đến: {plan.destination_cities
+            ?.map(cityLabel)
+            .join(' · ') || plan.destination}
+        </p>
+      )}
       {recentSearches.length > 0 && (
         <div className="recent-location-searches" aria-label="Tên địa điểm đã tìm gần đây">
           <span>Tìm gần đây:</span>
@@ -1519,17 +1547,48 @@ function RouteEditor({ route, onClose, onSaved, setError }) {
 }
 
 function PlanEditor({ plan, onClose, onSaved, setError }) {
-  const [selectedCity, setSelectedCity] = useState(plan.destination_city ?? null);
+  const [selectedCities, setSelectedCities] = useState(
+    plan.destination_cities?.length ? plan.destination_cities : (plan.destination_city ? [plan.destination_city] : [])
+  );
   const [form, setForm] = useState({
     title: plan.title, destination: plan.destination || plan.destination_name || '',
     destination_city_id: plan.destination_city_id ? String(plan.destination_city_id) : '',
+    destination_city_ids: (plan.destination_cities?.length
+      ? plan.destination_cities
+      : (plan.destination_city ? [plan.destination_city] : [])).map((city) => String(city.id)),
     description: plan.description || '', start_date: plan.start_date || '', end_date: plan.end_date || '',
   });
+  const addCity = (city) => {
+    if (!city || selectedCities.some((selected) => String(selected.id) === String(city.id))) return;
+    if (selectedCities.length >= 20) {
+      setError('Mỗi plan chọn tối đa 20 điểm đến.');
+      return;
+    }
+    const nextCities = [...selectedCities, city];
+    setSelectedCities(nextCities);
+    setForm((previous) => ({
+      ...previous,
+      destination: selectedCities.length === 0 ? cityLabel(city) : previous.destination,
+      destination_city_id: String(nextCities[0].id),
+      destination_city_ids: nextCities.map((destinationCity) => String(destinationCity.id)),
+    }));
+  };
+  const removeCity = (cityId) => {
+    const nextCities = selectedCities.filter((city) => String(city.id) !== String(cityId));
+    setSelectedCities(nextCities);
+    setForm((previous) => ({
+      ...previous,
+      destination: nextCities.length > 0 ? cityLabel(nextCities[0]) : '',
+      destination_city_id: nextCities.length > 0 ? String(nextCities[0].id) : '',
+      destination_city_ids: nextCities.map((city) => String(city.id)),
+    }));
+  };
   const save = async () => {
     try {
       await planService.update(plan.id, {
         ...form,
-        destination_city_id: selectedCity?.id ?? null,
+        destination_city_id: selectedCities[0]?.id ?? null,
+        destination_city_ids: selectedCities.map((city) => Number(city.id)),
         start_date: form.start_date || null,
         end_date: form.end_date || null,
       });
@@ -1539,20 +1598,24 @@ function PlanEditor({ plan, onClose, onSaved, setError }) {
   return (
     <Modal title="Sửa plan" onClose={onClose}>
       <label className="field"><span>Tên plan</span><input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
-      <div className="field"><span>Điểm đến chính</span>
+      <div className="field"><span>Điểm đến</span>
+        <div className="selected-destination-list" aria-label="Điểm đến đã chọn">
+          {selectedCities.map((city, index) => (
+            <span className="selected-destination-chip" key={city.id}>
+              {index === 0 && <strong>Chính:</strong>}
+              {cityLabel(city)}
+              <button type="button" aria-label={`Xóa ${cityLabel(city)}`} onClick={() => removeCity(city.id)}>×</button>
+            </span>
+          ))}
+        </div>
         <CityPicker
-          selectedCity={selectedCity}
-          defaultValue={form.destination}
-          onSelect={(city) => {
-            setSelectedCity(city);
-            setForm((previous) => ({
-              ...previous,
-              destination: city ? cityLabel(city) : '',
-              destination_city_id: city ? String(city.id) : '',
-            }));
-          }}
-          required
+          key={selectedCities.length}
+          selectedCity={null}
+          defaultValue=""
+          onSelect={addCity}
+          required={selectedCities.length === 0}
         />
+        <small className="city-picker-hint">Chọn tối đa 20 thành phố/vùng; điểm đầu tiên là điểm đến chính.</small>
       </div>
       <label className="field"><span>Mô tả</span><textarea rows="3" value={form.description} onChange={(e) => setForm({ ...form, description: e.target.value })} /></label>
       <div className="two-cols">

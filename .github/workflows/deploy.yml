@@ -27,11 +27,22 @@ jobs:
           script: |
             set -euo pipefail
             cd /opt/cungdi
+            umask 077
+            backup_dir="/opt/cungdi/backups/pre-deploy-$(date -u +%Y%m%dT%H%M%SZ)"
+            DEPLOY_DIR=/opt/cungdi BACKUP_DIR="$backup_dir" BACKUP_KEEP_COUNT=0 bash /opt/cungdi/scripts/backup.sh
+            backup_archive="$(find "$backup_dir" -maxdepth 1 -type f -name 'cungdi-*.tar.gz' -print -quit)"
+            test -n "$backup_archive"
+            test -s "$backup_archive"
+            tar -tzf "$backup_archive" | grep -Fxq db.sql.gz
+            tar -xOf "$backup_archive" db.sql.gz | gzip -t
+            sha256sum "$backup_archive" > "$backup_archive.sha256"
             git pull --ff-only origin main
             docker compose --env-file .env.production -f compose.production.yaml pull db 9router
-            docker compose --env-file .env.production -f compose.production.yaml build php caddy
+            docker compose --env-file .env.production -f compose.production.yaml build frontend php caddy
             docker compose --env-file .env.production -f compose.production.yaml up -d db 9router
             docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark migrate -n "CodeIgniter\Shield"
             docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark migrate -n "CodeIgniter\Settings"
             docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark migrate -n App
-            docker compose --env-file .env.production -f compose.production.yaml up -d php caddy
+            docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark db:seed Cities5000Seeder
+            docker compose --env-file .env.production -f compose.production.yaml run --rm php php spark check:schema
+            docker compose --env-file .env.production -f compose.production.yaml up -d frontend php caddy

@@ -20,6 +20,7 @@ import MiniGameDetail from './pages/MiniGameDetail';
 import Premium from './pages/Premium';
 import PremiumHistory from './pages/PremiumHistory';
 import Achievements from './pages/Achievements';
+import NewbieMissions from './pages/NewbieMissions';
 import AdminCredits from './pages/AdminCredits';
 import AdminConsole from './pages/AdminConsole';
 import Notifications from './pages/Notifications';
@@ -96,6 +97,7 @@ function AppRoutes() {
         <Route path="/smart-plan" element={<ProtectedRoute><div className="page-shell smart-plan-page"><TravelSmartPlan /></div></ProtectedRoute>} />
         <Route path="/profile" element={<ProtectedRoute><Profile /></ProtectedRoute>} />
         <Route path="/achievements" element={<ProtectedRoute><Achievements /></ProtectedRoute>} />
+        <Route path="/newbie-mission" element={<ProtectedRoute><NewbieMissions /></ProtectedRoute>} />
         <Route path="/mini-games" element={<MiniGames />} />
         <Route path="/mini-games/:id" element={<MiniGameDetail />} />
         <Route path="/premium" element={<Premium />} />

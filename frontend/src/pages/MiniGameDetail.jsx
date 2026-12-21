@@ -4,20 +4,31 @@ import Icon from '../components/Icons';
 import { API_ORIGIN } from '../services/apiConfig';
 import { AffiliateSection, LoadingStatus } from '../components';
 import { miniGameService } from '../services/miniGameService';
+import { newbieMissionService } from '../services/newbieMissionService';
+import { useAuth } from '../contexts/AuthContext';
 
 export default function MiniGameDetail() {
   const { id } = useParams();
   const navigate = useNavigate();
+  const { isAuthenticated } = useAuth();
   const [data, setData] = useState(null);
   const [error, setError] = useState('');
+  const [missionTrackingError, setMissionTrackingError] = useState('');
 
   useEffect(() => {
     let alive = true;
     miniGameService.detail(id)
-      .then((res) => { if (alive) setData(res); })
+      .then((res) => {
+        if (!alive) return;
+        setData(res);
+        if (isAuthenticated) {
+          newbieMissionService.recordMinigameView(id)
+            .catch((err) => { if (alive) setMissionTrackingError(err.message); });
+        }
+      })
       .catch((err) => { if (alive) setError(err.message); });
     return () => { alive = false; };
-  }, [id]);
+  }, [id, isAuthenticated]);
 
   if (error) return <div className="page-shell"><div className="inline-error">{error}</div></div>;
   if (!data) return <div className="page-shell"><LoadingStatus label="Đang tải mini game..." /></div>;
@@ -47,6 +58,9 @@ export default function MiniGameDetail() {
             {equipment && <div><small>Dụng cụ</small><strong>{equipment.value}</strong></div>}
             {setting && <div><small>Chơi ở đâu</small><strong>{setting.value}</strong></div>}
           </div>
+          {missionTrackingError && (
+            <p className="inline-error" role="status">Không ghi nhận được lượt xem cho nhiệm vụ tân thủ: {missionTrackingError}</p>
+          )}
         </div>
       </div>
 

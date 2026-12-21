@@ -1,0 +1,47 @@
+.newbie-mission-page { max-width: 1000px; }
+.newbie-mission-header { margin-bottom: 22px; }
+.newbie-mission-header h1 { margin: 6px 0; font-size: clamp(26px, 4vw, 36px); }
+.newbie-mission-header > p { max-width: 720px; margin: 6px 0; color: var(--cd-muted); }
+.newbie-progress-card, .newbie-form-instructions { padding: 22px; background: #fff; border: 1px solid var(--cd-border); border-radius: 16px; }
+.newbie-progress-heading { display: flex; justify-content: space-between; gap: 12px; margin-bottom: 10px; }
+.newbie-progress-heading span { color: var(--cd-teal); font-weight: 700; }
+.newbie-progress-track, .newbie-mission-mini-track { height: 8px; overflow: hidden; background: #e7efee; border-radius: 99px; }
+.newbie-progress-track span, .newbie-mission-mini-track span { display: block; height: 100%; background: var(--cd-teal); border-radius: inherit; transition: width .2s ease; }
+.newbie-mission-list { display: grid; gap: 10px; margin-top: 18px; }
+.newbie-mission-row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 120px; gap: 12px; align-items: center; padding: 12px 0; border-top: 1px solid #eef2f1; }
+.newbie-mission-check { display: grid; width: 24px; height: 24px; place-items: center; color: #647a7e; border: 1px solid #b9c9c8; border-radius: 50%; }
+.newbie-mission-check > span { width: 7px; height: 7px; background: #c4d0cf; border-radius: 50%; }
+.newbie-mission-row.is-complete .newbie-mission-check { color: #fff; background: var(--cd-teal); border-color: var(--cd-teal); }
+.newbie-mission-copy { display: flex; flex-direction: column; gap: 3px; }
+.newbie-mission-copy strong { font-size: 14px; }
+.newbie-mission-copy > span { color: var(--cd-muted); font-size: 12px; }
+.newbie-mission-mini-track { height: 6px; }
+.newbie-certificate-section { display: grid; gap: 16px; margin-top: 22px; }
+.newbie-certificate { padding: 38px 28px; color: #183f45; text-align: center; background: #f3fbf9; border: 2px solid var(--cd-teal); border-radius: 20px; box-shadow: inset 0 0 0 6px #fff, inset 0 0 0 8px #a9d8d1; }
+.newbie-certificate-brand { color: var(--cd-teal); font-size: 22px; font-weight: 800; letter-spacing: .12em; }
+.newbie-certificate h2 { margin: 22px 0 4px; font-size: clamp(22px, 4vw, 32px); text-transform: uppercase; }
+.newbie-certificate-subtitle { margin: 0; color: var(--cd-muted); font-weight: 700; letter-spacing: .14em; }
+.newbie-certificate-rule { width: min(440px, 80%); height: 2px; margin: 24px auto; background: #a9d8d1; }
+.newbie-certificate-name { display: block; margin-bottom: 10px; font-size: clamp(24px, 4vw, 34px); }
+.newbie-certificate p { margin: 8px 0; }
+.newbie-certificate small { display: block; margin-top: 24px; color: var(--cd-muted); }
+.newbie-certificate-actions { display: flex; flex-wrap: wrap; gap: 10px; }
+.newbie-form-instructions h2 { margin: 0 0 8px; }
+.newbie-form-instructions p { color: var(--cd-muted); }
+.newbie-verification-status { margin-top: 16px; padding-top: 12px; border-top: 1px solid var(--cd-border); }
+.newbie-verification-status strong { color: var(--cd-teal); }
+.newbie-verification-status small { color: var(--cd-muted); }
+
+@media (max-width: 640px) {
+  .newbie-mission-row { grid-template-columns: 28px minmax(0, 1fr); }
+  .newbie-mission-mini-track { grid-column: 2; width: 100%; }
+  .newbie-certificate { padding: 34px 18px; }
+}
+
+@media print {
+  body * { visibility: hidden !important; }
+  .newbie-print-area, .newbie-print-area * { visibility: visible !important; }
+  .newbie-print-area { position: absolute; inset: 0; width: 100%; margin: 0; box-shadow: none; }
+  .newbie-print-hide { display: none !important; }
+  @page { size: landscape; margin: 12mm; }
+}

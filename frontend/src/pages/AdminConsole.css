@@ -63,6 +63,13 @@
 .admin-loading { display: flex; align-items: center; justify-content: center; gap: 10px; min-height: 120px; color: var(--cd-muted); font-size: 13px; }
 .admin-loading .loading-spinner { width: 20px; height: 20px; }
 .admin-form { display: grid; gap: 13px; margin: 14px 0; }
+.newbie-admin-award-form { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: 12px; align-items: end; margin: 14px 0; padding: 14px; background: #f7faf9; border: 1px solid var(--cd-border); border-radius: 12px; }
+.newbie-admin-award-form label { display: grid; gap: 6px; color: var(--cd-muted); font-size: 11px; font-weight: 700; }
+.newbie-admin-award-form textarea { width: 100%; min-height: 80px; padding: 8px 10px; border: 1px solid var(--cd-border); border-radius: 8px; color: var(--cd-ink); font: inherit; font-size: 13px; resize: vertical; }
+.newbie-admin-award-results { margin: 12px 0; padding: 10px 14px; background: #f7faf9; border-radius: 10px; }
+.newbie-admin-award-results p { margin: 5px 0; font-size: 12px; }
+.newbie-admin-award-results .is-awarded { color: #146c43; }
+.newbie-admin-award-results .is-skipped { color: #805300; }
 .admin-form-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 12px; }
 .admin-form-wide { grid-column: 1 / -1; }
 .admin-form textarea { resize: vertical; }
@@ -98,6 +105,7 @@
   .admin-date-filters > label, .admin-list-filters > label { flex: 1 1 130px; }
   .admin-panel { padding: 13px; }
   .admin-form-grid { grid-template-columns: 1fr; }
+  .newbie-admin-award-form { grid-template-columns: 1fr; }
   .admin-form-wide { grid-column: auto; }
   .admin-panel-head { flex-direction: column; }
 }

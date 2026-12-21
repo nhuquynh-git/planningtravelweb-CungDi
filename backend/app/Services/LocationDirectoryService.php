@@ -25,9 +25,10 @@ class LocationDirectoryService
         $queryValue = $filters['q'] ?? '';
         $sort = $filters['sort'] ?? 'newest';
         $providerClass = $filters['provider_class'] ?? '';
+        $cityIds = $filters['city_ids'] ?? [];
         if ((! is_int($pageValue) && ! is_string($pageValue)) || ! ctype_digit((string) $pageValue) || (int) $pageValue < 1
             || (! is_int($perPageValue) && ! is_string($perPageValue)) || ! ctype_digit((string) $perPageValue) || (int) $perPageValue < 1
-            || ! is_string($queryValue) || ! is_string($sort) || ! is_string($providerClass)) {
+            || ! is_string($queryValue) || ! is_string($sort) || ! is_string($providerClass) || ! is_array($cityIds)) {
             throw new \RuntimeException('Bộ lọc địa điểm không hợp lệ', 422);
         }
         $page = (int) $pageValue;
@@ -42,6 +43,36 @@ class LocationDirectoryService
         if (mb_strlen($providerClass) > 64) {
             throw new \RuntimeException('Loại địa điểm không hợp lệ', 422);
         }
+        $cityIds = array_values(array_unique(array_map(static function ($id): int {
+            if ((! is_int($id) && ! is_string($id)) || ! ctype_digit((string) $id) || (int) $id < 1) {
+                throw new \RuntimeException('Điểm đến lọc không hợp lệ', 422);
+            }
+            return (int) $id;
+        }, $cityIds)));
+        if (count($cityIds) > 20) {
+            throw new \RuntimeException('Chỉ được lọc tối đa 20 điểm đến', 422);
+        }
+        if ($cityIds !== []) {
+            $destinations = $this->db->table('cities')
+                ->select('geoname_id, feature_type')
+                ->whereIn('geoname_id', $cityIds)
+                ->get()->getResultArray();
+            if (count($destinations) !== count($cityIds)) {
+                throw new \RuntimeException('Không tìm thấy một hoặc nhiều điểm đến đã chọn', 422);
+            }
+            $cityDestinationIds = [];
+            $regionDestinationIds = [];
+            foreach ($destinations as $destination) {
+                if ($destination['feature_type'] === 'region') {
+                    $regionDestinationIds[] = (int) $destination['geoname_id'];
+                } else {
+                    $cityDestinationIds[] = (int) $destination['geoname_id'];
+                }
+            }
+        } else {
+            $cityDestinationIds = [];
+            $regionDestinationIds = [];
+        }
 
         $builder = $this->publicLocations();
         $countBuilder = $this->publicLocations();
@@ -54,6 +85,24 @@ class LocationDirectoryService
             }
             if ($providerClass !== '') {
                 $locationBuilder->where('l.provider_class', $providerClass);
+            }
+            if ($cityIds !== []) {
+                $locationBuilder->groupStart();
+                if ($cityDestinationIds !== []) {
+                    $locationBuilder->whereIn('l.city_geoname_id', $cityDestinationIds);
+                }
+                if ($regionDestinationIds !== []) {
+                    $regionCities = $this->db->table('cities')
+                        ->select('geoname_id')
+                        ->whereIn('admin1_geoname_id', $regionDestinationIds)
+                        ->where('feature_type', 'city');
+                    if ($cityDestinationIds !== []) {
+                        $locationBuilder->orWhereIn('l.city_geoname_id', $regionCities);
+                    } else {
+                        $locationBuilder->whereIn('l.city_geoname_id', $regionCities);
+                    }
+                }
+                $locationBuilder->groupEnd();
             }
         }
 
@@ -807,11 +856,21 @@ class LocationDirectoryService
                 $submissionValues['proposed_name'] = $name;
                 $submissionValues['proposed_address'] = $address === '' ? null : $address;
                 $submissionValues['description'] = $description === '' ? null : $description;
+                $location = $this->db->table('locations')
+                    ->select('lat, lng')
+                    ->where('id', $locationId)
+                    ->get()->getRowArray();
                 $locationValues = [
                     'name' => $name,
                     'description' => $description === '' ? null : $description,
                     'address' => $address === '' ? null : $address,
                 ];
+                if ($location !== null && is_numeric($location['lat']) && is_numeric($location['lng'])) {
+                    $city = (new CityCatalogService())->nearest((float) $location['lat'], (float) $location['lng']);
+                    if ($city !== null) {
+                        $locationValues['city_geoname_id'] = (int) $city['id'];
+                    }
+                }
                 if ($publishedPhotoUrl !== null) {
                     $locationValues['initial_photo_url'] = $publishedPhotoUrl;
                 }
@@ -1020,6 +1079,7 @@ class LocationDirectoryService
         return $this->db->table('locations l')
             ->select(
                 "l.id, l.name, l.address, l.description, l.lat, l.lng, l.provider, l.provider_class, l.provider_type,
+                 l.city_geoname_id, COALESCE(c.name_vi, c.name) AS city_name,
                  l.rating_avg, l.rating_count, l.cover_review_id, ls.reviewed_at AS published_at,
                  COALESCE((SELECT lr.photo_url FROM location_reviews lr
                   WHERE lr.id = l.cover_review_id AND lr.location_id = l.id
@@ -1027,6 +1087,7 @@ class LocationDirectoryService
                 false
             )
             ->join('location_submissions ls', 'ls.location_id = l.id')
+            ->join('cities c', 'c.geoname_id = l.city_geoname_id', 'left')
             ->where('ls.status', 'approved');
     }
 
