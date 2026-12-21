@@ -1820,6 +1820,65 @@ class PlanService
         return $this->routes->find($routeId) ?? [];
     }
 
+    /** @return list<array<string,mixed>> */
+    public function reorderRoutes(int $planId, int $userId, array $ids): array
+    {
+        $this->assertOwner($planId, $userId);
+        $ids = array_values(array_unique(array_filter(array_map('intval', $ids), static fn (int $id): bool => $id > 0)));
+        if ($ids === []) {
+            throw new \RuntimeException('Danh sách route không hợp lệ', 422);
+        }
+
+        $routes = $this->routes->where('plan_id', $planId)
+            ->orderBy('day_number', 'asc')->orderBy('order_index', 'asc')->findAll();
+        $existingIds = array_map(static fn (array $route): int => (int) $route['id'], $routes);
+        if (count($ids) !== count($existingIds) || count(array_diff($existingIds, $ids)) !== 0) {
+            throw new \RuntimeException('Danh sách route không khớp với plan', 422);
+        }
+
+        $this->db->transStart();
+        foreach ($ids as $index => $routeId) {
+            $number = $index + 1;
+            $route = $routes[array_search($routeId, $existingIds, true)];
+            $name = (string) ($route['name'] ?? '');
+            $patch = [
+                'day_number' => $number,
+                'order_index' => $number,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ];
+            if (preg_match('/^Ngày\s+\d+$/iu', trim($name))) {
+                $patch['name'] = 'Ngày ' . $number;
+            }
+            $this->db->table('routes')->where('id', $routeId)
+                ->where('plan_id', $planId)->update($patch);
+        }
+        $this->db->transComplete();
+
+        return $this->routes->where('plan_id', $planId)
+            ->orderBy('day_number', 'asc')->orderBy('order_index', 'asc')->findAll();
+    }
+
+    private function normalizeRouteNumbers(int $planId): void
+    {
+        $routes = $this->routes->where('plan_id', $planId)
+            ->orderBy('day_number', 'asc')->orderBy('order_index', 'asc')->findAll();
+        $now = date('Y-m-d H:i:s');
+        foreach (array_values($routes) as $index => $route) {
+            $number = $index + 1;
+            $name = (string) ($route['name'] ?? '');
+            $patch = [
+                'day_number' => $number,
+                'order_index' => $number,
+                'updated_at' => $now,
+            ];
+            if (preg_match('/^Ngày\s+\d+$/iu', trim($name))) {
+                $patch['name'] = 'Ngày ' . $number;
+            }
+            $this->db->table('routes')->where('id', (int) $route['id'])
+                ->where('plan_id', $planId)->update($patch);
+        }
+    }
+
     public function deleteRoute(int $routeId, int $userId): void
     {
         $route = $this->routes->find($routeId);
@@ -1829,6 +1888,7 @@ class PlanService
         $planId = (int) $route['plan_id'];
         $this->assertOwner($planId, $userId);
         $this->routes->delete($routeId);
+        $this->normalizeRouteNumbers($planId);
 
         $plan = $this->db->table('plans')->select('plan_tier')->where('id', $planId)->get()->getRowArray();
         if (($plan['plan_tier'] ?? 'standard') === 'premium') {

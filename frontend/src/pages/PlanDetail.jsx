@@ -75,6 +75,8 @@ export default function PlanDetail() {
   const [confirmLeave, setConfirmLeave] = useState(false);
   const [drag, setDrag] = useState(null);
   const [dragOrder, setDragOrder] = useState(null);
+  const [dragRouteId, setDragRouteId] = useState(null);
+  const [routeDragIds, setRouteDragIds] = useState(null);
   const flipRects = useRef(new Map());
   const [budgetTab, setBudgetTab] = useState(location.state?.budgetTab === 'actual' ? 'actual' : 'estimated');
   const [expenseVersion, setExpenseVersion] = useState(0);
@@ -153,6 +155,53 @@ export default function PlanDetail() {
     if (!dragOrder || dragOrder.routeId !== route.id) return route.items;
     const byId = new Map(route.items.map((item) => [item.id, item]));
     return dragOrder.ids.map((itemId) => byId.get(itemId)).filter(Boolean);
+  };
+
+  const startRouteDrag = (event, route) => {
+    event.stopPropagation();
+    setDragRouteId(route.id);
+    setRouteDragIds((plan?.routes ?? []).map((entry) => entry.id));
+  };
+
+  const dragRouteOver = (event) => {
+    if (!dragRouteId || !routeDragIds) return;
+    event.preventDefault();
+    const grid = event.currentTarget;
+    const cards = Array.from(grid.querySelectorAll(':scope > .route-card'));
+    let insertAt = cards.length;
+    for (let index = 0; index < cards.length; index += 1) {
+      const rect = cards[index].getBoundingClientRect();
+      if (event.clientX < rect.left + rect.width / 2) {
+        insertAt = index;
+        break;
+      }
+    }
+    const ids = routeDragIds.filter((id) => id !== dragRouteId);
+    ids.splice(insertAt, 0, dragRouteId);
+    if (JSON.stringify(ids) !== JSON.stringify(routeDragIds)) setRouteDragIds(ids);
+  };
+
+  const dropRouteDrag = async (event) => {
+    event.stopPropagation();
+    const ids = routeDragIds;
+    const unchanged = ids && (plan?.routes ?? []).every((route, index) => route.id === ids[index]);
+    setDragRouteId(null);
+    setRouteDragIds(null);
+    if (!ids || unchanged) return;
+
+    const byId = new Map((plan?.routes ?? []).map((route) => [route.id, route]));
+    setPlan((previous) => ({
+      ...previous,
+      routes: ids.map((routeId) => byId.get(routeId)).filter(Boolean),
+    }));
+    try {
+      await planService.reorderRoutes(id, ids);
+      setError('');
+      await fetchData();
+    } catch (err) {
+      setError(err.message);
+      await fetchData();
+    }
   };
 
   const startItemDrag = (route, item) => {
@@ -544,9 +593,9 @@ export default function PlanDetail() {
       <section className="detail-section">
         <div className="plan-section-heading">
           <div><span className="section-eyebrow">LỊCH TRÌNH</span><h2>Khám phá từng ngày</h2></div>
-          {plan.can_edit && <p className="page-hint">Nhấn giữ và kéo thả để sắp xếp địa điểm.</p>}
+          {plan.can_edit && <p className="page-hint">Kéo thả route để đổi thứ tự; kéo thả địa điểm trong hoặc giữa route.</p>}
         </div>
-        <div className="route-grid">
+        <div className="route-grid" onDragOver={dragRouteOver} onDrop={dropRouteDrag}>
           {plan.routes.map((route) => {
             const hasMissingDistance = isPremiumPlan && route.items.length > 1 && route.items.slice(1).some(
               (i) => i.distance_from_prev_m === null || i.distance_from_prev_m === undefined,
@@ -555,7 +604,13 @@ export default function PlanDetail() {
             const orderedItems = orderedItemsFor(route);
 
             return (
-              <article key={route.id} className="route-card">
+              <article
+                key={route.id}
+                className={`route-card ${dragRouteId === route.id ? 'is-route-dragging' : ''}`}
+                draggable={plan.can_edit}
+                onDragStart={(event) => startRouteDrag(event, route)}
+                onDragEnd={() => { setDragRouteId(null); setRouteDragIds(null); }}
+              >
                 <div className="route-head">
                   <div className="route-head-text">
                     <h3 className="route-title">{routeCardTitle(route)}</h3>
@@ -598,7 +653,10 @@ export default function PlanDetail() {
                         className={`route-item ${isFirst ? 'is-start' : ''} ${drag?.id === item.id ? 'is-dragging' : ''}`}
                         data-category={item.category}
                         draggable={plan.can_edit}
-                        onDragStart={() => startItemDrag(route, item)}
+                        onDragStart={(event) => {
+                          event.stopPropagation();
+                          startItemDrag(route, item);
+                        }}
                         onDragEnd={endItemDrag}
                       >
                         <div className="route-item-cover" aria-hidden="true">

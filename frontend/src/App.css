@@ -157,6 +157,7 @@
 .detail-section > h3 { font-size: 18px; margin-bottom: 6px; }
 .route-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(330px, 1fr)); gap: 18px; }
 .route-card { display: flex; flex-direction: column; gap: 14px; padding: 18px; border: 1px solid var(--cd-border); border-radius: 16px; background: #fff; box-shadow: var(--shadow-sm); }
+.route-card.is-route-dragging { opacity: .55; transform: scale(.98); }
 .route-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 10px; }
 .route-head-text { min-width: 0; }
 .route-title { margin: 0; color: var(--cd-ink); font-size: 19px; font-weight: 800; line-height: 1.28; letter-spacing: -.2px; overflow-wrap: anywhere; }

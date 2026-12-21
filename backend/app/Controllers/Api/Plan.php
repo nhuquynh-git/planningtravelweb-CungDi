@@ -370,6 +370,13 @@ class Plan extends BaseApiController
         ], 'Đã sắp xếp lại'));
     }
 
+    public function reorderRoutes($planId): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success([
+            'routes' => $this->service->reorderRoutes((int) $planId, $this->uid(), (array) ($this->body()['ids'] ?? [])),
+        ], 'Đã sắp xếp lại route'));
+    }
+
     /** POST /api/routes/{id}/recalculate-distance - tính lại quãng đường cho route của plan Premium. */
     public function recalculateDistance($routeId): ResponseInterface
     {
