@@ -847,11 +847,6 @@ function CustomExpenseModal({ planId, activeMemberCount, onClose, onSaved }) {
       )}
       <div className="modal-actions">
         <button type="button" className="btn btn-ghost" onClick={onClose} disabled={Boolean(busy)}>Hủy</button>
-        {item.custom_expense && (
-          <button type="button" className="btn btn-danger-ghost" onClick={deleteCustom} disabled={Boolean(busy) || deleting}>
-            {deleting ? 'Đang xóa...' : 'Xóa cột'}
-          </button>
-        )}
         <button type="button" className="btn btn-primary" disabled={Boolean(busy)} onClick={() => save(false)}>
           {busy === 'save' ? 'Đang lưu...' : 'Thêm cột'}
         </button>
