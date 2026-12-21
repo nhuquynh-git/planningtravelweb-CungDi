@@ -92,9 +92,104 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
   }, [planId, reloadKey]);
 
   const members = useMemo(() => data?.members ?? [], [data]);
-  const items = useMemo(() => data?.items ?? [], [data]);
-  const shares = useMemo(() => data?.shares ?? [], [data]);
-  const summary = data?.summary;
+  const rawItems = useMemo(() => data?.items ?? [], [data]);
+  const rawShares = useMemo(() => data?.shares ?? [], [data]);
+  const { items, shares } = useMemo(() => {
+    const grouped = new Map();
+    const idMap = new Map();
+
+    rawItems.forEach((item) => {
+      const locationKey = item.location_id
+        ? `location:${item.location_id}`
+        : `name:${String(item.location_name || '').trim().toLocaleLowerCase()}`;
+      const originalIds = Array.isArray(item.location_item_ids) && item.location_item_ids.length
+        ? item.location_item_ids.map(Number)
+        : [Number(item.id)];
+      const representativeId = Number(item.id);
+
+      if (!grouped.has(locationKey)) {
+        grouped.set(locationKey, {
+          ...item,
+          id: representativeId,
+          location_item_ids: [],
+          estimated_cost: 0,
+          actual_cost: null,
+          total_owed: 0,
+        });
+      }
+      const groupedItem = grouped.get(locationKey);
+      originalIds.forEach((originalId) => {
+        if (originalId > 0) {
+          idMap.set(originalId, representativeId);
+          if (!groupedItem.location_item_ids.includes(originalId)) groupedItem.location_item_ids.push(originalId);
+        }
+      });
+      groupedItem.estimated_cost = Number(groupedItem.estimated_cost || 0) + Number(item.estimated_cost || 0);
+      if (item.actual_cost !== null && item.actual_cost !== undefined) {
+        groupedItem.actual_cost = Number(groupedItem.actual_cost || 0) + Number(item.actual_cost || 0);
+      }
+      groupedItem.total_owed = Number(groupedItem.total_owed || 0) + Number(item.total_owed || 0);
+    });
+
+    const nextItems = Array.from(grouped.values());
+    const repByOriginalId = new Map();
+    nextItems.forEach((item) => {
+      item.location_item_ids.forEach((originalId) => repByOriginalId.set(originalId, item.id));
+    });
+
+    const shareGroups = new Map();
+    rawShares.forEach((share) => {
+      const representativeId = repByOriginalId.get(Number(share.location_item_id))
+        ?? idMap.get(Number(share.location_item_id))
+        ?? Number(share.location_item_id);
+      const key = `${share.plan_member_id}:${representativeId}`;
+      if (!shareGroups.has(key)) {
+        shareGroups.set(key, {
+          ...share,
+          id: Number(share.id),
+          location_item_id: representativeId,
+          amount_owed: 0,
+          amount_paid: 0,
+          statuses: [],
+        });
+      }
+      const groupedShare = shareGroups.get(key);
+      groupedShare.amount_owed = Number(groupedShare.amount_owed || 0) + Number(share.amount_owed || 0);
+      groupedShare.amount_paid = Number(groupedShare.amount_paid || 0) + Number(share.amount_paid || 0);
+      groupedShare.statuses.push(share.status);
+    });
+
+    const nextShares = Array.from(shareGroups.values()).map((share) => {
+      const owed = Number(share.amount_owed || 0);
+      const paid = Number(share.amount_paid || 0);
+      const statuses = share.statuses || [];
+      if (statuses.length && statuses.every((status) => status === 'waived' || status === 'free')) {
+        share.status = statuses.includes('free') ? 'free' : 'waived';
+        share.amount_owed = 0;
+      } else if (owed > 0 && paid >= owed) {
+        share.status = 'paid';
+      } else if (paid > owed) {
+        share.status = 'advanced';
+      } else if (paid > 0) {
+        share.status = 'short';
+      } else if (!statuses.includes('covered') && !statuses.includes('covers_other')) {
+        share.status = 'unpaid';
+      }
+      delete share.statuses;
+      return share;
+    });
+
+    return { items: nextItems, shares: nextShares, itemIdToGroupedId: repByOriginalId };
+  }, [rawItems, rawShares]);
+  const summary = useMemo(() => {
+    const source = data?.summary || {};
+    return {
+      ...source,
+      actual_total_cost: items.reduce((total, item) => total + Number(item.actual_cost || 0), 0),
+      estimated_group_total_cost: items.reduce((total, item) => total + Number(item.estimated_cost || 0), 0)
+        * Math.max(1, members.filter((member) => member.status === 'active').length),
+    };
+  }, [data, items, members]);
   const isLeader = Boolean(data?.can_edit);
 
   const memberById = useMemo(() => {
