@@ -699,28 +699,11 @@ export default function PlanDetail() {
                       && item.duration_from_prev_min !== null && item.duration_from_prev_min !== undefined;
                     const travelModePhrase = TRAVEL_MODE_PHRASES[item.travel_mode]
                       || (TRAVEL_MODE_LABELS[item.travel_mode] || '').toLowerCase();
-<<<<<<< HEAD
-
-                    return (
-                      <div
-                        key={item.id}
-                        data-route-item-id={item.id}
-                        className={`route-item ${isFirst ? 'is-start' : ''} ${drag?.id === item.id ? 'is-dragging' : ''}`}
-                        data-category={item.category}
-                        draggable={plan.can_edit}
-                        onDragStart={(event) => {
-                          event.stopPropagation();
-                          startItemDrag(route, item);
-                        }}
-                        onDragEnd={endItemDrag}
-                      >
-=======
                     const isPublicLocation = item.is_public_location === true
                       || item.is_public_location === 1
                       || item.is_public_location === '1';
                     const itemCard = (
                       <>
->>>>>>> 105493e83582260bd44334570c8aa5c90d00a474
                         <div className="route-item-cover" aria-hidden="true">
                           <span>{CATEGORY_LABELS[item.category] || item.category}</span>
                         </div>
@@ -770,7 +753,10 @@ export default function PlanDetail() {
                         className={`route-item ${isFirst ? 'is-start' : ''} ${drag?.id === item.id ? 'is-dragging' : ''}`}
                         data-category={item.category}
                         draggable={plan.can_edit}
-                        onDragStart={() => startItemDrag(route, item)}
+                        onDragStart={(event) => {
+                          event.stopPropagation();
+                          startItemDrag(route, item);
+                        }}
                         onDragEnd={endItemDrag}
                       >
                         {itemCard}
