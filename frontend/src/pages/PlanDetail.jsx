@@ -10,7 +10,7 @@ import { cityLabel } from '../services/cityService';
 import { planService } from '../services/planService';
 import { locationService } from '../services/locationService';
 import { useAuth } from '../contexts/AuthContext';
-import { CATEGORIES, TRAVEL_MODES } from '../constants/enums';
+import { CATEGORIES, PLAN_TYPES, TRAVEL_MODES } from '../constants/enums';
 import {
   CATEGORY_LABELS, TRAVEL_MODE_LABELS, TRAVEL_MODE_PHRASES, PLAN_TYPE_LABELS,
   VISIBILITY_LABELS, MEMBER_ROLE_LABELS, PLAN_TIER_LABELS, formatVnd,
@@ -1633,7 +1633,8 @@ function PlanEditor({ plan, onClose, onSaved, setError }) {
     destination_city_ids: (plan.destination_cities?.length
       ? plan.destination_cities
       : (plan.destination_city ? [plan.destination_city] : [])).map((city) => String(city.id)),
-    description: plan.description || '', start_date: plan.start_date || '', end_date: plan.end_date || '',
+    description: plan.description || '', type: plan.type || PLAN_TYPES[0],
+    start_date: plan.start_date || '', end_date: plan.end_date || '',
   });
   const addCity = (city) => {
     if (!city || selectedCities.some((selected) => String(selected.id) === String(city.id))) return;
@@ -1675,6 +1676,14 @@ function PlanEditor({ plan, onClose, onSaved, setError }) {
   return (
     <Modal title="Sửa plan" onClose={onClose}>
       <label className="field"><span>Tên plan</span><input value={form.title} onChange={(e) => setForm({ ...form, title: e.target.value })} /></label>
+      <label className="field"><span>Loại hình du lịch</span>
+        <select value={form.type} onChange={(event) => setForm({ ...form, type: event.target.value })}>
+          {!PLAN_TYPES.includes(form.type) && (
+            <option value={form.type}>{PLAN_TYPE_LABELS[form.type] || form.type} (hiện tại)</option>
+          )}
+          {PLAN_TYPES.map((type) => <option key={type} value={type}>{PLAN_TYPE_LABELS[type] || type}</option>)}
+        </select>
+      </label>
       <div className="field"><span>Điểm đến</span>
         <div className="selected-destination-list" aria-label="Điểm đến đã chọn">
           {selectedCities.map((city, index) => (

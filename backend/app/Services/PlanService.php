@@ -1751,6 +1751,10 @@ class PlanService
                 $patch[$field] = $data[$field];
             }
         }
+        if (array_key_exists('type', $patch)
+            && (! is_string($patch['type']) || ! in_array($patch['type'], self::VALID_PLAN_TYPES, true))) {
+            throw new \RuntimeException('Loại hình du lịch không hợp lệ', 422);
+        }
         $destinationCityIds = null;
         if (array_key_exists('destination_city_ids', $data)) {
             $destinationCityIds = $this->normalizeDestinationCityIds($data);
