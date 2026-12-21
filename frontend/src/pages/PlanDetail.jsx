@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icons';
+import UserAvatar from '../components/UserAvatar';
 import { API_ORIGIN } from '../services/apiConfig';
 import { Modal, LoadingStatus, EmptyState } from '../components';
 import ActualExpenseSection from '../components/ActualExpenseSection';
@@ -1216,7 +1217,7 @@ function PlanComments({ planId, isAuthenticated, currentPath, count, onCountChan
             : <div className="comment-list">
               {data.comments.map((comment) => (
                 <article className="plan-comment" key={comment.id}>
-                  <div className="comment-avatar" aria-hidden="true">{comment.author_name.slice(0, 1).toUpperCase()}</div>
+                  <UserAvatar className="comment-avatar" name={comment.author_name} src={comment.avatar_url} />
                   <div className="comment-content">
                     <div className="comment-author-row">
                       <strong>{comment.author_name}</strong>
@@ -1244,7 +1245,7 @@ function PlanComments({ planId, isAuthenticated, currentPath, count, onCountChan
                       <div className="comment-replies">
                         {comment.replies.map((reply) => (
                           <div className="plan-comment comment-reply" key={reply.id}>
-                            <div className="comment-avatar" aria-hidden="true">{reply.author_name.slice(0, 1).toUpperCase()}</div>
+                            <UserAvatar className="comment-avatar" name={reply.author_name} src={reply.avatar_url} />
                             <div className="comment-content">
                               <div className="comment-author-row"><strong>{reply.author_name}</strong><time>{reply.created_at?.slice(0, 16).replace('T', ' ')}</time></div>
                               <p>{reply.content}</p>

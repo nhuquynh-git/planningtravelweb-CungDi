@@ -43,6 +43,9 @@ class AiUsageQuotaService
 
             $this->recordSmartPlanUsage($userId);
             $result = $generate();
+            if (is_array($result)) {
+                $result['quota'] = $this->getSmartPlanQuota($userId);
+            }
             if (! $this->db->transStatus()) {
                 throw new \RuntimeException('Không thể ghi nhận lượt Smart Plan.');
             }
@@ -55,6 +58,26 @@ class AiUsageQuotaService
             $this->db->transRollback();
             throw $exception;
         }
+    }
+
+    /** @return array{used:int, limit:int, remaining:int} */
+    public function getSmartPlanQuota(int $userId): array
+    {
+        $user = $this->db->query(
+            'SELECT smart_plan_uses FROM users WHERE id = ?',
+            [$userId]
+        )->getRowArray();
+        if ($user === null) {
+            throw new AiServiceException('Không tìm thấy tài khoản sử dụng Smart Plan.', 404);
+        }
+
+        $used = (int) $user['smart_plan_uses'];
+
+        return [
+            'used' => $used,
+            'limit' => self::SMART_PLAN_LIFETIME_LIMIT,
+            'remaining' => max(0, self::SMART_PLAN_LIFETIME_LIMIT - $used),
+        ];
     }
 
     public function consumePlanAssistant(int $userId, int $planId): void

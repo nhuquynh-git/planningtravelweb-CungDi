@@ -8,6 +8,7 @@ use App\Services\AiDraftException;
 use App\Services\AiDraftService;
 use App\Services\AiPlannerService;
 use App\Services\AiServiceException;
+use App\Services\AiUsageQuotaService;
 use App\Services\AuthService;
 use CodeIgniter\HTTP\ResponseInterface;
 use Throwable;
@@ -70,6 +71,7 @@ class AiPlanner extends BaseApiController
     {
         return $this->handleDraft(fn () => $this->success([
             'drafts' => (new AiDraftService())->listForUser($this->userId()),
+            'quota' => (new AiUsageQuotaService())->getSmartPlanQuota($this->userId()),
         ]));
     }
 

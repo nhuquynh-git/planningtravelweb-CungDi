@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { EmptyState, LoadingStatus, Modal } from '../components';
+import UserAvatar from '../components/UserAvatar';
 import Icon from '../components/Icons';
 import { useAuth } from '../contexts/AuthContext';
 import { locationService } from '../services/locationService';
@@ -309,7 +310,7 @@ export default function LocationDetail() {
           <div className="location-review-list">
             {reviews.reviews.map((review) => (
               <article className="location-review-card" key={review.id}>
-                <div className="location-review-avatar" aria-hidden="true">{(review.reviewer_name || 'N').slice(0, 1).toUpperCase()}</div>
+                <UserAvatar className="location-review-avatar" name={review.reviewer_name} src={review.reviewer_avatar} />
                 <div className="location-review-main">
                   <div className="location-review-meta">
                     <strong>{review.reviewer_name}</strong>

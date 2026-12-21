@@ -525,10 +525,17 @@ class AuthService
      */
     public function formatUser(User $user): array
     {
+        $account = \Config\Database::connect()->table('users')
+            ->select('avatar_url')
+            ->where('id', $user->id)
+            ->get()
+            ->getRowArray();
+
         return [
             'id'                   => $user->id,
             'email'                => $user->email,
             'username'             => $user->username ?? '',
+            'avatar_url'           => $account['avatar_url'] ?? null,
             'groups'               => $user->getGroups(),
             'permissions'          => array_keys($user->getPermissions()),
             'created_at'           => $user->created_at?->format('Y-m-d H:i:s'),
