@@ -34,9 +34,8 @@ function parseNonNegativeInput(raw, { allowEmpty = false, label = 'Số tiền' 
   return { ok: true, value: num };
 }
 
-function formatCellAmount(share, item) {
+function formatCellAmount(share) {
   if (!share) return '—';
-  if (item && Number(item.actual_cost) === 0) return formatVnd(0);
   switch (share.status) {
     case 'waived':
     case 'covered':
@@ -49,17 +48,15 @@ function formatCellAmount(share, item) {
       return formatVnd(share.amount_owed ?? 0);
     case 'unpaid':
     default:
-      // Ô còn trống: tạm hiển thị theo chi phí dự tính / người của địa điểm.
-      if (share.amount_owed === null || share.amount_owed === undefined) {
-        return formatVnd(item?.estimated_cost ?? 0);
-      }
-      return formatVnd(share.amount_owed);
+      return share.amount_owed === null || share.amount_owed === undefined
+        ? '—'
+        : formatVnd(share.amount_owed);
   }
 }
 
-function formatStatusPill(share, item) {
+function formatStatusPill(share) {
   if (!share) return '';
-  const status = getExpenseShareDisplayStatus(share, item);
+  const status = getExpenseShareDisplayStatus(share);
   if (status === 'short' && Number(share.outstanding || 0) > 0) {
     return `${EXPENSE_SHARE_STATUS_LABELS.short} ${formatVnd(share.outstanding)}`;
   }
@@ -202,7 +199,12 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
               {items.map((item) => (
                 <th scope="col" key={item.id} className="col-item-head">
                   <div className="col-item-head-inner">
-                    <span className="col-item-title" title={item.location_name}>{item.location_name}</span>
+                    <span
+                      className="col-item-title"
+                      title={item.route_name ? `${item.location_name} (${item.route_name})` : item.location_name}
+                    >
+                      {item.location_name}
+                    </span>
                     {isLeader && (
                       <button
                         type="button"
@@ -251,17 +253,15 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
                       return <td key={item.id} className="col-share-cell is-empty">—</td>;
                     }
 
-                    const amountText = formatCellAmount(share, item);
-                    const pillText = formatStatusPill(share, item);
-                    const displayStatus = getExpenseShareDisplayStatus(share, item);
-                    const isUnentered = share.status === 'unpaid'
-                      && share.amount_owed === null
-                      && Number(item.actual_cost) !== 0;
+                    const amountText = formatCellAmount(share);
+                    const pillText = formatStatusPill(share);
+                    const displayStatus = getExpenseShareDisplayStatus(share);
+                    const isUnentered = share.status === 'unpaid' && share.amount_owed === null;
                     const canEditCell = isLeader && !isFormer && share.can_edit !== false;
 
                     let tooltip = '';
                     if (isUnentered) {
-                      tooltip = `Tạm tính theo chi phí dự tính: ${formatVnd(item.estimated_cost ?? 0)}/người`;
+                      tooltip = 'Chưa nhập số tiền phải đóng';
                     }
                     if (share.status === 'covered' && share.covered_by_share_id) {
                       const parentShare = shareById.get(share.covered_by_share_id);
@@ -273,7 +273,7 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
                         .filter(Boolean);
                       tooltip = `Phần mình ${formatVnd(share.amount_owed ?? 0)} · Bao: ${names.join(', ')}`;
                     } else if (share.status === 'advanced' && share.refund_due > 0) {
-                      tooltip = `Phần mình ${formatVnd(share.amount_owed ?? 0)} · Đã hoàn ${formatVnd(share.refund_due)}`;
+                      tooltip = `Phần mình ${formatVnd(share.amount_owed ?? 0)} · Được hoàn ${formatVnd(share.refund_due)}`;
                     }
                     if (isFormer) {
                       tooltip = tooltip
@@ -283,7 +283,7 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
 
                     const cellInner = (
                       <>
-                        <span className="expense-cell-amount">
+                        <span className={`expense-cell-amount ${isUnentered ? 'is-unentered' : ''}`}>
                           {amountText}
                         </span>
                         <span className={`expense-pill status-${displayStatus}`}>
@@ -325,7 +325,7 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
                             ? `+${formatVnd(ms.net_balance)}`
                             : `-${formatVnd(Math.abs(ms.net_balance))}`}
                         </strong>
-                        <small>Thiếu {formatVnd(ms.outstanding)} · Hoàn {formatVnd(ms.refund_due)}</small>
+                        <small>Thiếu {formatVnd(ms.outstanding)} · Được hoàn {formatVnd(ms.refund_due)}</small>
                       </div>
                     ) : ms.outstanding > 0 ? (
                       <div className="balance-stack">
@@ -335,7 +335,7 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
                     ) : ms.refund_due > 0 ? (
                       <div className="balance-stack">
                         <strong className="is-credit">+{formatVnd(ms.refund_due)}</strong>
-                        <small>Đã hoàn</small>
+                        <small>Được hoàn</small>
                       </div>
                     ) : (
                       <strong className="is-settled">{formatVnd(0)}</strong>
@@ -446,22 +446,10 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
 }
 
 function ShareEditorModal({ planId, share, member, item, siblingShares, memberById, onClose, onSaved }) {
-  const estimatedPerPerson = Number(item?.estimated_cost ?? 0);
-  const actualGroupCost = Number(item?.actual_cost ?? 0);
-  const defaultCoverAmount = actualGroupCost > 0 ? actualGroupCost : estimatedPerPerson * 2;
   const [status, setStatus] = useState(share.status);
-  const [amountOwed, setAmountOwed] = useState(() => {
-    if (share.status === 'covers_other' || share.status === 'covered') {
-      return share.amount_owed === null || share.amount_owed === undefined
-        ? ''
-        : String(share.amount_owed);
-    }
-    // Ô trống: điền sẵn theo chi phí dự tính / người để trưởng nhóm chỉ cần xác nhận.
-    if (share.amount_owed === null || share.amount_owed === undefined) {
-      return estimatedPerPerson > 0 ? String(estimatedPerPerson) : '';
-    }
-    return String(share.amount_owed);
-  });
+  const [amountOwed, setAmountOwed] = useState(
+    share.amount_owed === null || share.amount_owed === undefined ? '' : String(share.amount_owed),
+  );
   const [amountPaid, setAmountPaid] = useState(String(share.amount_paid ?? 0));
   const [coveredShareIds, setCoveredShareIds] = useState(share.covered_share_ids ?? []);
   const [coveredByShareId, setCoveredByShareId] = useState(
@@ -502,9 +490,6 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
   };
 
   const handleStatusChange = (nextStatus) => {
-    if (status !== nextStatus && (nextStatus === 'covers_other' || nextStatus === 'covered')) {
-      setAmountOwed(nextStatus === 'covers_other' ? String(defaultCoverAmount) : '');
-    }
     setStatus(nextStatus);
     setFormError('');
     if (nextStatus === 'waived') {
@@ -514,20 +499,26 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
       setAmountPaid('0');
     } else if (nextStatus === 'paid') {
       setAmountPaid(amountOwed || '0');
+    } else if (nextStatus === 'advanced') {
+      const currentPaid = /^\d+$/.test(amountPaid.trim()) ? Number(amountPaid.trim()) : 0;
+      const currentOwed = /^\d+$/.test(amountOwed.trim()) ? Number(amountOwed.trim()) : 0;
+      if (currentPaid < currentOwed) {
+        setAmountPaid(String(currentOwed));
+      }
     }
   };
 
   const owedNum = /^\d+$/.test(amountOwed.trim()) ? Number(amountOwed.trim()) : null;
   const paidNum = /^\d+$/.test(amountPaid.trim()) ? Number(amountPaid.trim()) : null;
-  const paidByOthers = useMemo(() => siblingShares
-    .filter((s) => s.id !== share.id && ['paid', 'short', 'advanced', 'covers_other'].includes(s.status))
-    .reduce((sum, s) => sum + Number(s.amount_paid ?? 0), 0), [siblingShares, share.id]);
-  const requiredAdvancedAmount = Math.max(0, actualGroupCost - paidByOthers);
 
   const coversPreviewTotal = useMemo(() => {
     if (status !== 'covers_other') return 0;
-    return owedNum ?? 0;
-  }, [status, owedNum]);
+    const coveredSum = coveredShareIds.reduce((acc, cid) => {
+      const target = siblingShares.find((s) => s.id === cid);
+      return acc + Number(target?.amount_owed || 0);
+    }, 0);
+    return (owedNum ?? 0) + coveredSum;
+  }, [status, coveredShareIds, siblingShares, owedNum]);
 
   const submit = async (event) => {
     event.preventDefault();
@@ -540,7 +531,7 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
       payload.amount_paid = 0;
     } else {
       const parsedOwed = parseNonNegativeInput(amountOwed, {
-        allowEmpty: status === 'unpaid' || status === 'covers_other' || status === 'covered',
+        allowEmpty: status === 'unpaid',
         label: 'Số tiền phải đóng',
       });
       if (!parsedOwed.ok) {
@@ -574,16 +565,33 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
           setFormError('Số tiền ứng trước phải lớn hơn 0.');
           return;
         }
+        if (parsedPaid.value < parsedOwed.value) {
+          setFormError('Số tiền ứng trước phải lớn hơn hoặc bằng số tiền phải đóng.');
+          return;
+        }
         payload.amount_paid = parsedPaid.value;
       } else if (status === 'covers_other') {
         if (coveredShareIds.length === 0) {
           setFormError('Vui lòng chọn ít nhất 1 thành viên được bao.');
           return;
         }
+        const hasMissingTargetOwed = coveredShareIds.some((cid) => {
+          const target = siblingShares.find((s) => s.id === cid);
+          return !target || target.amount_owed === null || target.amount_owed === undefined;
+        });
+        if (hasMissingTargetOwed) {
+          setFormError('Thành viên được bao cần có số tiền phải đóng trước khi chọn Bao.');
+          return;
+        }
         payload.covered_share_ids = coveredShareIds;
       } else if (status === 'covered') {
         if (!coveredByShareId) {
           setFormError('Vui lòng chọn thành viên bao cho ô này.');
+          return;
+        }
+        const selectedPayer = siblingShares.find((s) => s.id === Number(coveredByShareId));
+        if (!selectedPayer || selectedPayer.amount_owed === null || selectedPayer.amount_owed === undefined) {
+          setFormError('Người bao cần có số tiền phải đóng trước khi liên kết.');
           return;
         }
         payload.covered_by_share_id = Number(coveredByShareId);
@@ -628,9 +636,9 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
           </div>
         </fieldset>
 
-        {status !== 'waived' && status !== 'covered' ? (
+        {status !== 'waived' ? (
           <label className="field">
-            <span>{status === 'covers_other' ? 'Phần người bao phải trả (VND)' : 'Phần phải đóng (VND)'}</span>
+            <span>{status === 'covers_other' ? 'Phần của người bao (VND)' : 'Phần phải đóng (VND)'}</span>
             <input
               type="text"
               inputMode="numeric"
@@ -639,11 +647,11 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
               placeholder={status === 'unpaid' ? 'Để trống nếu chưa nhập' : 'Nhập số nguyên VND'}
             />
           </label>
-        ) : status === 'waived' ? (
+        ) : (
           <p className="share-modal-note">
             Ô ở trạng thái <strong>Miễn phí</strong> sẽ đặt phần phải đóng = 0đ và loại khỏi tổng nhóm.
           </p>
-        ) : null}
+        )}
 
         {(status === 'short' || status === 'advanced') && (
           <label className="field">
@@ -658,14 +666,14 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
             {status === 'short' && owedNum !== null && paidNum !== null && paidNum > 0 && paidNum < owedNum && (
               <small className="share-calc-hint is-owing">Còn thiếu: {formatVnd(owedNum - paidNum)}</small>
             )}
-            {status === 'advanced' && paidNum !== null && paidNum < requiredAdvancedAmount && (
-              <small className="share-calc-hint is-owing">
-                Còn thiếu {formatVnd(requiredAdvancedAmount - paidNum)}
+            {status === 'advanced' && owedNum !== null && paidNum !== null && paidNum >= owedNum && (
+              <small className="share-calc-hint is-credit">
+                Được nhóm hoàn lại: {formatVnd(paidNum - owedNum)}
               </small>
             )}
-            {status === 'advanced' && paidNum !== null && paidNum > requiredAdvancedAmount && (
-              <small className="share-calc-hint is-credit">
-                Dư {formatVnd(paidNum - requiredAdvancedAmount)}
+            {status === 'advanced' && owedNum !== null && paidNum !== null && paidNum < owedNum && (
+              <small className="share-calc-hint is-owing">
+                Số tiền ứng trước phải lớn hơn hoặc bằng phần phải đóng ({formatVnd(owedNum)})
               </small>
             )}
           </label>
@@ -681,24 +689,24 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
                 {coverableShares.map((target) => {
                   const targetMember = memberById.get(target.plan_member_id);
                   const checked = coveredShareIds.includes(target.id);
+                  const missingOwed = target.amount_owed === null || target.amount_owed === undefined;
                   return (
-                    <label key={target.id} className="share-cover-option">
+                    <label key={target.id} className={`share-cover-option ${missingOwed && !checked ? 'is-disabled' : ''}`}>
                       <input
                         type="checkbox"
                         checked={checked}
+                        disabled={missingOwed && !checked}
                         onChange={() => toggleCoveredId(target.id)}
                       />
                       <span>{targetMember?.name || `Thành viên #${target.plan_member_id}`}</span>
-                      <small>{target.amount_owed === null || target.amount_owed === undefined
-                        ? '0đ'
-                        : formatVnd(target.amount_owed)}</small>
+                      <small>{missingOwed ? 'Chưa nhập tiền' : formatVnd(target.amount_owed)}</small>
                     </label>
                   );
                 })}
               </div>
             )}
             <p className="share-calc-hint">
-              Tổng tiền {member.name} phải trả: <strong>{formatVnd(coversPreviewTotal)}</strong>
+              Tổng tiền {member.name} phải trả (tự tính): <strong>{formatVnd(coversPreviewTotal)}</strong>
             </p>
           </div>
         )}
@@ -710,10 +718,15 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
               <option value="">-- Chọn người bao --</option>
               {payerCandidates.map((candidate) => {
                 const candidateMember = memberById.get(candidate.plan_member_id);
+                const missingOwed = candidate.amount_owed === null || candidate.amount_owed === undefined;
                 return (
-                  <option key={candidate.id} value={candidate.id}>
+                  <option
+                    key={candidate.id}
+                    value={candidate.id}
+                    disabled={missingOwed && String(candidate.id) !== coveredByShareId}
+                  >
                     {candidateMember?.name || `Thành viên #${candidate.plan_member_id}`}
-                    {candidate.amount_owed === null ? ' (chưa nhập tiền)' : ` (${formatVnd(candidate.amount_owed)})`}
+                    {missingOwed ? ' (chưa nhập tiền)' : ` (${formatVnd(candidate.amount_owed)})`}
                   </option>
                 );
               })}
