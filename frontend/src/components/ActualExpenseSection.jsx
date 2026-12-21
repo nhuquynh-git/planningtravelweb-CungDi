@@ -69,6 +69,7 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
   const [error, setError] = useState('');
   const [editingCell, setEditingCell] = useState(null);
   const [editingItem, setEditingItem] = useState(null);
+  const [creatingCustom, setCreatingCustom] = useState(false);
 
   const load = useCallback(async ({ silent = false } = {}) => {
     if (!silent) setLoading(true);
@@ -179,7 +180,12 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
           </div>
           <div className="actual-expense-mode-hint">
             {isLeader ? (
-              <span>Bấm vào ô để đổi trạng thái</span>
+              <>
+                <span>Bấm vào ô để đổi trạng thái</span>
+                <button type="button" className="btn btn-primary btn-sm" onClick={() => setCreatingCustom(true)}>
+                  <Icon name="plus" size={14} /> Thêm cột
+                </button>
+              </>
             ) : (
               <span className="actual-expense-readonly-badge">
                 <Icon name="eye" size={14} /> Chế độ chỉ xem
@@ -197,7 +203,16 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
             <tr>
               <th scope="col" className="col-member-head">Thành viên</th>
               {items.map((item) => (
-                <th scope="col" key={item.id} className="col-item-head">
+                <th
+                  scope="col"
+                  key={item.id}
+                  className="col-item-head"
+                  onContextMenu={(event) => {
+                    if (!isLeader) return;
+                    event.preventDefault();
+                    setCreatingCustom(true);
+                  }}
+                >
                   <div className="col-item-head-inner">
                     <span
                       className="col-item-title"
@@ -437,6 +452,18 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
           onClose={() => setEditingItem(null)}
           onSaved={(nextData) => {
             setEditingItem(null);
+            handleUpdated(nextData);
+          }}
+        />
+      )}
+
+      {isLeader && creatingCustom && (
+        <CustomExpenseModal
+          planId={planId}
+          activeMemberCount={summary?.active_member_count ?? 1}
+          onClose={() => setCreatingCustom(false)}
+          onSaved={(nextData) => {
+            setCreatingCustom(false);
             handleUpdated(nextData);
           }}
         />
@@ -749,12 +776,100 @@ function ShareEditorModal({ planId, share, member, item, siblingShares, memberBy
   );
 }
 
+function CustomExpenseModal({ planId, activeMemberCount, onClose, onSaved }) {
+  const [name, setName] = useState('');
+  const [actualCost, setActualCost] = useState('');
+  const [busy, setBusy] = useState('');
+  const [formError, setFormError] = useState('');
+
+  const save = async (split) => {
+    const cleanedName = name.trim();
+    if (!cleanedName) {
+      setFormError('Tên cột chi phí là bắt buộc.');
+      return;
+    }
+    const parsed = parseNonNegativeInput(actualCost, {
+      allowEmpty: !split,
+      label: 'Giá tiền',
+    });
+    if (!parsed.ok) {
+      setFormError(parsed.error);
+      return;
+    }
+    setBusy(split ? 'split' : 'save');
+    setFormError('');
+    try {
+      let updated = await planService.createCustomExpense(planId, {
+        name: cleanedName,
+        actual_cost: parsed.value,
+      });
+      if (split) {
+        const customItem = (updated.items ?? []).find((item) => item.custom_expense && item.location_name === cleanedName);
+        if (!customItem) throw new Error('Không thể tìm cột chi phí vừa tạo.');
+        updated = await planService.splitCustomExpense(planId, customItem.custom_expense_id, {
+          actual_cost: parsed.value,
+        });
+      }
+      onSaved(updated);
+    } catch (err) {
+      setFormError(err.message || 'Không thể thêm cột chi phí.');
+    } finally {
+      setBusy('');
+    }
+  };
+
+  return (
+    <Modal title="Thêm cột chi phí" onClose={onClose}>
+      {formError && <div className="inline-error" role="alert">{formError}</div>}
+      <label className="field">
+        <span>Tên địa điểm/quán</span>
+        <input
+          value={name}
+          onChange={(event) => setName(event.target.value)}
+          placeholder="Ví dụ: Quán nem nướng địa phương"
+          maxLength={150}
+        />
+      </label>
+      <label className="field">
+        <span>Tổng chi thực tế cả nhóm (VND)</span>
+        <input
+          type="text"
+          inputMode="numeric"
+          value={actualCost}
+          onChange={(event) => setActualCost(event.target.value)}
+          placeholder="Nhập tổng tiền VND"
+        />
+      </label>
+      {Number(actualCost) > 0 && (
+        <p className="share-modal-meta">
+          Cả nhóm {activeMemberCount} người · Dự kiến {formatVnd(Number(actualCost))} tổng chi phí
+        </p>
+      )}
+      <div className="modal-actions">
+        <button type="button" className="btn btn-ghost" onClick={onClose} disabled={Boolean(busy)}>Hủy</button>
+        {item.custom_expense && (
+          <button type="button" className="btn btn-danger-ghost" onClick={deleteCustom} disabled={Boolean(busy) || deleting}>
+            {deleting ? 'Đang xóa...' : 'Xóa cột'}
+          </button>
+        )}
+        <button type="button" className="btn btn-primary" disabled={Boolean(busy)} onClick={() => save(false)}>
+          {busy === 'save' ? 'Đang lưu...' : 'Thêm cột'}
+        </button>
+        <button type="button" className="btn btn-primary" disabled={Boolean(busy)} onClick={() => save(true)}>
+          {busy === 'split' ? 'Đang chia...' : 'Thêm và chia đều'}
+        </button>
+      </div>
+    </Modal>
+  );
+}
+
 function ItemActualCostModal({ planId, item, activeMemberCount, onClose, onSaved }) {
   const [actualCost, setActualCost] = useState(
     item.actual_cost === null || item.actual_cost === undefined ? '' : String(item.actual_cost),
   );
   const [busy, setBusy] = useState('');
   const [formError, setFormError] = useState('');
+  const [deleting, setDeleting] = useState(false);
 
   const suggestedGroupCost = Number(item.estimated_cost || 0) * Math.max(1, activeMemberCount);
 
@@ -767,7 +882,9 @@ function ItemActualCostModal({ planId, item, activeMemberCount, onClose, onSaved
     }
     setBusy('save');
     try {
-      const updated = await planService.updateItemActualCost(planId, item.id, { actual_cost: parsed.value });
+      const updated = item.custom_expense
+        ? await planService.updateCustomExpense(planId, item.custom_expense_id, { actual_cost: parsed.value })
+        : await planService.updateItemActualCost(planId, item.id, { actual_cost: parsed.value });
       onSaved(updated);
     } catch (err) {
       setFormError(err.message || 'Không thể cập nhật tổng chi phí địa điểm.');
@@ -785,7 +902,9 @@ function ItemActualCostModal({ planId, item, activeMemberCount, onClose, onSaved
     }
     setBusy('split');
     try {
-      const updated = await planService.splitItemEvenly(planId, item.id, { actual_cost: parsed.value });
+      const updated = item.custom_expense
+        ? await planService.splitCustomExpense(planId, item.custom_expense_id, { actual_cost: parsed.value })
+        : await planService.splitItemEvenly(planId, item.id, { actual_cost: parsed.value });
       onSaved(updated);
     } catch (err) {
       setFormError(err.message || 'Không thể chia tiền cho địa điểm.');
@@ -794,13 +913,28 @@ function ItemActualCostModal({ planId, item, activeMemberCount, onClose, onSaved
     }
   };
 
+  const deleteCustom = async () => {
+    if (!item.custom_expense || !window.confirm(`Xóa cột chi phí "${item.location_name}"?`)) return;
+    setDeleting(true);
+    setFormError('');
+    try {
+      const updated = await planService.deleteCustomExpense(planId, item.custom_expense_id);
+      onSaved(updated);
+    } catch (err) {
+      setFormError(err.message || 'Không thể xóa cột chi phí.');
+    } finally {
+      setDeleting(false);
+    }
+  };
+
   return (
-    <Modal title="Chi phí thực tế địa điểm" onClose={onClose}>
+    <Modal title={item.custom_expense ? 'Cột chi phí tùy chỉnh' : 'Chi phí thực tế địa điểm'} onClose={onClose}>
       <div className="share-modal-context">
         <strong>{item.location_name}</strong>
         <span>
-          Dự tính {formatVnd(item.estimated_cost ?? 0)}/người
-          {suggestedGroupCost > 0 ? ` · Cả nhóm (${activeMemberCount} người): ${formatVnd(suggestedGroupCost)}` : ''}
+          {item.custom_expense
+            ? 'Chi phí ghi bổ sung ngoài lịch trình địa điểm'
+            : `Dự tính ${formatVnd(item.estimated_cost ?? 0)}/người${suggestedGroupCost > 0 ? ` · Cả nhóm (${activeMemberCount} người): ${formatVnd(suggestedGroupCost)}` : ''}`}
         </span>
       </div>
 
