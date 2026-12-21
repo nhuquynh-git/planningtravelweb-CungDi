@@ -2,7 +2,7 @@
   position: fixed;
   z-index: 36;
   bottom: 20px;
-  right: 20px;
+  left: 20px;
   width: min(320px, calc(100vw - 32px));
   font-family: inherit;
 }
@@ -85,7 +85,7 @@
 .newbie-widget-panel {
   position: absolute;
   bottom: calc(100% + 10px);
-  right: 0;
+  left: 0;
   display: flex;
   max-height: min(68vh, 560px);
   flex-direction: column;
@@ -258,7 +258,7 @@
 @media (max-width: 640px) {
   .newbie-mission-widget {
     bottom: max(12px, env(safe-area-inset-bottom));
-    right: 12px;
+    left: 12px;
     width: min(300px, calc(100vw - 24px));
   }
 
