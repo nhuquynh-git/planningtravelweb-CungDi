@@ -2,11 +2,13 @@ import { useEffect, useState } from 'react';
 import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { adminConsoleService } from '../services/adminConsoleService';
+import { adminLocationService } from '../services/adminLocationService';
 import { creditService } from '../services/creditService';
 import { API_ORIGIN } from '../services/apiConfig';
 import { Modal, Pagination as PageNavigation } from '../components';
 import { CREDIT_PACKAGE_LABELS } from '../constants/labels';
 import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
+import { locationImageUrl } from './locationUtils';
 import './AdminConsole.css';
 
 const SECTIONS = [
@@ -291,6 +293,9 @@ export default function AdminConsole() {
   const [groupBy, setGroupBy] = useState('day');
   const [editingGame, setEditingGame] = useState(null);
   const [editingAffiliate, setEditingAffiliate] = useState(null);
+  const [editingLocationPhoto, setEditingLocationPhoto] = useState(null);
+  const [locationPhoto, setLocationPhoto] = useState(null);
+  const [locationPhotoError, setLocationPhotoError] = useState('');
   const [affiliateForm, setAffiliateForm] = useState(emptyAffiliate);
   const [selectedIds, setSelectedIds] = useState([]);
   const [duplicateLocations, setDuplicateLocations] = useState(null);
@@ -346,6 +351,8 @@ export default function AdminConsole() {
     setNewbieAwardResults([]);
     setEditingGame(null);
     setGrantingUser(null);
+    setEditingLocationPhoto(null);
+    setLocationPhoto(null);
   };
   useEffect(() => {
     setSelectedIds([]);
@@ -405,6 +412,40 @@ export default function AdminConsole() {
       setError(cause.message || 'Không thể kiểm tra địa điểm trùng.');
     } finally {
       setDuplicateLoading(false);
+    }
+  };
+  const chooseLocationPhoto = (event) => {
+    const file = event.target.files?.[0] ?? null;
+    try {
+      validatePhoto(file);
+      setLocationPhoto(file);
+      setLocationPhotoError('');
+    } catch (cause) {
+      event.target.value = '';
+      setLocationPhoto(null);
+      setLocationPhotoError(cause.message);
+    }
+  };
+  const saveLocationPhoto = async (event) => {
+    event.preventDefault();
+    if (!editingLocationPhoto || !locationPhoto) {
+      setLocationPhotoError('Vui lòng chọn ảnh mới.');
+      return;
+    }
+    setBusy(true);
+    setLocationPhotoError('');
+    setError('');
+    setNotice('');
+    try {
+      await adminLocationService.uploadCover(editingLocationPhoto.id, locationPhoto);
+      setNotice(`Đã cập nhật ảnh cho địa điểm "${editingLocationPhoto.name}".`);
+      setEditingLocationPhoto(null);
+      setLocationPhoto(null);
+      setRefreshKey((key) => key + 1);
+    } catch (cause) {
+      setLocationPhotoError(cause.message || 'Không thể cập nhật ảnh địa điểm.');
+    } finally {
+      setBusy(false);
     }
   };
   const reportAction = (report, action) => {
@@ -680,7 +721,7 @@ export default function AdminConsole() {
                 { action: 'hard_delete', label: 'Xóa cứng', danger: true, onClick: () => bulkAction('hard_delete', 'Đã xóa cứng các địa điểm đã chọn.') },
               ]} />
               <DataTable><thead><tr><th><input type="checkbox" aria-label="Chọn tất cả địa điểm trên trang này" title="Chọn tất cả địa điểm trên trang này" checked={rows.length > 0 && rows.every((row) => selectedIds.includes(row.id))} onChange={toggleAll} /></th><th>Địa điểm</th><th>Nguồn</th><th>Địa chỉ</th><th>Ảnh bìa</th><th>Trạng thái</th><th>Tạo lúc</th><th>Thao tác</th></tr></thead>
-                <tbody>{rows.map((location) => <tr key={location.id}><td><input type="checkbox" checked={selectedIds.includes(location.id)} onChange={() => toggleSelected(location.id)} aria-label={`Chọn địa điểm ${location.name}`} /></td><td>{location.name}<small>#{location.id}</small></td><td>{location.provider}</td><td>{location.address || '—'}</td><td>{location.cover_url ? <a href={location.cover_url} target="_blank" rel="noreferrer">Xem ảnh</a> : '—'}</td><td>{location.submission_status === 'approved' ? 'Đang công khai' : location.submission_status === 'pending' ? 'Chờ duyệt' : 'Đã ẩn'}{location.rejection_reason && <small>{location.rejection_reason}</small>}</td><td>{displayDate(location.created_at)}</td><td className="admin-actions">{location.submission_status === 'approved' ? <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.bulkLocations([location.id], 'soft_hide'), 'Đã ẩn địa điểm.')}>Ẩn mềm</button> : location.submission_status === 'rejected' ? <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.bulkLocations([location.id], 'restore'), 'Đã công khai lại địa điểm.')}>Công khai lại</button> : <Link className="btn btn-ghost btn-sm" to="/admin/locations?tab=submissions">Duyệt đề xuất</Link>}<button className="btn btn-danger-ghost btn-sm" disabled={busy} onClick={() => { if (window.confirm(`Xóa cứng địa điểm "${location.name}" khỏi database?`)) runAction(() => adminConsoleService.bulkLocations([location.id], 'hard_delete'), 'Đã xóa cứng địa điểm.'); }}>Xóa cứng</button></td></tr>)}</tbody>
+                <tbody>{rows.map((location) => <tr key={location.id}><td><input type="checkbox" checked={selectedIds.includes(location.id)} onChange={() => toggleSelected(location.id)} aria-label={`Chọn địa điểm ${location.name}`} /></td><td>{location.name}<small>#{location.id}</small></td><td>{location.provider}</td><td>{location.address || '—'}</td><td>{location.cover_url ? <a href={locationImageUrl(location.cover_url)} target="_blank" rel="noreferrer">Xem ảnh</a> : '—'}</td><td>{location.submission_status === 'approved' ? 'Đang công khai' : location.submission_status === 'pending' ? 'Chờ duyệt' : 'Đã ẩn'}{location.rejection_reason && <small>{location.rejection_reason}</small>}</td><td>{displayDate(location.created_at)}</td><td className="admin-actions">{location.submission_status === 'approved' && <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => { setEditingLocationPhoto(location); setLocationPhoto(null); setLocationPhotoError(''); }}>Đổi ảnh</button>}{location.submission_status === 'approved' ? <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.bulkLocations([location.id], 'soft_hide'), 'Đã ẩn địa điểm.')}>Ẩn mềm</button> : location.submission_status === 'rejected' ? <button className="btn btn-ghost btn-sm" disabled={busy} onClick={() => runAction(() => adminConsoleService.bulkLocations([location.id], 'restore'), 'Đã công khai lại địa điểm.')}>Công khai lại</button> : <Link className="btn btn-ghost btn-sm" to="/admin/locations?tab=submissions">Duyệt đề xuất</Link>}<button className="btn btn-danger-ghost btn-sm" disabled={busy} onClick={() => { if (window.confirm(`Xóa cứng địa điểm "${location.name}" khỏi database?`)) runAction(() => adminConsoleService.bulkLocations([location.id], 'hard_delete'), 'Đã xóa cứng địa điểm.'); }}>Xóa cứng</button></td></tr>)}</tbody>
               </DataTable>
               <PageNavigation pagination={pagination} onChange={setPage} />
             </section>
@@ -836,6 +877,27 @@ export default function AdminConsole() {
             <div className="admin-actions">
               <button type="button" className="btn btn-ghost" onClick={() => setGrantingUser(null)}>Hủy</button>
               <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Đang cộng…' : 'Xác nhận cộng lượt'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+      {editingLocationPhoto && (
+        <Modal title={`Thay ảnh: ${editingLocationPhoto.name}`} onClose={() => { setEditingLocationPhoto(null); setLocationPhoto(null); }} >
+          <form className="admin-form" onSubmit={saveLocationPhoto}>
+            {locationPhotoError && <div className="inline-error" role="alert">{locationPhotoError}</div>}
+            {editingLocationPhoto.cover_url && (
+              <div className="admin-mini-game-cover-preview">
+                <img src={locationImageUrl(editingLocationPhoto.cover_url)} alt={`Ảnh hiện tại của ${editingLocationPhoto.name}`} />
+              </div>
+            )}
+            <label>Ảnh mới từ máy
+              <input type="file" accept={PHOTO_ACCEPT} onChange={chooseLocationPhoto} />
+              <small>JPG, PNG hoặc WebP · tối đa 5 MB</small>
+            </label>
+            {locationPhoto && <p className="admin-footnote">Ảnh đã chọn: {locationPhoto.name}</p>}
+            <div className="admin-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => { setEditingLocationPhoto(null); setLocationPhoto(null); }}>Hủy</button>
+              <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Đang tải ảnh…' : 'Lưu ảnh mới'}</button>
             </div>
           </form>
         </Modal>

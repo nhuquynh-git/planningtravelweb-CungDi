@@ -24,6 +24,11 @@ export const adminLocationService = {
   reports: () => api.get('/admin/location-review-reports').then(unwrap),
   resolveReport: (id, action, note = '') => api.post(`/admin/location-review-reports/${id}/resolve`, { action, note }).then(unwrap),
   bulkResolveReports: (ids, action) => api.post('/admin/location-review-reports/bulk', { ids, action }).then(unwrap),
+  uploadCover: (id, file) => {
+    const formData = new FormData();
+    formData.append('photo', file);
+    return api.upload(`/admin/locations/${id}/cover/upload`, formData).then(unwrap);
+  },
   updateLocation: (id, fields) => api.put(`/admin/locations/${id}`, fields).then(unwrap),
   chooseCover: (locationId, reviewId) => api.post(`/admin/locations/${locationId}/cover`, { review_id: reviewId }).then(unwrap),
 };

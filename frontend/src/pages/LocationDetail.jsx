@@ -35,6 +35,10 @@ export default function LocationDetail() {
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState('');
   const [coverBusy, setCoverBusy] = useState(null);
+  const [editingCover, setEditingCover] = useState(false);
+  const [coverUploadPhoto, setCoverUploadPhoto] = useState(null);
+  const [coverUploadBusy, setCoverUploadBusy] = useState(false);
+  const [coverUploadError, setCoverUploadError] = useState('');
   const [editingLocation, setEditingLocation] = useState(false);
   const [editForm, setEditForm] = useState({ name: '', address: '', description: '' });
   const [editBusy, setEditBusy] = useState(false);
@@ -105,6 +109,48 @@ export default function LocationDetail() {
     }
   };
 
+  const openCoverEditor = () => {
+    setCoverUploadPhoto(null);
+    setCoverUploadError('');
+    setEditingCover(true);
+  };
+
+  const chooseCoverPhoto = (event) => {
+    const file = event.target.files?.[0] ?? null;
+    try {
+      validatePhoto(file);
+      setCoverUploadPhoto(file);
+      setCoverUploadError('');
+    } catch (err) {
+      event.target.value = '';
+      setCoverUploadPhoto(null);
+      setCoverUploadError(err.message);
+    }
+  };
+
+  const saveCoverPhoto = async (event) => {
+    event.preventDefault();
+    if (!coverUploadPhoto) {
+      setCoverUploadError('Vui lòng chọn ảnh mới.');
+      return;
+    }
+    setCoverUploadBusy(true);
+    setCoverUploadError('');
+    try {
+      const result = await adminLocationService.uploadCover(id, coverUploadPhoto);
+      setLocation((current) => current
+        ? { ...current, cover_photo_url: result.cover_url, cover_review_id: null }
+        : current);
+      setEditingCover(false);
+      setCoverUploadPhoto(null);
+      setNotice('Đã cập nhật ảnh bìa địa điểm.');
+    } catch (err) {
+      setCoverUploadError(err.message);
+    } finally {
+      setCoverUploadBusy(false);
+    }
+  };
+
   const openLocationEditor = () => {
     setEditForm({
       name: location.name || '',
@@ -154,10 +200,15 @@ export default function LocationDetail() {
 
       <section className="location-detail-hero">
         <div className={`location-detail-cover ${coverPhoto ? '' : 'has-fallback'}`}>
-          {coverPhoto ? <img src={coverPhoto} alt={`Ảnh bìa ${location.name} do cộng đồng chia sẻ`} /> : (
-            <div><Icon name="pin" size={42} /><span>Chưa có ảnh bìa do cộng đồng chọn</span></div>
+          {coverPhoto ? <img src={coverPhoto} alt={`Ảnh bìa ${location.name}`} /> : (
+            <div><Icon name="pin" size={42} /><span>Chưa có ảnh bìa</span></div>
           )}
-          <span className="location-cover-label"><Icon name="image" size={15} /> Ảnh từ đánh giá cộng đồng</span>
+          <span className="location-cover-label"><Icon name="image" size={15} /> Ảnh bìa địa điểm</span>
+          {isAdmin && (
+            <button type="button" className="btn btn-primary btn-sm location-cover-admin-edit" onClick={openCoverEditor}>
+              <Icon name="edit" size={15} /> Thay ảnh
+            </button>
+          )}
         </div>
         <div className="location-detail-heading">
           <span className="location-detail-type">{locationTypeLabel(location)}</span>
@@ -316,6 +367,23 @@ export default function LocationDetail() {
             <div className="modal-actions">
               <button type="button" className="btn btn-ghost" onClick={() => setEditingLocation(false)}>Hủy</button>
               <button type="submit" className="btn btn-primary" disabled={editBusy}>{editBusy ? 'Đang lưu...' : 'Lưu thay đổi'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
+      {editingCover && (
+        <Modal title={`Thay ảnh bìa: ${location.name}`} onClose={() => { setEditingCover(false); setCoverUploadPhoto(null); }}>
+          <form onSubmit={saveCoverPhoto}>
+            {coverUploadPhoto && <p className="page-hint">Ảnh đã chọn: {coverUploadPhoto.name}</p>}
+            <label className="field"><span>Chọn ảnh từ máy</span>
+              <input type="file" accept={PHOTO_ACCEPT} onChange={chooseCoverPhoto} />
+              <small>JPG, PNG hoặc WebP · tối đa 5 MB</small>
+            </label>
+            {coverUploadError && <p className="location-form-error" role="alert">{coverUploadError}</p>}
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => { setEditingCover(false); setCoverUploadPhoto(null); }}>Hủy</button>
+              <button type="submit" className="btn btn-primary" disabled={coverUploadBusy}>{coverUploadBusy ? 'Đang tải ảnh...' : 'Lưu ảnh mới'}</button>
             </div>
           </form>
         </Modal>

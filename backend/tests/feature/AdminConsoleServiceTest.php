@@ -4,10 +4,13 @@ declare(strict_types=1);
 
 namespace Tests\Feature;
 
+use App\Libraries\LocalStorage;
 use App\Services\AdminDashboardService;
 use App\Services\AdminGameService;
 use App\Services\AdminManagementService;
 use App\Services\AuthService;
+use App\Services\LocationDirectoryService;
+use CodeIgniter\HTTP\Files\UploadedFile;
 use CodeIgniter\Shield\Entities\User;
 use CodeIgniter\Shield\Models\UserModel;
 use Tests\Support\DatabaseTestCase;
@@ -238,6 +241,62 @@ final class AdminConsoleServiceTest extends DatabaseTestCase
         }
     }
 
+    public function testAdminCanReplacePublicLocationCoverAndClearSelectedReviewCover(): void
+    {
+        $submitter = $this->createUser('location_cover_submitter');
+        $admin = $this->createUser('location_cover_admin');
+        $locationId = $this->createSubmittedLocation((int) $submitter->id, 'manual', 'approved');
+        $contents = base64_decode('iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR4nGNgYAAAAAMAASsJTYQAAAAASUVORK5CYII=');
+        $tempPath = tempnam(sys_get_temp_dir(), 'location-cover-');
+        file_put_contents($tempPath, $contents);
+        $newPath = null;
+        $reviewId = null;
+
+        try {
+            $this->db->table('location_reviews')->insert([
+                'user_id' => (int) $submitter->id,
+                'location_id' => $locationId,
+                'rating' => 5,
+                'comment' => 'Ảnh bìa cũ',
+                'photo_url' => '/uploads/location-submissions/' . bin2hex(random_bytes(16)) . '.png',
+                'status' => 'visible',
+                'created_at' => date('Y-m-d H:i:s'),
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            $reviewId = (int) $this->db->insertID();
+            $this->db->table('locations')->where('id', $locationId)->update([
+                'initial_photo_url' => '/uploads/location-submissions/' . bin2hex(random_bytes(16)) . '.png',
+                'cover_review_id' => $reviewId,
+            ]);
+
+            $newPath = (new LocationDirectoryService())->updatePublicLocationPhoto(
+                $locationId,
+                (int) $admin->id,
+                $this->uploadedFile($tempPath, 'new-cover.png', strlen($contents))
+            );
+
+            $location = $this->db->table('locations')->where('id', $locationId)->get()->getRowArray();
+            $this->assertSame($newPath, $location['initial_photo_url']);
+            $this->assertNull($location['cover_review_id']);
+            $this->assertFileExists(rtrim(FCPATH, DIRECTORY_SEPARATOR) . str_replace('/', DIRECTORY_SEPARATOR, $newPath));
+            $this->assertSame(1, $this->db->table('admin_audit_events')
+                ->where('action', 'update')->where('target_type', 'location')->where('target_id', $locationId)->countAllResults());
+        } finally {
+            if ($newPath !== null) {
+                (new LocalStorage('public/uploads/location-covers', '/uploads/location-covers'))->delete($newPath);
+            }
+            if (is_file($tempPath)) {
+                unlink($tempPath);
+            }
+            if ($reviewId !== null) {
+                $this->db->table('location_reviews')->where('id', $reviewId)->delete();
+            }
+            $this->db->table('admin_audit_events')->where('target_type', 'location')->where('target_id', $locationId)->delete();
+            $this->db->table('location_submissions')->where('location_id', $locationId)->delete();
+            $this->db->table('locations')->where('id', $locationId)->delete();
+        }
+    }
+
     public function testAdminCanGrantUserCreditsAndLedgerBalance(): void
     {
         $user = $this->createUser('credit_grant_target');
@@ -289,5 +348,33 @@ final class AdminConsoleServiceTest extends DatabaseTestCase
         ]);
 
         return $locationId;
+    }
+
+    private function uploadedFile(string $path, string $name, int $size): UploadedFile
+    {
+        return new class($path, $name, null, $size, UPLOAD_ERR_OK) extends UploadedFile {
+            public function isValid(): bool
+            {
+                return $this->getError() === UPLOAD_ERR_OK;
+            }
+
+            public function getMimeType(): string
+            {
+                return 'image/png';
+            }
+
+            public function move(string $targetPath, ?string $name = null, bool $overwrite = false): bool
+            {
+                $destination = rtrim($targetPath, '/\\') . DIRECTORY_SEPARATOR . ($name ?? basename($this->path));
+                if (! @rename($this->path, $destination)) {
+                    return false;
+                }
+
+                $this->path = $destination;
+                $this->hasMoved = true;
+
+                return true;
+            }
+        };
     }
 }
