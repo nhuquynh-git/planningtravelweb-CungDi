@@ -478,6 +478,7 @@ input[type="file"]::file-selector-button { border: 1px solid var(--cd-border); b
 .game-card:nth-child(3n+3) .game-cover { background: linear-gradient(135deg, #e887ac, #c45186); }
 .game-badge { position: absolute; top: 8px; left: 8px; background: rgba(255,255,255,.9); color: var(--cd-teal); font-size: 10px; letter-spacing: 0; padding: 3px 8px; border-radius: 999px; }
 .game-body { padding: 12px; display: grid; gap: 6px; }
+.game-name { margin: 0; color: var(--cd-ink); font-size: 15px; line-height: 1.35; }
 .game-body strong { font-size: 14px; }
 .game-body p { font-size: 12px; color: var(--cd-muted); line-height: 1.5; }
 .game-body .game-player-count { color: var(--cd-teal); font-size: 12px; font-weight: 700; }

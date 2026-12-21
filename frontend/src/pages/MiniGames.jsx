@@ -22,7 +22,8 @@ const initial = { players: 5, duration: '', equipment: '', setting: '' };
 
 export default function MiniGames() {
   const navigate = useNavigate();
-  const [filters, setFilters] = useState(initial);
+  const [draftFilters, setDraftFilters] = useState(initial);
+  const [appliedFilters, setAppliedFilters] = useState(initial);
   const [games, setGames] = useState([]);
   const [page, setPage] = useState(1);
   const [pagination, setPagination] = useState({ page: 1, per_page: 12, total: 0, pages: 0 });
@@ -33,7 +34,7 @@ export default function MiniGames() {
 
   useEffect(() => {
     let alive = true;
-    Promise.all([miniGameService.list({ ...filters, page, per_page: 12 }), miniGameService.affiliates()])
+    Promise.all([miniGameService.list({ ...appliedFilters, page, per_page: 12 }), miniGameService.affiliates()])
       .then(([result, ads]) => {
         if (alive) {
           setGames(result.games ?? []);
@@ -44,16 +45,25 @@ export default function MiniGames() {
       .catch((err) => { if (alive) setError(err.message); })
       .finally(() => { if (alive) setLoading(false); });
     return () => { alive = false; };
-  }, [filters, page]);
+  }, [appliedFilters, page]);
 
-  const set = (key, value) => {
+  const setDraft = (key, value) => {
+    setDraftFilters((prev) => ({ ...prev, [key]: value }));
+  };
+  const applyFilters = () => {
     setLoading(true);
     setPage(1);
-    setFilters((prev) => ({ ...prev, [key]: value }));
+    setAppliedFilters({ ...draftFilters });
+  };
+  const clearFilters = () => {
+    setLoading(true);
+    setPage(1);
+    setDraftFilters(initial);
+    setAppliedFilters(initial);
   };
   const pickRandom = async () => {
     try {
-      const game = await miniGameService.random(filters);
+      const game = await miniGameService.random(appliedFilters);
       if (game) navigate(`/mini-games/${game.id}`);
       else setError('Không có mini game phù hợp với bộ lọc.');
     } catch (err) { setError(err.message); }
@@ -73,16 +83,17 @@ export default function MiniGames() {
         <div className="filter-row">
           <span className="filter-label">Số người chơi</span>
           <div className="stepper">
-            <button type="button" aria-label="Giảm số người" onClick={() => set('players', Math.max(1, filters.players - 1))}>−</button>
-            <strong>{filters.players} người</strong>
-            <button type="button" aria-label="Tăng số người" onClick={() => set('players', filters.players + 1)}>+</button>
+            <button type="button" aria-label="Giảm số người" onClick={() => setDraft('players', Math.max(1, draftFilters.players - 1))}>−</button>
+            <strong>{draftFilters.players} người</strong>
+            <button type="button" aria-label="Tăng số người" onClick={() => setDraft('players', draftFilters.players + 1)}>+</button>
           </div>
         </div>
-        <ChipFilter label="Thời gian chơi" options={DURATIONS} value={filters.duration} onChange={(v) => set('duration', v)} />
-        <ChipFilter label="Dụng cụ cần có" options={EQUIPMENT} value={filters.equipment} onChange={(v) => set('equipment', v)} />
-        <ChipFilter label="Chơi ở đâu" options={SETTINGS} value={filters.setting} onChange={(v) => set('setting', v)} />
+        <ChipFilter label="Thời gian chơi" options={DURATIONS} value={draftFilters.duration} onChange={(v) => setDraft('duration', v)} />
+        <ChipFilter label="Dụng cụ cần có" options={EQUIPMENT} value={draftFilters.equipment} onChange={(v) => setDraft('equipment', v)} />
+        <ChipFilter label="Chơi ở đâu" options={SETTINGS} value={draftFilters.setting} onChange={(v) => setDraft('setting', v)} />
         <div className="filter-actions">
-          <button type="button" className="btn btn-ghost btn-sm" onClick={() => { setLoading(true); setPage(1); setFilters(initial); }}>Xóa bộ lọc</button>
+          <button type="button" className="btn btn-ghost btn-sm" onClick={clearFilters}>Xóa bộ lọc</button>
+          <button type="button" className="btn btn-primary btn-sm" onClick={applyFilters}>Lọc</button>
           <button type="button" className="btn btn-primary btn-sm" onClick={pickRandom}><Icon name="game" size={16} /> Chọn ngẫu nhiên</button>
         </div>
       </section>
@@ -106,7 +117,7 @@ export default function MiniGames() {
                 <Pagination pagination={{ ...pagination, pages: pagination.pages }} onChange={setPage} />
               )}
               <div className="game-body">
-                <strong>{game.name}</strong>
+                <h3 className="game-name">{game.name}</h3>
                 <p className="game-player-count">{game.min_players}–{game.max_players} người</p>
                 <p>{game.description}</p>
                 <div className="game-meta">

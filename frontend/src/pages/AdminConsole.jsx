@@ -189,11 +189,28 @@ function GameForm({ game, onSave, onCancel, busy }) {
   };
 
   const toggleTag = (tagType, value) => {
-    const key = `${tagType}:${value}`;
-    const tags = form.tags || [];
-    update('tags', tags.some((tag) => `${tag.tag_type}:${tag.value}` === key)
-      ? tags.filter((tag) => `${tag.tag_type}:${tag.value}` !== key)
-      : [...tags, { tag_type: tagType, value }]);
+    setForm((current) => {
+      const tags = Array.isArray(current.tags) ? current.tags : [];
+      const exists = tags.some((tag) => tag?.tag_type === tagType && tag?.value === value);
+      return {
+        ...current,
+        tags: exists
+          ? tags.filter((tag) => !(tag?.tag_type === tagType && tag?.value === value))
+          : [...tags, { tag_type: tagType, value }],
+      };
+    });
+  };
+
+  const TAG_LABELS = {
+    none: 'Không cần dụng cụ',
+    paper: 'Giấy bút',
+    cards: 'Bài, thẻ',
+    phone: 'Điện thoại',
+    ball: 'Bóng, đồ chơi',
+    car: 'Trên xe',
+    table: 'Quanh bàn ăn',
+    room: 'Trong phòng',
+    outdoor: 'Ngoài trời',
   };
 
   return (
@@ -230,11 +247,11 @@ function GameForm({ game, onSave, onCancel, busy }) {
       <div className="admin-tag-options">
         <strong>Dụng cụ</strong>
         {['none', 'paper', 'cards', 'phone', 'ball'].map((value) => (
-          <label key={value}><input type="checkbox" checked={(form.tags || []).some((tag) => tag.tag_type === 'equipment' && tag.value === value)} onChange={() => toggleTag('equipment', value)} />{value}</label>
+          <label key={value}><input type="checkbox" checked={(form.tags || []).some((tag) => tag.tag_type === 'equipment' && tag.value === value)} onChange={() => toggleTag('equipment', value)} /><span>{TAG_LABELS[value]}</span></label>
         ))}
         <strong>Không gian</strong>
         {['car', 'table', 'room', 'outdoor'].map((value) => (
-          <label key={value}><input type="checkbox" checked={(form.tags || []).some((tag) => tag.tag_type === 'setting' && tag.value === value)} onChange={() => toggleTag('setting', value)} />{value}</label>
+          <label key={value}><input type="checkbox" checked={(form.tags || []).some((tag) => tag.tag_type === 'setting' && tag.value === value)} onChange={() => toggleTag('setting', value)} /><span>{TAG_LABELS[value]}</span></label>
         ))}
       </div>
       <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu mini game'}</button>
