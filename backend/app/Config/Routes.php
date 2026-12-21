@@ -90,6 +90,7 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->get('admin/locations/submissions', 'Api\AdminLocation::submissions');
         $routes->get('admin/locations/pending-counts', 'Api\AdminLocation::pendingCounts');
         $routes->get('admin/locations', 'Api\AdminConsole::locations');
+        $routes->get('admin/locations/duplicates', 'Api\AdminConsole::locationDuplicates');
         $routes->post('admin/locations/bulk', 'Api\AdminConsole::bulkLocations');
         $routes->put('admin/locations/(:num)', 'Api\AdminLocation::updateLocation/$1');
         $routes->post('admin/locations/submissions/(:num)/approve', 'Api\AdminLocation::approve/$1');

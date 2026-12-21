@@ -71,6 +71,13 @@
 .admin-tag-options strong { color: var(--cd-ink); }
 .admin-tag-options label { display: inline-flex; align-items: center; gap: 4px; font-weight: 500; }
 .admin-tag-options input { width: auto; min-height: 0; accent-color: var(--cd-teal); }
+.admin-location-duplicates { display: grid; gap: 18px; max-height: 70vh; overflow-y: auto; }
+.admin-location-duplicates section { display: grid; gap: 8px; }
+.admin-location-duplicates h3 { margin: 0; font-size: 14px; }
+.admin-duplicate-group { display: grid; gap: 7px; padding: 12px; border: 1px solid var(--cd-border); border-radius: 10px; background: #fbfdfd; }
+.admin-duplicate-location { display: grid; gap: 3px; padding: 8px 9px; border-radius: 8px; background: #fff; color: var(--cd-teal); }
+.admin-duplicate-location:hover { background: #edf8f6; }
+.admin-duplicate-location small { color: var(--cd-muted); }
 .admin-tag-options label span { user-select: none; cursor: pointer; }
 .admin-affiliate-form { margin-bottom: 20px; padding: 14px; border: 1px solid var(--cd-border); border-radius: 11px; background: #fbfdfd; }
 .admin-bulk-bar { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin: 10px 0; padding: 9px 10px; border: 1px solid #b9ded9; border-radius: 10px; background: #edf8f6; color: var(--cd-teal-dark); font-size: 12px; }

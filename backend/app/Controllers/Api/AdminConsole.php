@@ -76,6 +76,11 @@ class AdminConsole extends BaseApiController
         return $this->handle(fn () => $this->success($this->management->locations($this->filters())));
     }
 
+    public function locationDuplicates(): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success($this->management->locationDuplicates()));
+    }
+
     public function bulkLocations(): ResponseInterface
     {
         return $this->handle(function (): ResponseInterface {

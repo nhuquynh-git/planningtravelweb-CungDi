@@ -21,6 +21,7 @@ export const adminConsoleService = {
   restorePlan: (id) => api.post(`/admin/plans/${id}/restore`, {}).then(unwrap),
   setOfficial: (id, isOfficial) => api.post(`/admin/plans/${id}/official`, { is_official: isOfficial }).then(unwrap),
   locations: (filters) => api.get(`/admin/locations${queryString(filters)}`).then(unwrap),
+  locationDuplicates: () => api.get('/admin/locations/duplicates').then(unwrap),
   bulkLocations: (ids, action) => api.post('/admin/locations/bulk', { ids, action }).then(unwrap),
   users: (filters) => api.get(`/admin/users${queryString(filters)}`).then(unwrap),
   bulkUsers: (ids, action, reason = '') => api.post('/admin/users/bulk', { ids, action, reason }).then(unwrap),
