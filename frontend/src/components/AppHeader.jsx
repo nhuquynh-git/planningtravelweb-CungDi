@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { notificationService } from '../services/notificationService';
 import Icon from './Icons';
+import logoFinal from '../assets/logo_final_background.png';
 
 const TABS = [
   { to: '/', label: 'Khám phá plan', icon: 'compass', end: true },
@@ -50,8 +51,7 @@ export default function AppHeader() {
     <header className="app-header">
       <div className="header-inner">
         <Link to="/" className="brand" aria-label="Cùng Đi - trang chủ">
-          <span className="brand-mark">C</span>
-          <span className="brand-name">Cùng Đi</span>
+          <img className="brand-logo" src={logoFinal} alt="Cùng Đi" />
         </Link>
 
         <nav className={`main-nav ${menuOpen ? 'is-open' : ''}`} aria-label="Điều hướng chính">
