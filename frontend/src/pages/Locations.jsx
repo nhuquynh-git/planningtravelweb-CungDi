@@ -1,6 +1,6 @@
 import { useEffect, useState } from 'react';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { EmptyState, LoadingStatus } from '../components';
+import { EmptyState, LoadingStatus, Modal } from '../components';
 import Icon from '../components/Icons';
 import Pagination from '../components/Pagination';
 import SubmissionPhoto from '../components/SubmissionPhoto';
@@ -8,6 +8,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { locationService } from '../services/locationService';
 import { getRecentLocationSearches, rememberLocationSearch } from '../utils/recentLocationSearches';
 import { locationImageUrl, locationTypeLabel, formatRating } from './locationUtils';
+import { adminLocationService } from '../services/adminLocationService';
 import './Locations.css';
 
 const TYPES = [
@@ -20,7 +21,7 @@ const TYPES = [
 ];
 
 export default function Locations() {
-  const { isAuthenticated } = useAuth();
+  const { user, isAuthenticated } = useAuth();
   const navigate = useNavigate();
   const routeLocation = useLocation();
   const [activeTab, setActiveTab] = useState(routeLocation.state?.activeTab === 'mine' ? 'mine' : 'discover');
@@ -32,11 +33,16 @@ export default function Locations() {
   const [page, setPage] = useState(1);
   const [directory, setDirectory] = useState({ locations: [], pagination: { pages: 0, total: 0 } });
   const [submissions, setSubmissions] = useState([]);
+  const [editingLocation, setEditingLocation] = useState(null);
+  const [editForm, setEditForm] = useState({ name: '', address: '', description: '' });
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState('');
   const [loadedRequest, setLoadedRequest] = useState('');
   const [error, setError] = useState('');
   const requestKey = JSON.stringify([appliedQuery, providerClass, sort, page]);
   const loading = loadedRequest !== requestKey;
   const visibleTab = activeTab === 'mine' && isAuthenticated ? 'mine' : 'discover';
+  const isAdmin = user?.groups?.some((group) => ['admin', 'superadmin'].includes(group));
 
   useEffect(() => {
     let active = true;
@@ -72,6 +78,33 @@ export default function Locations() {
     setPage(1);
     setAppliedQuery(cleanedQuery);
     if (cleanedQuery) setRecentSearches(rememberLocationSearch(cleanedQuery));
+  };
+
+  const openLocationEditor = (location) => {
+    setEditingLocation(location);
+    setEditForm({
+      name: location.name || '',
+      address: location.address || '',
+      description: location.description || '',
+    });
+    setEditError('');
+  };
+
+  const saveLocation = async (event) => {
+    event.preventDefault();
+    if (!editingLocation) return;
+    setEditBusy(true);
+    setEditError('');
+    try {
+      await adminLocationService.updateLocation(editingLocation.id, editForm);
+      setEditingLocation(null);
+      const data = await locationService.directory({ q: appliedQuery, provider_class: providerClass, sort, page });
+      setDirectory(data);
+    } catch (err) {
+      setEditError(err.message);
+    } finally {
+      setEditBusy(false);
+    }
   };
 
   return (
@@ -162,7 +195,14 @@ export default function Locations() {
               <>
                 <p className="locations-result-count">{directory.pagination.total} địa điểm đã được cộng đồng kiểm duyệt</p>
                 <div className="location-grid">
-                  {directory.locations.map((location) => <LocationCard key={location.id} location={location} />)}
+                  {directory.locations.map((location) => (
+                    <LocationCard
+                      key={location.id}
+                      location={location}
+                      isAdmin={isAdmin}
+                      onEdit={() => openLocationEditor(location)}
+                    />
+                  ))}
                 </div>
                 <Pagination pagination={{ ...directory.pagination, page }} onChange={setPage} />
               </>
@@ -199,27 +239,55 @@ export default function Locations() {
         </section>
       )}
 
+      {editingLocation && (
+        <Modal title="Chỉnh sửa địa điểm công khai" onClose={() => setEditingLocation(null)} wide>
+          <form onSubmit={saveLocation}>
+            <label className="field"><span>Tên địa điểm *</span>
+              <input required maxLength="150" value={editForm.name} onChange={(event) => setEditForm((current) => ({ ...current, name: event.target.value }))} />
+            </label>
+            <label className="field"><span>Địa chỉ</span>
+              <input maxLength="500" value={editForm.address} onChange={(event) => setEditForm((current) => ({ ...current, address: event.target.value }))} />
+            </label>
+            <label className="field"><span>Mô tả</span>
+              <textarea rows="5" maxLength="2000" value={editForm.description} onChange={(event) => setEditForm((current) => ({ ...current, description: event.target.value }))} />
+            </label>
+            {editError && <p className="location-form-error" role="alert">{editError}</p>}
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setEditingLocation(null)}>Hủy</button>
+              <button type="submit" className="btn btn-primary" disabled={editBusy}>{editBusy ? 'Đang lưu...' : 'Lưu thay đổi'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
+
     </div>
   );
 }
 
-function LocationCard({ location }) {
+function LocationCard({ location, isAdmin, onEdit }) {
   const photo = locationImageUrl(location.cover_photo_url);
   return (
-    <Link to={`/locations/${location.id}`} className="location-card">
-      <div className={`location-card-image ${photo ? '' : 'has-fallback'}`}>
-        {photo ? <img src={photo} alt={`Ảnh cộng đồng tại ${location.name}`} loading="lazy" /> : <Icon name="pin" size={34} />}
-        <span className="location-card-type">{locationTypeLabel(location)}</span>
-      </div>
-      <div className="location-card-content">
-        <div className="location-card-title"><h2>{location.name}</h2><Icon name="back" size={16} /></div>
-        <p className="location-card-address"><Icon name="pin" size={13} /> {location.address || 'Chưa có địa chỉ'}</p>
-        <div className="location-card-rating">
-          <span aria-label={`${formatRating(location.rating_avg)} trên 5 sao`}>★ {formatRating(location.rating_avg)}</span>
-          <small>{Number(location.rating_count) ? `${location.rating_count} đánh giá` : 'Chưa có đánh giá'}</small>
+    <article className="location-card">
+      <Link to={`/locations/${location.id}`} className="location-card-main">
+        <div className={`location-card-image ${photo ? '' : 'has-fallback'}`}>
+          {photo ? <img src={photo} alt={`Ảnh cộng đồng tại ${location.name}`} loading="lazy" /> : <Icon name="pin" size={34} />}
+          <span className="location-card-type">{locationTypeLabel(location)}</span>
         </div>
-      </div>
-    </Link>
+        <div className="location-card-content">
+          <div className="location-card-title"><h2>{location.name}</h2><Icon name="back" size={16} /></div>
+          <p className="location-card-address"><Icon name="pin" size={13} /> {location.address || 'Chưa có địa chỉ'}</p>
+          <div className="location-card-rating">
+            <span aria-label={`${formatRating(location.rating_avg)} trên 5 sao`}>★ {formatRating(location.rating_avg)}</span>
+            <small>{Number(location.rating_count) ? `${location.rating_count} đánh giá` : 'Chưa có đánh giá'}</small>
+          </div>
+        </div>
+      </Link>
+      {isAdmin && (
+        <button type="button" className="location-card-edit btn btn-ghost btn-sm" onClick={onEdit}>
+          <Icon name="edit" size={15} /> Chỉnh sửa
+        </button>
+      )}
+    </article>
   );
 }
 

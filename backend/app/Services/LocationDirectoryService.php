@@ -574,6 +574,71 @@ class LocationDirectoryService
         ];
     }
 
+    /** @param list<int> $submissionIds */
+    public function bulkModerateSubmissions(array $submissionIds, int $adminId): void
+    {
+        foreach ($submissionIds as $submissionId) {
+            $this->moderateSubmission($submissionId, $adminId, true);
+        }
+    }
+
+    /** @param list<int> $reviewIds */
+    public function bulkModerateReviewPhotos(array $reviewIds, int $adminId): void
+    {
+        foreach ($reviewIds as $reviewId) {
+            $this->moderateReviewPhoto($reviewId, $adminId, true);
+        }
+    }
+
+    /** @param list<int> $reportIds */
+    public function bulkModerateReviewReports(array $reportIds, int $adminId, bool $hide): void
+    {
+        foreach ($reportIds as $reportId) {
+            $this->moderateReviewReport($reportId, $adminId, $hide);
+        }
+    }
+
+    /** @param array<string,mixed> $input */
+    public function updatePublicLocation(int $locationId, int $adminId, array $input): void
+    {
+        $this->assertPublicLocation($locationId);
+        $name = trim((string) ($input['name'] ?? ''));
+        $address = trim((string) ($input['address'] ?? ''));
+        $description = trim((string) ($input['description'] ?? ''));
+        if ($name === '' || mb_strlen($name) > 150
+            || mb_strlen($address) > 500 || mb_strlen($description) > 2000) {
+            throw new \RuntimeException('Tên, địa chỉ hoặc mô tả địa điểm không hợp lệ', 422);
+        }
+
+        $now = date('Y-m-d H:i:s');
+        $this->db->transBegin();
+        try {
+            $this->db->table('locations')->where('id', $locationId)->update([
+                'name' => $name,
+                'address' => $address === '' ? null : $address,
+                'description' => $description === '' ? null : $description,
+                'updated_at' => $now,
+            ]);
+            $this->db->table('location_submissions')
+                ->where('location_id', $locationId)
+                ->where('status', 'approved')
+                ->update([
+                    'proposed_name' => $name,
+                    'proposed_address' => $address === '' ? null : $address,
+                    'description' => $description === '' ? null : $description,
+                    'updated_at' => $now,
+                ]);
+            (new AdminAuditService())->record($adminId, 'update', 'location', $locationId, ['name' => $name]);
+            $this->db->transComplete();
+            if ($this->db->transStatus() === false) {
+                throw new \RuntimeException('Không thể cập nhật địa điểm', 500);
+            }
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            throw $e;
+        }
+    }
+
     /** @return array{path:string,mime:string} */
     public function pendingReviewPhoto(int $reviewId): array
     {

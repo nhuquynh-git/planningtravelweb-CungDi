@@ -72,6 +72,23 @@ class AdminLocation extends BaseApiController
         });
     }
 
+    public function bulkSubmissions(): ResponseInterface
+    {
+        return $this->handle(function () {
+            $adminId = $this->adminId();
+            $body = $this->body();
+            $ids = $this->bulkIds($body['ids'] ?? []);
+            $action = (string) ($body['action'] ?? '');
+            if ($action !== 'approve') {
+                throw new \RuntimeException('Thao tác hàng loạt đề xuất không hợp lệ', 422);
+            }
+            $this->directory->bulkModerateSubmissions($ids, $adminId);
+            $this->audit->record($adminId, 'bulk_approve', 'location_submission', 0, ['ids' => $ids]);
+
+            return $this->success(null, 'Đã duyệt tất cả đề xuất đã chọn');
+        });
+    }
+
     public function pendingReviews(): ResponseInterface
     {
         return $this->handle(function () {
@@ -105,6 +122,23 @@ class AdminLocation extends BaseApiController
             $this->audit->record($adminId, 'reject', 'location_review', (int) $id, ['reason' => $reason]);
 
             return $this->success(null, 'Đã từ chối đánh giá');
+        });
+    }
+
+    public function bulkReviews(): ResponseInterface
+    {
+        return $this->handle(function () {
+            $adminId = $this->adminId();
+            $body = $this->body();
+            $ids = $this->bulkIds($body['ids'] ?? []);
+            $action = (string) ($body['action'] ?? '');
+            if ($action !== 'approve') {
+                throw new \RuntimeException('Thao tác hàng loạt đánh giá không hợp lệ', 422);
+            }
+            $this->directory->bulkModerateReviewPhotos($ids, $adminId);
+            $this->audit->record($adminId, 'bulk_approve', 'location_review', 0, ['ids' => $ids]);
+
+            return $this->success(null, 'Đã duyệt tất cả đánh giá có ảnh đã chọn');
         });
     }
 
@@ -145,6 +179,33 @@ class AdminLocation extends BaseApiController
         });
     }
 
+    public function bulkReviewReports(): ResponseInterface
+    {
+        return $this->handle(function () {
+            $adminId = $this->adminId();
+            $body = $this->body();
+            $ids = $this->bulkIds($body['ids'] ?? []);
+            $action = (string) ($body['action'] ?? '');
+            if (! in_array($action, ['hide', 'dismiss'], true)) {
+                throw new \RuntimeException('Thao tác hàng loạt báo cáo không hợp lệ', 422);
+            }
+            $this->directory->bulkModerateReviewReports($ids, $adminId, $action === 'hide');
+            $this->audit->record($adminId, 'bulk_' . $action, 'report', 0, ['ids' => $ids]);
+
+            return $this->success(null, $action === 'hide' ? 'Đã ẩn tất cả đánh giá đã chọn' : 'Đã bỏ qua tất cả báo cáo đã chọn');
+        });
+    }
+
+    public function updateLocation($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id) {
+            $adminId = $this->adminId();
+            $this->directory->updatePublicLocation((int) $id, $adminId, $this->body());
+
+            return $this->success(null, 'Đã cập nhật địa điểm công khai');
+        });
+    }
+
     public function chooseCover($id): ResponseInterface
     {
         return $this->handle(function () use ($id) {
@@ -168,11 +229,29 @@ class AdminLocation extends BaseApiController
         if ($user === null) {
             throw new \RuntimeException('Vui lòng đăng nhập', 401);
         }
-        if (! in_array('admin', $user['groups'] ?? [], true)) {
+        if (! in_array('admin', $user['groups'] ?? [], true)
+            && ! in_array('superadmin', $user['groups'] ?? [], true)) {
             throw new \RuntimeException('Bạn không có quyền quản trị địa điểm', 403);
         }
 
         return (int) $user['id'];
+    }
+
+    /** @return list<int> */
+    private function bulkIds($ids): array
+    {
+        if (! is_array($ids)) {
+            throw new \RuntimeException('Danh sách địa điểm không hợp lệ', 422);
+        }
+        $normalized = array_values(array_unique(array_filter(array_map(
+            static fn ($id) => is_numeric($id) && (int) $id > 0 ? (int) $id : null,
+            $ids
+        ))));
+        if ($normalized === []) {
+            throw new \RuntimeException('Vui lòng chọn ít nhất một mục', 422);
+        }
+
+        return $normalized;
     }
 
     private function body(): array

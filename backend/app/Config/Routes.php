@@ -91,14 +91,18 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->get('admin/locations/pending-counts', 'Api\AdminLocation::pendingCounts');
         $routes->get('admin/locations', 'Api\AdminConsole::locations');
         $routes->post('admin/locations/bulk', 'Api\AdminConsole::bulkLocations');
+        $routes->put('admin/locations/(:num)', 'Api\AdminLocation::updateLocation/$1');
         $routes->post('admin/locations/submissions/(:num)/approve', 'Api\AdminLocation::approve/$1');
         $routes->post('admin/locations/submissions/(:num)/reject', 'Api\AdminLocation::reject/$1');
+        $routes->post('admin/locations/submissions/bulk', 'Api\AdminLocation::bulkSubmissions');
         $routes->get('admin/location-reviews', 'Api\AdminLocation::pendingReviews');
         $routes->get('admin/location-reviews/(:num)/photo', 'Api\Location::reviewSubmissionPhoto/$1');
         $routes->post('admin/location-reviews/(:num)/approve', 'Api\AdminLocation::approveReview/$1');
         $routes->post('admin/location-reviews/(:num)/reject', 'Api\AdminLocation::rejectReview/$1');
+        $routes->post('admin/location-reviews/bulk', 'Api\AdminLocation::bulkReviews');
         $routes->get('admin/location-review-reports', 'Api\AdminLocation::reviewReports');
         $routes->post('admin/location-review-reports/(:num)/resolve', 'Api\AdminLocation::resolveReviewReport/$1');
+        $routes->post('admin/location-review-reports/bulk', 'Api\AdminLocation::bulkReviewReports');
         $routes->post('admin/locations/(:num)/cover', 'Api\AdminLocation::chooseCover/$1');
         $routes->post('admin/plans/(:num)/hide', 'Api\AdminPlan::hide/$1');
         $routes->post('admin/plans/(:num)/restore', 'Api\AdminPlan::restore/$1');

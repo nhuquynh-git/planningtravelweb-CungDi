@@ -24,6 +24,10 @@
 .locations-result-count { margin: 12px 0; color: var(--cd-muted); font-size: 12px; }
 .location-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(245px, 1fr)); gap: 18px; }
 .location-card { min-width: 0; overflow: hidden; border: 1px solid var(--cd-border); border-radius: 16px; background: #fff; box-shadow: var(--shadow-sm); transition: transform 180ms ease, box-shadow 180ms ease; }
+.location-card-main { display: block; }
+.location-card-edit { width: calc(100% - 20px); margin: 0 10px 10px; }
+.location-detail-title-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.admin-location-bulk-actions { display: flex; justify-content: flex-end; margin-bottom: 12px; }
 .location-card:hover { transform: translateY(-3px); box-shadow: var(--shadow-md); }
 .location-card-image { position: relative; display: grid; height: 190px; place-items: center; overflow: hidden; background: #dcebed; color: var(--cd-teal); }
 .location-card-image img { width: 100%; height: 100%; object-fit: cover; transition: transform 250ms ease; }

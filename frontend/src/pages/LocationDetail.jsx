@@ -35,7 +35,11 @@ export default function LocationDetail() {
   const [reportBusy, setReportBusy] = useState(false);
   const [reportError, setReportError] = useState('');
   const [coverBusy, setCoverBusy] = useState(null);
-  const isAdmin = user?.groups?.includes('admin');
+  const [editingLocation, setEditingLocation] = useState(false);
+  const [editForm, setEditForm] = useState({ name: '', address: '', description: '' });
+  const [editBusy, setEditBusy] = useState(false);
+  const [editError, setEditError] = useState('');
+  const isAdmin = user?.groups?.some((group) => ['admin', 'superadmin'].includes(group));
   const requestKey = JSON.stringify([id, isAuthenticated, refreshKey]);
   const loading = loadedRequest !== requestKey;
 
@@ -101,6 +105,32 @@ export default function LocationDetail() {
     }
   };
 
+  const openLocationEditor = () => {
+    setEditForm({
+      name: location.name || '',
+      address: location.address || '',
+      description: location.description || '',
+    });
+    setEditError('');
+    setEditingLocation(true);
+  };
+
+  const saveLocation = async (event) => {
+    event.preventDefault();
+    setEditBusy(true);
+    setEditError('');
+    try {
+      await adminLocationService.updateLocation(id, editForm);
+      setEditingLocation(false);
+      setNotice('Đã cập nhật địa điểm công khai.');
+      refresh();
+    } catch (err) {
+      setEditError(err.message);
+    } finally {
+      setEditBusy(false);
+    }
+  };
+
   if (loading) return <div className="page-shell"><LoadingStatus label="Đang tải địa điểm..." /></div>;
   if (error && !location) return <div className="page-shell"><div className="inline-error" role="alert">{error}</div><Link className="back-link" to="/locations">Quay lại danh sách</Link></div>;
   if (!location) return null;
@@ -131,7 +161,14 @@ export default function LocationDetail() {
         </div>
         <div className="location-detail-heading">
           <span className="location-detail-type">{locationTypeLabel(location)}</span>
-          <h1>{location.name}</h1>
+          <div className="location-detail-title-row">
+            <h1>{location.name}</h1>
+            {isAdmin && (
+              <button type="button" className="btn btn-ghost btn-sm" onClick={openLocationEditor}>
+                <Icon name="edit" size={16} /> Chỉnh sửa địa điểm
+              </button>
+            )}
+          </div>
           <p><Icon name="pin" size={16} /> {location.address || 'Chưa có địa chỉ'}</p>
           {location.description && <p className="location-detail-description">{location.description}</p>}
           <div className="location-detail-rating">
@@ -262,6 +299,27 @@ export default function LocationDetail() {
           </nav>
         )}
       </section>
+
+      {editingLocation && (
+        <Modal title="Chỉnh sửa địa điểm công khai" onClose={() => setEditingLocation(false)} wide>
+          <form onSubmit={saveLocation}>
+            <label className="field"><span>Tên địa điểm *</span>
+              <input required maxLength="150" value={editForm.name} onChange={(event) => setEditForm((current) => ({ ...current, name: event.target.value }))} />
+            </label>
+            <label className="field"><span>Địa chỉ</span>
+              <input maxLength="500" value={editForm.address} onChange={(event) => setEditForm((current) => ({ ...current, address: event.target.value }))} />
+            </label>
+            <label className="field"><span>Mô tả</span>
+              <textarea rows="5" maxLength="2000" value={editForm.description} onChange={(event) => setEditForm((current) => ({ ...current, description: event.target.value }))} />
+            </label>
+            {editError && <p className="location-form-error" role="alert">{editError}</p>}
+            <div className="modal-actions">
+              <button type="button" className="btn btn-ghost" onClick={() => setEditingLocation(false)}>Hủy</button>
+              <button type="submit" className="btn btn-primary" disabled={editBusy}>{editBusy ? 'Đang lưu...' : 'Lưu thay đổi'}</button>
+            </div>
+          </form>
+        </Modal>
+      )}
 
       {reporting && (
         <Modal title="Báo cáo đánh giá" onClose={() => setReporting(null)}>
