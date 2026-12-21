@@ -157,6 +157,56 @@ export default function AdminLocations() {
     }
   };
 
+  const bulkApproveSubmissions = async () => {
+    if (!submissions.length || !window.confirm(`Duyệt tất cả ${submissions.length} đề xuất địa điểm đang chờ?`)) return;
+    setBusy('bulk-submissions');
+    setError('');
+    setNotice('');
+    try {
+      await adminLocationService.bulkApproveSubmissions(submissions.map((item) => item.submission_id));
+      setNotice(`Đã duyệt tất cả ${submissions.length} đề xuất địa điểm.`);
+      notifyAdminQueuesChanged();
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const bulkApproveReviews = async () => {
+    if (!reviews.length || !window.confirm(`Duyệt tất cả ${reviews.length} đánh giá có ảnh đang chờ?`)) return;
+    setBusy('bulk-reviews');
+    setError('');
+    setNotice('');
+    try {
+      await adminLocationService.bulkApproveReviews(reviews.map((item) => item.review_id));
+      setNotice(`Đã duyệt tất cả ${reviews.length} đánh giá có ảnh.`);
+      notifyAdminQueuesChanged();
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy('');
+    }
+  };
+
+  const bulkDismissReports = async () => {
+    if (!reports.length || !window.confirm(`Bỏ qua tất cả ${reports.length} báo cáo đánh giá đang chờ?`)) return;
+    setBusy('bulk-reports');
+    setError('');
+    setNotice('');
+    try {
+      await adminLocationService.bulkResolveReports(reports.map((item) => item.report_id), 'dismiss');
+      setNotice(`Đã bỏ qua tất cả ${reports.length} báo cáo đánh giá.`);
+      await load();
+    } catch (err) {
+      setError(err.message);
+    } finally {
+      setBusy('');
+    }
+  };
+
   return (
     <div className="page-shell admin-locations-page">
       <header className="locations-heading">
@@ -184,7 +234,13 @@ export default function AdminLocations() {
       {notice && <div className="inline-success" role="status">{notice}</div>}
       {loading ? <LoadingStatus label="Đang tải hàng đợi..." /> : activeTab === 'submissions' ? (
         submissions.length === 0 ? <EmptyState title="Không có đề xuất chờ duyệt" message="Đề xuất mới sẽ xuất hiện tại đây." /> : (
-          <div className="admin-location-list">
+          <>
+            <div className="admin-location-bulk-actions">
+              <button type="button" className="btn btn-primary" disabled={busy !== ''} onClick={bulkApproveSubmissions}>
+                <Icon name="check" size={16} /> Duyệt tất cả
+              </button>
+            </div>
+            <div className="admin-location-list">
             {submissions.map((item) => (
               <article key={item.submission_id} className="admin-location-card">
                 <div className="admin-location-icon"><Icon name="pin" size={22} /></div>
@@ -213,11 +269,18 @@ export default function AdminLocations() {
                 </div>
               </article>
             ))}
-          </div>
+            </div>
+          </>
         )
       ) : activeTab === 'reviews' ? (
         reviews.length === 0 ? <EmptyState title="Không có đánh giá có ảnh chờ duyệt" message="Đánh giá kèm ảnh sẽ xuất hiện tại đây trước khi được công khai." /> : (
-          <div className="admin-location-list">
+          <>
+            <div className="admin-location-bulk-actions">
+              <button type="button" className="btn btn-primary" disabled={busy !== ''} onClick={bulkApproveReviews}>
+                <Icon name="check" size={16} /> Duyệt tất cả
+              </button>
+            </div>
+            <div className="admin-location-list">
             {reviews.map((item) => (
               <article key={item.review_id} className="admin-location-card admin-review-report">
                 <div className="admin-location-content">
@@ -238,11 +301,18 @@ export default function AdminLocations() {
                 </div>
               </article>
             ))}
-          </div>
+            </div>
+          </>
         )
       ) : (
         reports.length === 0 ? <EmptyState title="Không có báo cáo chờ xử lý" message="Báo cáo đánh giá mới sẽ xuất hiện tại đây." /> : (
-          <div className="admin-location-list">
+          <>
+            <div className="admin-location-bulk-actions">
+              <button type="button" className="btn btn-ghost" disabled={busy !== ''} onClick={bulkDismissReports}>
+                Bỏ tất cả
+              </button>
+            </div>
+            <div className="admin-location-list">
             {reports.map((report) => (
               <article key={report.report_id} className="admin-location-card admin-review-report">
                 <div className="admin-location-content">
@@ -263,7 +333,8 @@ export default function AdminLocations() {
                 </div>
               </article>
             ))}
-          </div>
+            </div>
+          </>
         )
       )}
 

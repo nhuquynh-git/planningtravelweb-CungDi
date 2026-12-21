@@ -21,6 +21,7 @@ export const adminConsoleService = {
   restorePlan: (id) => api.post(`/admin/plans/${id}/restore`, {}).then(unwrap),
   setOfficial: (id, isOfficial) => api.post(`/admin/plans/${id}/official`, { is_official: isOfficial }).then(unwrap),
   locations: (filters) => api.get(`/admin/locations${queryString(filters)}`).then(unwrap),
+  locationDuplicates: () => api.get('/admin/locations/duplicates').then(unwrap),
   bulkLocations: (ids, action) => api.post('/admin/locations/bulk', { ids, action }).then(unwrap),
   users: (filters) => api.get(`/admin/users${queryString(filters)}`).then(unwrap),
   bulkUsers: (ids, action, reason = '') => api.post('/admin/users/bulk', { ids, action, reason }).then(unwrap),
@@ -37,6 +38,11 @@ export const adminConsoleService = {
   saveCatalog: (data, id) => (id
     ? api.put(`/admin/minigames/catalog/${id}`, data)
     : api.post('/admin/minigames/catalog', data)).then(unwrap),
+  uploadCatalogPhoto: (id, file) => {
+    const formData = new FormData();
+    formData.append('photo', file);
+    return api.upload(`/admin/minigames/catalog/${id}/photo`, formData).then(unwrap);
+  },
   publishCatalog: (id, isPublished) => api.post(`/admin/minigames/catalog/${id}/publish`, { is_published: isPublished }).then(unwrap),
   affiliates: (filters) => api.get(`/admin/minigames/affiliates${queryString(filters)}`).then(unwrap),
   saveAffiliate: (data, id) => (id

@@ -90,6 +90,95 @@ class AdminManagementService
         return ['items' => $rows, 'pagination' => $this->paginationResult($page, $perPage, (int) $total)];
     }
 
+    /** @return array{name_duplicates:list<array<string,mixed>>,position_duplicates:list<array<string,mixed>>,total:int} */
+    public function locationDuplicates(): array
+    {
+        $rows = $this->db->table('locations l')
+            ->select('l.id, l.name, l.address, l.lat, l.lng,
+                ls.status AS submission_status,
+                COALESCE(l.initial_photo_url, lr.photo_url) AS cover_url', false)
+            ->join('location_submissions ls', 'ls.location_id = l.id')
+            ->join('location_reviews lr', 'lr.id = l.cover_review_id', 'left')
+            ->where('ls.status', 'approved')
+            ->orderBy('l.name', 'asc')
+            ->orderBy('l.id', 'asc')
+            ->get()->getResultArray();
+
+        $nameGroups = [];
+        foreach ($rows as $row) {
+            $key = $this->normalizeLocationName((string) ($row['name'] ?? ''));
+            if ($key === '') continue;
+            $nameGroups[$key][] = $row;
+        }
+
+        $nameDuplicates = [];
+        foreach ($nameGroups as $locations) {
+            if (count($locations) > 1) {
+                $nameDuplicates[] = [
+                    'name' => (string) ($locations[0]['name'] ?? ''),
+                    'locations' => array_map(fn (array $location) => [
+                        'id' => (int) $location['id'],
+                        'name' => (string) $location['name'],
+                        'address' => $location['address'],
+                        'lat' => $location['lat'],
+                        'lng' => $location['lng'],
+                    ], $locations),
+                ];
+            }
+        }
+
+        $positionDuplicates = [];
+        $count = count($rows);
+        for ($i = 0; $i < $count; $i++) {
+            $from = $rows[$i];
+            if (! is_numeric($from['lat'] ?? null) || ! is_numeric($from['lng'] ?? null)) continue;
+            for ($j = $i + 1; $j < $count; $j++) {
+                $to = $rows[$j];
+                if (! is_numeric($to['lat'] ?? null) || ! is_numeric($to['lng'] ?? null)) continue;
+                $distance = $this->distanceMeters(
+                    (float) $from['lat'],
+                    (float) $from['lng'],
+                    (float) $to['lat'],
+                    (float) $to['lng']
+                );
+                if ($distance <= 300) {
+                    $positionDuplicates[] = [
+                        'distance_m' => (int) round($distance),
+                        'locations' => [
+                            ['id' => (int) $from['id'], 'name' => (string) $from['name'], 'address' => $from['address'], 'lat' => $from['lat'], 'lng' => $from['lng']],
+                            ['id' => (int) $to['id'], 'name' => (string) $to['name'], 'address' => $to['address'], 'lat' => $to['lat'], 'lng' => $to['lng']],
+                        ],
+                    ];
+                }
+            }
+        }
+
+        return [
+            'name_duplicates' => $nameDuplicates,
+            'position_duplicates' => $positionDuplicates,
+            'total' => count($nameDuplicates) + count($positionDuplicates),
+        ];
+    }
+
+    private function normalizeLocationName(string $name): string
+    {
+        $name = mb_strtolower(trim($name), 'UTF-8');
+        $ascii = iconv('UTF-8', 'ASCII//TRANSLIT//IGNORE', $name);
+        if ($ascii !== false) $name = $ascii;
+        $name = preg_replace('/[^a-z0-9]+/', ' ', $name) ?? '';
+        return trim(preg_replace('/\s+/', ' ', $name) ?? '');
+    }
+
+    private function distanceMeters(float $latA, float $lngA, float $latB, float $lngB): float
+    {
+        $earthRadius = 6371000.0;
+        $latDelta = deg2rad($latB - $latA);
+        $lngDelta = deg2rad($lngB - $lngA);
+        $a = sin($latDelta / 2) ** 2
+            + cos(deg2rad($latA)) * cos(deg2rad($latB)) * sin($lngDelta / 2) ** 2;
+        return $earthRadius * 2 * atan2(sqrt($a), sqrt(max(0.0, 1 - $a)));
+    }
+
     public function bulkPlans(array $ids, string $action, string $reason, int $adminId): void
     {
         if (! in_array($action, ['hide', 'restore', 'hard_delete'], true)) {

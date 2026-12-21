@@ -378,6 +378,74 @@
   color: var(--cd-teal);
 }
 
+.travel-chatbot__proposal {
+  display: grid;
+  gap: 7px;
+  margin: 4px 0;
+  padding: 12px;
+  border: 1px solid #b9d8d7;
+  border-radius: 12px;
+  background: #eef7f6;
+  color: var(--cd-ink);
+  font-size: 12px;
+  line-height: 1.45;
+}
+
+.travel-chatbot__proposal p,
+.travel-chatbot__proposal small {
+  margin: 0;
+  color: var(--cd-muted);
+}
+
+.travel-chatbot__proposal-list {
+  display: grid;
+  gap: 7px;
+  margin: 0;
+  padding-left: 20px;
+}
+
+.travel-chatbot__proposal-list li {
+  padding-left: 2px;
+}
+
+.travel-chatbot__proposal-list li small {
+  display: block;
+  margin-top: 2px;
+  overflow-wrap: anywhere;
+}
+
+.travel-chatbot__proposal-actions {
+  display: flex;
+  justify-content: flex-end;
+  gap: 8px;
+  margin-top: 4px;
+}
+
+.travel-chatbot__proposal-actions button {
+  min-height: 38px;
+  padding: 8px 12px;
+  border-radius: 8px;
+  font-size: 12px;
+  font-weight: 700;
+}
+
+.travel-chatbot__proposal-dismiss {
+  border: 1px solid var(--cd-border);
+  background: #fff;
+  color: var(--cd-ink);
+}
+
+.travel-chatbot__proposal-apply {
+  border: 0;
+  background: var(--cd-teal);
+  color: #fff;
+}
+
+.travel-chatbot__proposal-actions button:disabled {
+  cursor: not-allowed;
+  opacity: .55;
+}
+
 .travel-chatbot__thinking {
   display: flex;
   align-items: center;
@@ -534,7 +602,7 @@
 .travel-smart-plan {
   display: grid;
   min-width: 0;
-  gap: 12px;
+  gap: 18px;
   color: var(--cd-ink);
 }
 
@@ -546,9 +614,9 @@
 
 .travel-smart-plan__icon {
   display: grid;
-  width: 36px;
-  height: 36px;
-  flex: 0 0 36px;
+  width: 48px;
+  height: 48px;
+  flex: 0 0 48px;
   place-items: center;
   border-radius: 11px;
   background: #e8f3f3;
@@ -557,7 +625,7 @@
 
 .travel-smart-plan__intro h2 {
   margin: 0;
-  font-size: 15px;
+  font-size: 28px;
   line-height: 1.4;
 }
 
@@ -565,7 +633,7 @@
 .travel-smart-plan__login {
   margin: 4px 0 0;
   color: var(--cd-muted);
-  font-size: 11px;
+  font-size: 15px;
   line-height: 1.5;
 }
 
@@ -580,7 +648,7 @@
   display: grid;
   gap: 5px;
   color: #334155;
-  font-size: 11px;
+  font-size: 15px;
   font-weight: 700;
 }
 
@@ -590,13 +658,13 @@
 .travel-smart-plan__optimize textarea {
   width: 100%;
   min-width: 0;
-  padding: 9px 10px;
+  padding: 12px 14px;
   border: 1px solid #dce5e5;
   border-radius: 9px;
   background: #fff;
   color: var(--cd-ink);
   font: inherit;
-  font-size: 12px;
+  font-size: 16px;
   line-height: 1.45;
 }
 
@@ -621,8 +689,8 @@
 
 .travel-smart-plan__form {
   display: grid;
-  gap: 9px;
-  padding: 11px;
+  gap: 14px;
+  padding: 18px;
   border: 1px solid #e4eeee;
   border-radius: 12px;
   background: #f8fbfb;
@@ -631,24 +699,24 @@
 .travel-smart-plan__form-row {
   display: grid;
   grid-template-columns: repeat(2, minmax(0, 1fr));
-  gap: 8px;
+  gap: 14px;
 }
 
 .travel-smart-plan__primary,
 .travel-smart-plan__optimize button,
 .travel-smart-plan__save {
   display: inline-flex;
-  min-height: 42px;
+  min-height: 50px;
   align-items: center;
   justify-content: center;
   gap: 7px;
-  padding: 9px 12px;
+  padding: 12px 18px;
   border: 0;
   border-radius: 9px;
   background: var(--cd-teal);
   color: #fff;
   font: inherit;
-  font-size: 12px;
+  font-size: 16px;
   font-weight: 700;
   transition: background 150ms ease, opacity 150ms ease;
 }
@@ -701,7 +769,7 @@
 
 .travel-smart-plan__itinerary h3 {
   margin: 4px 0 2px;
-  font-size: 15px;
+  font-size: 21px;
   line-height: 1.35;
   overflow-wrap: anywhere;
 }
@@ -709,12 +777,12 @@
 .travel-smart-plan__itinerary header p {
   margin: 0;
   color: rgba(255, 255, 255, .84);
-  font-size: 11px;
+  font-size: 14px;
 }
 
 .travel-smart-plan__itinerary header > strong {
   flex: 0 0 auto;
-  font-size: 12px;
+  font-size: 16px;
   text-align: right;
 }
 
@@ -726,7 +794,7 @@
 }
 
 .travel-smart-plan__day {
-  padding: 10px;
+  padding: 16px;
   border: 1px solid #e4eeee;
   border-radius: 11px;
   background: #fff;
@@ -738,7 +806,7 @@
   gap: 5px;
   margin: 0 0 8px;
   color: var(--cd-teal-dark);
-  font-size: 12px;
+  font-size: 16px;
 }
 
 .travel-smart-plan__day h4 span {
@@ -756,9 +824,9 @@
 
 .travel-smart-plan__day li {
   display: grid;
-  grid-template-columns: 42px minmax(0, 1fr);
-  gap: 3px 8px;
-  padding-top: 8px;
+  grid-template-columns: 68px minmax(0, 1fr);
+  gap: 5px 12px;
+  padding-top: 12px;
   border-top: 1px solid #edf1f1;
 }
 
@@ -771,7 +839,7 @@
   grid-row: span 2;
   padding-top: 2px;
   color: var(--cd-teal-dark);
-  font-size: 11px;
+  font-size: 14px;
   font-weight: 700;
 }
 
@@ -787,21 +855,21 @@
 }
 
 .travel-smart-plan__activity-heading strong {
-  font-size: 11px;
+  font-size: 16px;
   overflow-wrap: anywhere;
 }
 
 .travel-smart-plan__activity-heading span,
 .travel-smart-plan__activity small {
   color: var(--cd-muted);
-  font-size: 10px;
+  font-size: 13px;
 }
 
 .travel-smart-plan__activity p {
   margin: 3px 0;
   color: #475569;
-  font-size: 10px;
-  line-height: 1.45;
+  font-size: 14px;
+  line-height: 1.55;
 }
 
 .travel-smart-plan__activity small {
@@ -813,7 +881,7 @@
 .travel-smart-plan__day li > b {
   grid-column: 2;
   color: #334155;
-  font-size: 10px;
+  font-size: 14px;
 }
 
 .travel-smart-plan__route-notes {

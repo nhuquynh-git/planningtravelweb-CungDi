@@ -2,7 +2,8 @@ import { useState, useEffect, useRef } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { API_BASE_URL } from '../services/apiConfig';
-import beachBanner from '../assets/beach-banner.jpg';
+import beachBanner from '../assets/auth-background.jpg';
+import logoFinal from '../assets/logo_final_background.png';
 import './Auth.css';
 
 export default function Login() {
@@ -148,8 +149,18 @@ export default function Login() {
     const displayError = oauthError || error;
 
     return (
-        <div className="auth-page-wrapper">
-            <div className="auth-split-card">
+        <div
+            className="auth-page-wrapper auth-login-page"
+            style={{ backgroundImage: `url(${beachBanner})` }}
+        >
+            <div className="auth-split-card auth-login-card">
+                <div className="auth-login-brand-overlay">
+                    <h1>Cùng Đi</h1>
+                    <p>Lên kế hoạch du lịch thông minh & quản lý chi tiêu nhóm dễ dàng.</p>
+                </div>
+                <svg className="auth-login-wave" viewBox="0 0 180 1000" preserveAspectRatio="none" aria-hidden="true">
+                    <path d="M180 0H132C74 78 192 156 118 238C50 314 172 390 98 476C28 558 150 642 82 728C24 806 136 884 72 1000H180Z" />
+                </svg>
                 {/* Left Side: Beach Landscape Banner */}
                 <div
                     className="auth-banner-side"
@@ -163,8 +174,7 @@ export default function Login() {
 
                 {/* Right Side: Login Form (Figma Exact Layout) */}
                 <div className="auth-form-side">
-                    {/* Circle Logo C */}
-                    <div className="auth-logo-badge">C</div>
+                    <img className="auth-login-logo" src={logoFinal} alt="Cùng Đi" />
 
                     {displayError && (
                         <div className="auth-alert-box auth-alert-error">

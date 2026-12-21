@@ -90,6 +90,11 @@ export default function PlanDetail() {
     .catch((err) => setError(err.message))
     .finally(() => setLoading(false)), [id]);
   useEffect(() => { fetchData(); }, [fetchData]);
+  useEffect(() => {
+    const refreshAfterAiChange = () => { fetchData(); };
+    window.addEventListener('plan:updated', refreshAfterAiChange);
+    return () => window.removeEventListener('plan:updated', refreshAfterAiChange);
+  }, [fetchData]);
 
   // Deep link từ thông báo "Xem chi phí": mở tab thực tế và cuộn tới phần chi phí.
   useEffect(() => {
@@ -152,9 +157,16 @@ export default function PlanDetail() {
   }, [drag, dragOrder]);
 
   const orderedItemsFor = (route) => {
-    if (!dragOrder || dragOrder.routeId !== route.id) return route.items;
-    const byId = new Map(route.items.map((item) => [item.id, item]));
-    return dragOrder.ids.map((itemId) => byId.get(itemId)).filter(Boolean);
+    if (!dragOrder) return route.items;
+    if (dragOrder.sourceRouteId === route.id) {
+      const byId = new Map(route.items.map((item) => [item.id, item]));
+      return dragOrder.sourceIds.map((itemId) => byId.get(itemId)).filter(Boolean);
+    }
+    if (dragOrder.targetRouteId === route.id) {
+      const byId = new Map(route.items.map((item) => [item.id, item]));
+      return dragOrder.targetIds.map((itemId) => byId.get(itemId)).filter(Boolean);
+    }
+    return route.items;
   };
 
   const startRouteDrag = (event, route) => {
@@ -206,13 +218,19 @@ export default function PlanDetail() {
 
   const startItemDrag = (route, item) => {
     setDrag({ id: item.id, routeId: route.id });
-    setDragOrder({ routeId: route.id, ids: route.items.map((entry) => entry.id) });
+    setDragOrder({
+      sourceRouteId: route.id,
+      targetRouteId: route.id,
+      itemId: item.id,
+      sourceIds: route.items.map((entry) => entry.id),
+      targetIds: route.items.map((entry) => entry.id),
+    });
   };
 
   // Xác định vị trí chèn theo con trỏ nhưng đo bằng layout (offsetTop) để bỏ qua transform
   // đang chạy animation — tránh việc danh sách tự đảo qua đảo lại ("lắc").
   const dragItemsOver = (event, route) => {
-    if (!drag || drag.routeId !== route.id || !dragOrder || dragOrder.routeId !== route.id) return;
+    if (!drag || !dragOrder) return;
     event.preventDefault();
     const container = event.currentTarget;
     const pointerY = event.clientY - container.getBoundingClientRect().top;
@@ -226,38 +244,74 @@ export default function PlanDetail() {
         break;
       }
     }
-    const currentIndex = dragOrder.ids.indexOf(drag.id);
-    if (currentIndex < 0 || insertAt === currentIndex) return;
-    const ids = dragOrder.ids.filter((id) => id !== drag.id);
-    ids.splice(insertAt, 0, drag.id);
+    const targetIds = route.items.map((item) => item.id).filter((id) => id !== drag.id);
+    targetIds.splice(insertAt, 0, drag.id);
+    if (dragOrder.targetRouteId === route.id
+      && JSON.stringify(dragOrder.targetIds) === JSON.stringify(targetIds)) return;
+
+    const sourceIds = dragOrder.sourceRouteId === route.id
+      ? targetIds
+      : dragOrder.sourceIds.filter((id) => id !== drag.id);
+
+    const nextTargetIds = dragOrder.sourceRouteId === route.id
+      ? targetIds
+      : targetIds;
     captureItemRects();
-    setDragOrder({ routeId: route.id, ids });
+    setDragOrder({
+      sourceRouteId: dragOrder.sourceRouteId,
+      targetRouteId: route.id,
+      itemId: dragOrder.itemId,
+      sourceIds,
+      targetIds: nextTargetIds,
+    });
   };
 
   const dropItemDrag = async () => {
     const pending = dragOrder;
-    setDrag(null);
     if (!pending) return;
+    setDrag(null);
     captureItemRects();
-    const current = (plan?.routes ?? []).find((route) => route.id === pending.routeId)?.items ?? [];
-    const unchanged = current.length === pending.ids.length
-      && current.every((item, index) => item.id === pending.ids[index]);
-    if (unchanged) {
-      setDragOrder(null);
-      return;
+    const crossRoute = pending.sourceRouteId !== pending.targetRouteId;
+    if (!crossRoute) {
+      const current = (plan?.routes ?? []).find((route) => route.id === pending.sourceRouteId)?.items ?? [];
+      const unchanged = current.length === pending.targetIds.length
+        && current.every((item, index) => item.id === pending.targetIds[index]);
+      if (unchanged) {
+        setDragOrder(null);
+        return;
+      }
     }
     // Áp dụng thứ tự mới ngay để danh sách không nhảy về thứ tự cũ trước khi server phản hồi.
     setPlan((previous) => ({
       ...previous,
       routes: previous.routes.map((route) => {
-        if (route.id !== pending.routeId) return route;
         const byId = new Map(route.items.map((item) => [item.id, item]));
-        return { ...route, items: pending.ids.map((itemId) => byId.get(itemId)).filter(Boolean) };
+        if (crossRoute && route.id === pending.sourceRouteId) {
+          return { ...route, items: pending.sourceIds.map((itemId) => byId.get(itemId)).filter(Boolean) };
+        }
+        if (route.id === pending.targetRouteId) {
+          if (crossRoute) {
+            const allById = new Map([
+              ...previous.routes.flatMap((entry) => entry.items).map((item) => [item.id, item]),
+            ]);
+            return { ...route, items: pending.targetIds.map((itemId) => allById.get(itemId)).filter(Boolean) };
+          }
+          return { ...route, items: pending.targetIds.map((itemId) => byId.get(itemId)).filter(Boolean) };
+        }
+        return route;
       }),
     }));
     setDragOrder(null);
     try {
-      await planService.reorder(pending.routeId, pending.ids);
+      if (crossRoute) {
+        await planService.moveItem(pending.itemId, {
+          route_id: pending.targetRouteId,
+          source_ids: pending.sourceIds,
+          target_ids: pending.targetIds,
+        });
+      } else {
+        await planService.reorder(pending.sourceRouteId, pending.targetIds);
+      }
       setError('');
       await fetchData();
     } catch (err) {
@@ -645,6 +699,7 @@ export default function PlanDetail() {
                       && item.duration_from_prev_min !== null && item.duration_from_prev_min !== undefined;
                     const travelModePhrase = TRAVEL_MODE_PHRASES[item.travel_mode]
                       || (TRAVEL_MODE_LABELS[item.travel_mode] || '').toLowerCase();
+<<<<<<< HEAD
 
                     return (
                       <div
@@ -659,12 +714,29 @@ export default function PlanDetail() {
                         }}
                         onDragEnd={endItemDrag}
                       >
+=======
+                    const isPublicLocation = item.is_public_location === true
+                      || item.is_public_location === 1
+                      || item.is_public_location === '1';
+                    const itemCard = (
+                      <>
+>>>>>>> 105493e83582260bd44334570c8aa5c90d00a474
                         <div className="route-item-cover" aria-hidden="true">
                           <span>{CATEGORY_LABELS[item.category] || item.category}</span>
                         </div>
                         <div className="route-item-body">
                           <div className="route-item-text">
-                            <strong title={item.location_name}>{item.location_name}</strong>
+                            {isPublicLocation ? (
+                              <Link
+                                className="route-location-name-link"
+                                to={`/locations/${item.location_id}`}
+                                title={`Xem địa điểm công khai: ${item.location_name}`}
+                              >
+                                <strong title={item.location_name}>{item.location_name}</strong>
+                              </Link>
+                            ) : (
+                              <strong title={item.location_name}>{item.location_name}</strong>
+                            )}
                             {isFirst ? (
                               <span className="route-item-line">Điểm xuất phát của route</span>
                             ) : isPremiumPlan && (
@@ -688,6 +760,20 @@ export default function PlanDetail() {
                             </div>
                           )}
                         </div>
+                      </>
+                    );
+
+                    return (
+                      <div
+                        key={item.id}
+                        data-route-item-id={item.id}
+                        className={`route-item ${isFirst ? 'is-start' : ''} ${drag?.id === item.id ? 'is-dragging' : ''}`}
+                        data-category={item.category}
+                        draggable={plan.can_edit}
+                        onDragStart={() => startItemDrag(route, item)}
+                        onDragEnd={endItemDrag}
+                      >
+                        {itemCard}
                       </div>
                     );
                   })}

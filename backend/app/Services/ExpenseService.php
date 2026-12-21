@@ -339,7 +339,7 @@ class ExpenseService
             'left_at'    => $row['left_at'],
         ], $memberRows);
 
-        $rawItemRows = $this->db->table('location_items li')
+        $itemRows = $this->db->table('location_items li')
             ->select(
                 'li.id, li.route_id, li.location_id, li.category, li.order_index, '
                 . 'li.estimated_cost, li.actual_cost, r.name AS route_name, r.day_number, '
@@ -355,111 +355,17 @@ class ExpenseService
             ->orderBy('li.id', 'asc')
             ->get()->getResultArray();
 
-        $itemRows = [];
-        $itemLocationByOriginalId = [];
-        $groupedItemIndexByLocation = [];
-        foreach ($rawItemRows as $row) {
-            $locationId = (int) $row['location_id'];
-            $itemId = (int) $row['id'];
-            $itemLocationByOriginalId[$itemId] = $locationId;
-            $key = $locationId > 0 ? 'location:' . $locationId : 'item:' . $itemId;
-            if (! isset($groupedItemIndexByLocation[$key])) {
-                $groupedItemIndexByLocation[$key] = count($itemRows);
-                $itemRows[] = $row;
-                $itemRows[$groupedItemIndexByLocation[$key]]['estimated_cost'] = 0;
-                $itemRows[$groupedItemIndexByLocation[$key]]['actual_cost'] = null;
-                $itemRows[$groupedItemIndexByLocation[$key]]['categories'] = [];
-                $itemRows[$groupedItemIndexByLocation[$key]]['location_item_ids'] = [$itemId];
-            } else {
-                $itemRows[$groupedItemIndexByLocation[$key]]['location_item_ids'][] = $itemId;
-            }
-            $index = $groupedItemIndexByLocation[$key];
-            $category = (string) ($row['category'] ?? '');
-            if ($category !== '' && ! in_array($category, $itemRows[$index]['categories'], true)) {
-                $itemRows[$index]['categories'][] = $category;
-            }
-            $itemRows[$index]['estimated_cost'] =
-                (int) $itemRows[$index]['estimated_cost'] + (int) ($row['estimated_cost'] ?? 0);
-            if ($row['actual_cost'] !== null) {
-                $itemRows[$index]['actual_cost'] =
-                    (int) ($itemRows[$index]['actual_cost'] ?? 0) + (int) $row['actual_cost'];
-            }
-        }
-
         $itemIds   = array_map(static fn (array $row): int => (int) $row['id'], $itemRows);
         $memberIds = array_map(static fn (array $row): int => (int) $row['id'], $members);
 
         $shareRows = [];
         if ($itemIds !== [] && $memberIds !== []) {
-            $rawShareRows = $this->db->table('expense_shares')
+            $shareRows = $this->db->table('expense_shares')
                 ->where('plan_id', $planId)
-                ->whereIn('location_item_id', array_values(array_unique(array_merge(...array_map(
-                    static fn (array $row): array => $row['location_item_ids'],
-                    $itemRows
-                )))))
+                ->whereIn('location_item_id', $itemIds)
                 ->whereIn('plan_member_id', $memberIds)
                 ->orderBy('id', 'asc')
                 ->get()->getResultArray();
-
-            $representativeByLocation = [];
-            foreach ($itemRows as $row) {
-                foreach ($row['location_item_ids'] as $originalId) {
-                    $representativeByLocation[(int) $originalId] = (int) $row['id'];
-                }
-            }
-            $shareGroups = [];
-            foreach ($rawShareRows as $share) {
-                $representativeId = $representativeByLocation[(int) $share['location_item_id']] ?? (int) $share['location_item_id'];
-                $key = (int) $share['plan_member_id'] . ':' . $representativeId;
-                if (! isset($shareGroups[$key])) {
-                    $shareGroups[$key] = [
-                        'id' => (int) $share['id'],
-                        'plan_id' => (int) $planId,
-                        'plan_member_id' => (int) $share['plan_member_id'],
-                        'location_item_id' => $representativeId,
-                        'amount_paid' => 0,
-                        'amount_owed' => null,
-                        'covered_by_share_id' => null,
-                        'covered_by_plan_member_id' => null,
-                        'covered_share_ids' => [],
-                        'paid_at' => null,
-                        'waived_count' => 0,
-                        'share_count' => 0,
-                    ];
-                }
-                $group = &$shareGroups[$key];
-                $group['share_count']++;
-                $status = ExpenseCalculator::normalizeStatus($share['status'] ?? null);
-                if ($status === 'waived' || $status === 'free') {
-                    $group['waived_count']++;
-                } else {
-                    $owed = $share['amount_owed'] !== null ? (int) $share['amount_owed'] : null;
-                    $group['amount_owed'] = (int) ($group['amount_owed'] ?? 0) + (int) ($owed ?? 0);
-                }
-                $group['amount_paid'] = (int) $group['amount_paid'] + max(0, (int) ($share['amount_paid'] ?? 0));
-                unset($group);
-            }
-            foreach ($shareGroups as $group) {
-                $owed = $group['amount_owed'];
-                $paid = (int) $group['amount_paid'];
-                if ($group['waived_count'] === $group['share_count']) {
-                    $status = 'waived';
-                } elseif ($owed === null) {
-                    $status = 'unpaid';
-                } elseif ($owed <= 0) {
-                    $status = 'free';
-                } elseif ($paid >= $owed) {
-                    $status = 'paid';
-                } elseif ($paid > 0) {
-                    $status = 'short';
-                } else {
-                    $status = 'unpaid';
-                }
-                $group['status'] = $status;
-                $group['payment_status'] = ExpenseCalculator::toLegacyPaymentStatus($status);
-                $group['is_paid'] = ExpenseCalculator::toIsPaidFlag($status);
-                $shareRows[] = $group;
-            }
         }
 
         $computed = ExpenseCalculator::summarize($itemRows, $members, $shareRows);
@@ -522,11 +428,6 @@ class ExpenseService
             if ($item === null) {
                 throw new \RuntimeException('Địa điểm không thuộc plan này', 404);
             }
-            if ($item['actual_cost'] !== null && (int) $item['actual_cost'] === 0) {
-                $data['status'] = 'waived';
-                $data['amount_owed'] = 0;
-                $data['amount_paid'] = 0;
-            }
 
             $member = $this->db->table('plan_members')->select('id, plan_id, status')
                 ->where('id', $memberId)->where('plan_id', $planId)
@@ -547,10 +448,15 @@ class ExpenseService
                  FOR UPDATE',
                 [$planId, $itemId]
             )->getResultArray();
-            $siblings = [];
+            $siblings     = [];
+            $oldTotalOwed = 0;
             foreach ($siblingRows as $row) {
                 $siblings[(int) $row['id']] = $row;
+                if (ExpenseCalculator::normalizeStatus($row['status'] ?? null) !== 'waived') {
+                    $oldTotalOwed += max(0, (int) ($row['amount_owed'] ?? 0));
+                }
             }
+            $oldItemActual = $item['actual_cost'] !== null ? (int) $item['actual_cost'] : null;
 
             $currentStatus = ExpenseCalculator::normalizeStatus($share['status'] ?? null);
             if (array_key_exists('status', $data) && $data['status'] !== null && $data['status'] !== '') {
@@ -648,6 +554,9 @@ class ExpenseService
                 if ($inputPaid === null || $inputPaid <= 0) {
                     throw new \RuntimeException('Số tiền ứng trước phải lớn hơn 0', 422);
                 }
+                if ($inputPaid < $amountOwed) {
+                    throw new \RuntimeException('Số tiền ứng trước phải lớn hơn hoặc bằng số tiền phải đóng', 422);
+                }
                 $this->releaseCoveredChildren($shareId, $siblings, $now);
                 if ($oldParentId !== null) {
                     $parentsToSync[$oldParentId] = true;
@@ -661,10 +570,8 @@ class ExpenseService
                     'covered_by_plan_member_id' => null,
                 ], $now);
             } elseif ($nextStatus === 'covers_other') {
-                if (! array_key_exists('amount_owed', $data) || $amountOwed === null) {
-                    $amountOwed = $item['actual_cost'] !== null
-                        ? max(0, (int) $item['actual_cost'])
-                        : max(0, (int) ($item['estimated_cost'] ?? 0)) * 2;
+                if ($amountOwed === null) {
+                    throw new \RuntimeException('Vui lòng nhập số tiền phần của người bao trước khi chọn Bao', 422);
                 }
                 $targetIds = $this->resolveCoveredShareIds($shareId, $data, $siblings);
                 if ($targetIds === []) {
@@ -675,7 +582,7 @@ class ExpenseService
                     $parentsToSync[$oldParentId] = true;
                 }
 
-                // Kiểm tra từng ô mục tiêu được bao.
+                // Kiểm tra từng ô mục tiêu được bao và cộng dồn phần nghĩa vụ của họ.
                 $coveredTotal = 0;
                 foreach ($targetIds as $targetId) {
                     if ($targetId === $shareId) {
@@ -695,6 +602,11 @@ class ExpenseService
                     if ($targetStatus === 'covers_other') {
                         throw new \RuntimeException('Không thể bao thành viên đang bao người khác ở địa điểm này', 422);
                     }
+                    if ($target['amount_owed'] === null) {
+                        throw new \RuntimeException('Thành viên được bao cần có số tiền phải đóng trước khi chọn Bao', 422);
+                    }
+                    $coveredTotal += max(0, (int) $target['amount_owed']);
+
                     $targetOldParent = $target['covered_by_share_id'] !== null ? (int) $target['covered_by_share_id'] : null;
                     if ($targetOldParent !== null && $targetOldParent !== $shareId) {
                         if (($siblings[$targetOldParent]['member_status'] ?? 'active') !== 'active') {
@@ -704,7 +616,7 @@ class ExpenseService
                     }
                 }
 
-                // Bỏ liên kết các ô trước đây được ô này bao nhưng không còn được chọn.
+                // Bỏ liên kết các ô trước đây được ô này bao nhưng không còn được chọn (giữ nguyên amount_owed gốc).
                 foreach ($siblings as $otherId => $otherRow) {
                     $otherParent = $otherRow['covered_by_share_id'] !== null ? (int) $otherRow['covered_by_share_id'] : null;
                     if ($otherParent === $shareId && ! in_array($otherId, $targetIds, true)) {
@@ -722,11 +634,11 @@ class ExpenseService
                     }
                 }
 
-                // Cập nhật các ô được bao sang trạng thái covered.
+                // Cập nhật các ô được bao sang trạng thái covered, giữ nguyên phần nghĩa vụ gốc amount_owed.
                 foreach ($targetIds as $targetId) {
                     $targetRow = $siblings[$targetId];
                     $this->writeShareRow($targetId, [
-                        'amount_owed'               => 0,
+                        'amount_owed'               => max(0, (int) $targetRow['amount_owed']),
                         'amount_paid'               => 0,
                         'status'                    => 'covered',
                         'paid_at'                   => null,
@@ -744,6 +656,9 @@ class ExpenseService
                     'covered_by_plan_member_id' => null,
                 ], $now);
             } elseif ($nextStatus === 'covered') {
+                if ($amountOwed === null) {
+                    throw new \RuntimeException('Vui lòng nhập số tiền phải đóng của thành viên được bao', 422);
+                }
                 $rawParent = array_key_exists('covered_by_share_id', $data)
                     ? $data['covered_by_share_id']
                     : $oldParentId;
@@ -766,6 +681,9 @@ class ExpenseService
                 if ($parentStatus === 'covered') {
                     throw new \RuntimeException('Không thể chọn thành viên đang Được bao làm người bao', 422);
                 }
+                if ($parentRow['amount_owed'] === null) {
+                    throw new \RuntimeException('Người bao cần có số tiền phải đóng trước khi liên kết', 422);
+                }
                 // Nếu ô hiện tại trước đó là covers_other, gỡ các ô con của nó về unpaid.
                 $this->releaseCoveredChildren($shareId, $siblings, $now);
 
@@ -774,25 +692,13 @@ class ExpenseService
                 }
 
                 $this->writeShareRow($shareId, [
-                    'amount_owed'               => 0,
+                    'amount_owed'               => $amountOwed,
                     'amount_paid'               => 0,
                     'status'                    => 'covered',
                     'paid_at'                   => null,
                     'covered_by_share_id'       => $parentShareId,
                     'covered_by_plan_member_id' => (int) $parentRow['plan_member_id'],
                 ], $now);
-
-                if ($parentRow['amount_owed'] === null) {
-                    $defaultPayerAmount = $item['actual_cost'] !== null
-                        ? max(0, (int) $item['actual_cost'])
-                        : max(0, (int) ($item['estimated_cost'] ?? 0)) * 2;
-                    $this->db->table('expense_shares')
-                        ->where('id', $parentShareId)
-                        ->update([
-                            'amount_owed' => $defaultPayerAmount,
-                            'updated_at'  => $now,
-                        ]);
-                }
 
                 // Tự động chuyển ô đích sang covers_other và tính lại amount_paid.
                 $parentsToSync[$parentShareId] = true;
@@ -808,13 +714,17 @@ class ExpenseService
                 }
             }
 
-            // Chỉ đổi actual_cost khi trưởng nhóm nhập tổng thực tế trực tiếp.
-            // Sửa từng ô không được tự ghi đè tổng để còn phát hiện lệch giữa tổng ô và tổng thực tế.
+            // Đồng bộ actual_cost:
+            // - Nếu TN gửi kèm actual_cost tường minh -> dùng giá trị đó.
+            // - Nếu trước khi sửa actual_cost đang trống hoặc khớp tổng các ô cũ -> đồng bộ theo tổng ô mới.
+            // - Nếu TN đã chủ động đặt tổng thực tế riêng khác tổng ô -> giữ nguyên để cảnh báo chênh lệch.
             if ($explicitItemActualProvided) {
                 $this->db->table('location_items')->where('id', $itemId)->update([
                     'actual_cost' => $explicitItemActual,
                     'updated_at'  => $now,
                 ]);
+            } elseif ($oldItemActual === null || $oldItemActual === $oldTotalOwed) {
+                $this->syncItemActualCostFromShares($planId, $itemId, $now);
             }
 
             $this->recalculatePlanActualTotal($planId);
@@ -864,33 +774,6 @@ class ExpenseService
                 'actual_cost' => $actualCost,
                 'updated_at'  => $now,
             ]);
-            $siblingRows = $this->db->table('location_items li')
-                ->select('li.id')
-                ->join('routes r', 'r.id = li.route_id')
-                ->where('r.plan_id', $planId)
-                ->where('li.location_id', (int) $item['location_id'])
-                ->where('li.id !=', $itemId)
-                ->get()->getResultArray();
-            $siblingIds = array_map(static fn (array $row): int => (int) $row['id'], $siblingRows);
-            if ($siblingIds !== []) {
-                $this->db->table('location_items')
-                    ->whereIn('id', $siblingIds)
-                    ->update(['actual_cost' => 0, 'updated_at' => $now]);
-                $this->db->table('expense_shares')
-                    ->where('plan_id', $planId)
-                    ->whereIn('location_item_id', $siblingIds)
-                    ->update([
-                        'amount_owed' => 0,
-                        'amount_paid' => 0,
-                        'status' => 'waived',
-                        'payment_status' => 'unpaid',
-                        'is_paid' => 0,
-                        'updated_at' => $now,
-                    ]);
-            }
-            if ($actualCost === 0) {
-                $this->setZeroCostSharesWaived($planId, $itemId, $now);
-            }
 
             $this->recalculatePlanActualTotal($planId);
 
@@ -927,31 +810,6 @@ class ExpenseService
             )->getRowArray();
             if ($item === null) {
                 throw new \RuntimeException('Không tìm thấy địa điểm trong plan này', 404);
-            }
-
-            $siblingRows = $this->db->table('location_items li')
-                ->select('li.id')
-                ->join('routes r', 'r.id = li.route_id')
-                ->where('r.plan_id', $planId)
-                ->where('li.location_id', (int) $item['location_id'])
-                ->where('li.id !=', $itemId)
-                ->get()->getResultArray();
-            $siblingIds = array_map(static fn (array $row): int => (int) $row['id'], $siblingRows);
-            if ($siblingIds !== []) {
-                $this->db->table('location_items')
-                    ->whereIn('id', $siblingIds)
-                    ->update(['actual_cost' => 0, 'updated_at' => $now]);
-                $this->db->table('expense_shares')
-                    ->where('plan_id', $planId)
-                    ->whereIn('location_item_id', $siblingIds)
-                    ->update([
-                        'amount_owed' => 0,
-                        'amount_paid' => 0,
-                        'status' => 'waived',
-                        'payment_status' => 'unpaid',
-                        'is_paid' => 0,
-                        'updated_at' => $now,
-                    ]);
             }
 
             if (array_key_exists('actual_cost', $data) && $data['actual_cost'] !== null && $data['actual_cost'] !== '') {
@@ -1208,22 +1066,34 @@ class ExpenseService
         }
     }
 
+    /** Đặt trạng thái miễn phí cho các thành viên đang active khi chia đều 0đ (giữ nguyên lịch sử thành viên đã rời). */
     public function setZeroCostSharesWaived(int $planId, int $itemId, string $now): void
     {
-            $this->db->table('expense_shares')
-                ->where('plan_id', $planId)
-                ->where('location_item_id', $itemId)
-                ->update([
-                    'amount_owed'               => 0,
-                    'amount_paid'               => 0,
-                    'status'                    => 'waived',
-                    'payment_status'            => ExpenseCalculator::toLegacyPaymentStatus('waived'),
-                    'is_paid'                   => ExpenseCalculator::toIsPaidFlag('waived'),
-                    'paid_at'                   => null,
-                    'covered_by_share_id'       => null,
-                    'covered_by_plan_member_id' => null,
-                    'updated_at'                => $now,
-                ]);
+        $activeMemberRows = $this->db->table('plan_members')
+            ->select('id')
+            ->where('plan_id', $planId)
+            ->where('status', 'active')
+            ->get()->getResultArray();
+        $activeMemberIds = array_map(static fn (array $row): int => (int) $row['id'], $activeMemberRows);
+        if ($activeMemberIds === []) {
+            return;
+        }
+
+        $this->db->table('expense_shares')
+            ->where('plan_id', $planId)
+            ->where('location_item_id', $itemId)
+            ->whereIn('plan_member_id', $activeMemberIds)
+            ->update([
+                'amount_owed'               => 0,
+                'amount_paid'               => 0,
+                'status'                    => 'waived',
+                'payment_status'            => ExpenseCalculator::toLegacyPaymentStatus('waived'),
+                'is_paid'                   => ExpenseCalculator::toIsPaidFlag('waived'),
+                'paid_at'                   => null,
+                'covered_by_share_id'       => null,
+                'covered_by_plan_member_id' => null,
+                'updated_at'                => $now,
+            ]);
     }
 
     /**

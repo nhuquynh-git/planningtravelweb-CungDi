@@ -89,7 +89,7 @@ class CheckSchema extends BaseCommand
     private function checkColumns(): void
     {
         $expected = [
-            'users'                 => ['id','username','email','password_hash','name','avatar_url','premium_credits','role','created_at','updated_at'],
+            'users'                 => ['id','username','email','password_hash','name','avatar_url','premium_credits','smart_plan_uses','role','created_at','updated_at'],
             'auth_identities'        => ['id','user_id','provider','provider_user_id','created_at'],
             'verification_codes'     => ['id','user_id','email','purpose','code_hash','expires_at','attempts','used_at','created_at'],
             'credit_orders'          => ['id','user_id','package','credits','amount_paid','payment_method','transaction_ref','status','paid_at','created_at','gateway_payload','expires_at'],
@@ -152,6 +152,7 @@ class CheckSchema extends BaseCommand
             $checks[] = [$label, $table, $column, '/^bigint( unsigned)?$/', 'BIGINT số nguyên VND'];
         }
         $checks[] = ['users.premium_credits', 'users', 'premium_credits', '/^int unsigned$/', 'INT UNSIGNED >= 0'];
+        $checks[] = ['users.smart_plan_uses', 'users', 'smart_plan_uses', '/^int unsigned$/', 'INT UNSIGNED >= 0'];
         $checks[] = ['location_reviews.rating', 'location_reviews', 'rating', '/^tinyint unsigned$/', 'TINYINT 1..5'];
         $checks[] = ['verification_codes.attempts', 'verification_codes', 'attempts', '/^tinyint unsigned$/', 'TINYINT'];
         $checks[] = ['ai_messages.input_tokens', 'ai_messages', 'input_tokens', '/^int unsigned$/', 'INT UNSIGNED'];

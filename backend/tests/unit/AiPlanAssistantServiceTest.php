@@ -48,18 +48,28 @@ final class AiPlanAssistantServiceTest extends CIUnitTestCase
         }
     }
 
-    public function testSystemInstructionIsConversationOnly(): void
+    public function testSystemInstructionRequiresConfirmationForPlanChanges(): void
     {
         $prompt = (new ReflectionClass(AiPlanAssistantService::class))
             ->getReflectionConstant('SYSTEM_INSTRUCTION')
             ->getValue();
 
-        $this->assertStringContainsString('Không thay đổi, tạo, xóa hoặc áp dụng dữ liệu plan.', $prompt);
-        $this->assertStringContainsString('Chỉ dùng dữ liệu plan và lịch trình được cung cấp', $prompt);
-        $this->assertStringContainsString('Không nói rằng đã cập nhật plan.', $prompt);
+        $this->assertStringContainsString('Chỉ trưởng nhóm xác nhận nút Áp dụng mới ghi thay đổi.', $prompt);
+        $this->assertStringContainsString('"proposal":{"operations":[...]}', $prompt);
+        $this->assertStringContainsString('Chỉ dùng dữ liệu plan, lịch trình và danh sách approved_public_locations', $prompt);
+        $this->assertStringContainsString('không khẳng định plan đã được cập nhật', $prompt);
+        $this->assertStringContainsString('approved_public_locations', $prompt);
+        $this->assertStringContainsString('search_query', $prompt);
         $this->assertStringContainsString('bảng Markdown 2 cột', $prompt);
         $this->assertStringContainsString('cột đầu là "Giờ", cột sau là "Địa điểm"', $prompt);
-        $this->assertStringNotContainsString('ai_proposals', $prompt);
+    }
+
+    public function testManualCoordinatesMustAppearInTheUserMessage(): void
+    {
+        $service = new AiPlanAssistantService();
+        $method = new ReflectionMethod(AiPlanAssistantService::class, 'coordinatesWereProvided');
+        $this->assertTrue($method->invoke($service, ['lat' => 10.762622, 'lng' => 106.660172], 'Thêm địa điểm 10.762622, 106.660172'));
+        $this->assertFalse($method->invoke($service, ['lat' => 10.762622, 'lng' => 106.660172], 'Thêm một địa điểm ở trung tâm'));
     }
 
     public function testAcceptsLongAssistantReply(): void

@@ -4,6 +4,9 @@ declare(strict_types=1);
 
 namespace App\Services;
 
+use App\Libraries\LocalStorage;
+use CodeIgniter\HTTP\Files\UploadedFile;
+
 class AdminGameService
 {
     private $db;
@@ -56,6 +59,8 @@ class AdminGameService
                     }
                 }
             }
+        } else {
+            $data['is_published'] = 1;
         }
         $now = date('Y-m-d H:i:s');
         $this->db->transBegin();
@@ -156,6 +161,43 @@ class AdminGameService
         }
     }
 
+    public function saveMiniGamePhoto(int $gameId, int $adminId, ?UploadedFile $file): array
+    {
+        $game = $this->db->table('mini_games')->select('id,name,cover_url')->where('id', $gameId)->get()->getRowArray();
+        if ($game === null) {
+            throw new \RuntimeException('Không tìm thấy mini game', 404);
+        }
+        if ($file === null) {
+            throw new \RuntimeException('Vui lòng chọn ảnh', 422);
+        }
+
+        $storage = new LocalStorage('public/uploads/mini-games', '/uploads/mini-games');
+        $path = $storage->save($file);
+        $this->db->transBegin();
+        try {
+            $this->db->table('mini_games')->where('id', $gameId)->update([
+                'cover_url'  => $path,
+                'updated_at' => date('Y-m-d H:i:s'),
+            ]);
+            $this->audit->record($adminId, 'update', 'mini_game', $gameId, [
+                'name'      => $game['name'],
+                'cover_url' => $path,
+            ]);
+            $this->db->transCommit();
+        } catch (\Throwable $e) {
+            $this->db->transRollback();
+            $storage->delete($path);
+            throw $e;
+        }
+
+        $oldUrl = (string) ($game['cover_url'] ?? '');
+        if (str_starts_with($oldUrl, '/uploads/mini-games/')) {
+            $storage->delete($oldUrl);
+        }
+
+        return ['cover_url' => $path];
+    }
+
     /** @return array{items:list<array<string,mixed>>,pagination:array<string,int>} */
     public function affiliates(array $filters): array
     {
@@ -252,7 +294,9 @@ class AdminGameService
         if ($minPlayers > $maxPlayers || $minMinutes > $maxMinutes) {
             throw new \RuntimeException('Khoảng số người hoặc thời lượng không hợp lệ', 422);
         }
-        if ($coverUrl !== '' && ! $this->validUrl($coverUrl)) {
+        if ($coverUrl !== ''
+            && ! str_starts_with($coverUrl, '/uploads/mini-games/')
+            && ! $this->validUrl($coverUrl)) {
             throw new \RuntimeException('URL ảnh bìa không hợp lệ', 422);
         }
 

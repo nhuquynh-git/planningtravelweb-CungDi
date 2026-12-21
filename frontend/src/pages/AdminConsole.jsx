@@ -3,8 +3,10 @@ import { Link, useSearchParams } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { adminConsoleService } from '../services/adminConsoleService';
 import { creditService } from '../services/creditService';
+import { API_ORIGIN } from '../services/apiConfig';
 import { Modal, Pagination as PageNavigation } from '../components';
 import { CREDIT_PACKAGE_LABELS } from '../constants/labels';
+import { PHOTO_ACCEPT, validatePhoto } from '../utils/photo';
 import './AdminConsole.css';
 
 const SECTIONS = [
@@ -43,7 +45,7 @@ const initialDateRange = () => {
 const isEnabled = (value) => value === true || value === 1 || value === '1';
 const emptyGame = {
   name: '', description: '', min_players: 2, max_players: 8, min_minutes: 5, max_minutes: 30,
-  cover_url: '', tags: [], rule_steps: [], tips: [], role_suggestions: null,
+  cover_url: '', is_published: true, tags: [], rule_steps: [], tips: [], role_suggestions: null,
 };
 const emptyAffiliate = {
   location_id: '', mini_game_id: '', provider: '', link_type: 'hotel', title: '', image_url: '', price: '', url: '', active: true,
@@ -143,7 +145,25 @@ function GameForm({ game, onSave, onCancel, busy }) {
   const [tipsText, setTipsText] = useState(Array.isArray(game.tips) ? game.tips.join('\n') : '');
   const [rolesText, setRolesText] = useState(game.role_suggestions ? JSON.stringify(game.role_suggestions, null, 2) : '');
   const [formError, setFormError] = useState('');
+  const [photo, setPhoto] = useState(null);
+  const [preview, setPreview] = useState('');
   const update = (key, value) => setForm((current) => ({ ...current, [key]: value }));
+
+  useEffect(() => () => { if (preview) URL.revokeObjectURL(preview); }, [preview]);
+
+  const choosePhoto = (event) => {
+    const file = event.target.files?.[0] ?? null;
+    try {
+      validatePhoto(file);
+      if (preview) URL.revokeObjectURL(preview);
+      setPhoto(file);
+      setPreview(file ? URL.createObjectURL(file) : '');
+      setFormError('');
+    } catch (error) {
+      event.target.value = '';
+      setFormError(error.message);
+    }
+  };
 
   const submit = (event) => {
     event.preventDefault();
@@ -154,6 +174,7 @@ function GameForm({ game, onSave, onCancel, busy }) {
       }).filter((step) => step.content);
       onSave({
         ...form,
+        cover_photo: photo,
         min_players: Number(form.min_players),
         max_players: Number(form.max_players),
         min_minutes: Number(form.min_minutes),
@@ -168,11 +189,28 @@ function GameForm({ game, onSave, onCancel, busy }) {
   };
 
   const toggleTag = (tagType, value) => {
-    const key = `${tagType}:${value}`;
-    const tags = form.tags || [];
-    update('tags', tags.some((tag) => `${tag.tag_type}:${tag.value}` === key)
-      ? tags.filter((tag) => `${tag.tag_type}:${tag.value}` !== key)
-      : [...tags, { tag_type: tagType, value }]);
+    setForm((current) => {
+      const tags = Array.isArray(current.tags) ? current.tags : [];
+      const exists = tags.some((tag) => tag?.tag_type === tagType && tag?.value === value);
+      return {
+        ...current,
+        tags: exists
+          ? tags.filter((tag) => !(tag?.tag_type === tagType && tag?.value === value))
+          : [...tags, { tag_type: tagType, value }],
+      };
+    });
+  };
+
+  const TAG_LABELS = {
+    none: 'Không cần dụng cụ',
+    paper: 'Giấy bút',
+    cards: 'Bài, thẻ',
+    phone: 'Điện thoại',
+    ball: 'Bóng, đồ chơi',
+    car: 'Trên xe',
+    table: 'Quanh bàn ăn',
+    room: 'Trong phòng',
+    outdoor: 'Ngoài trời',
   };
 
   return (
@@ -184,7 +222,11 @@ function GameForm({ game, onSave, onCancel, busy }) {
       {formError && <p className="inline-error">{formError}</p>}
       <div className="admin-form-grid">
         <label>Tên<input required maxLength="255" value={form.name} onChange={(event) => update('name', event.target.value)} /></label>
-        <label>Ảnh bìa URL<input value={form.cover_url || ''} onChange={(event) => update('cover_url', event.target.value)} /></label>
+        <label>
+          Ảnh bìa từ máy
+          <input type="file" accept={PHOTO_ACCEPT} onChange={choosePhoto} />
+          <small>JPG, PNG hoặc WebP · tối đa 5 MB</small>
+        </label>
         <label>Mức người chơi thấp nhất<input type="number" min="1" value={form.min_players} onChange={(event) => update('min_players', event.target.value)} /></label>
         <label>Mức người chơi cao nhất<input type="number" min="1" value={form.max_players} onChange={(event) => update('max_players', event.target.value)} /></label>
         <label>Thời lượng thấp nhất (phút)<input type="number" min="1" value={form.min_minutes} onChange={(event) => update('min_minutes', event.target.value)} /></label>
@@ -194,14 +236,22 @@ function GameForm({ game, onSave, onCancel, busy }) {
         <label>Mẹo chơi — mỗi dòng một mẹo<textarea rows="3" value={tipsText} onChange={(event) => setTipsText(event.target.value)} /></label>
         <label>Gợi ý vai trò (JSON)<textarea rows="3" value={rolesText} onChange={(event) => setRolesText(event.target.value)} /></label>
       </div>
+      {(preview || form.cover_url) && (
+        <div className="admin-mini-game-cover-preview">
+          <img
+            src={preview || (form.cover_url.startsWith('/') ? `${API_ORIGIN}${form.cover_url}` : form.cover_url)}
+            alt="Xem trước ảnh bìa mini game"
+          />
+        </div>
+      )}
       <div className="admin-tag-options">
         <strong>Dụng cụ</strong>
         {['none', 'paper', 'cards', 'phone', 'ball'].map((value) => (
-          <label key={value}><input type="checkbox" checked={(form.tags || []).some((tag) => tag.tag_type === 'equipment' && tag.value === value)} onChange={() => toggleTag('equipment', value)} />{value}</label>
+          <label key={value}><input type="checkbox" checked={(form.tags || []).some((tag) => tag.tag_type === 'equipment' && tag.value === value)} onChange={() => toggleTag('equipment', value)} /><span>{TAG_LABELS[value]}</span></label>
         ))}
         <strong>Không gian</strong>
         {['car', 'table', 'room', 'outdoor'].map((value) => (
-          <label key={value}><input type="checkbox" checked={(form.tags || []).some((tag) => tag.tag_type === 'setting' && tag.value === value)} onChange={() => toggleTag('setting', value)} />{value}</label>
+          <label key={value}><input type="checkbox" checked={(form.tags || []).some((tag) => tag.tag_type === 'setting' && tag.value === value)} onChange={() => toggleTag('setting', value)} /><span>{TAG_LABELS[value]}</span></label>
         ))}
       </div>
       <button className="btn btn-primary" type="submit" disabled={busy}>{busy ? 'Đang lưu…' : 'Lưu mini game'}</button>
@@ -237,6 +287,8 @@ export default function AdminConsole() {
   const [editingAffiliate, setEditingAffiliate] = useState(null);
   const [affiliateForm, setAffiliateForm] = useState(emptyAffiliate);
   const [selectedIds, setSelectedIds] = useState([]);
+  const [duplicateLocations, setDuplicateLocations] = useState(null);
+  const [duplicateLoading, setDuplicateLoading] = useState(false);
   const requestKey = JSON.stringify([section, query, status, page, from, to, groupBy, refreshKey]);
   const loading = loadedKey !== requestKey;
 
@@ -336,14 +388,29 @@ export default function AdminConsole() {
     setQuery(queryInput.trim());
   };
   const askNote = (title) => window.prompt(title, '') ?? null;
+  const openLocationDuplicates = async () => {
+    setDuplicateLoading(true);
+    setError('');
+    try {
+      setDuplicateLocations(await adminConsoleService.locationDuplicates());
+    } catch (cause) {
+      setError(cause.message || 'Không thể kiểm tra địa điểm trùng.');
+    } finally {
+      setDuplicateLoading(false);
+    }
+  };
   const reportAction = (report, action) => {
     if (!window.confirm(action === 'hide' ? 'Ẩn nội dung này và xử lý báo cáo?' : 'Bỏ qua báo cáo này?')) return;
     const note = askNote('Ghi chú xử lý (không bắt buộc):');
     if (note === null) return;
     runAction(() => adminConsoleService.resolveReport(report.id, action, note));
   };
-  const saveGame = (form) => runAction(async () => {
-    await adminConsoleService.saveCatalog(form, editingGame?.id);
+  const saveGame = ({ cover_photo: coverPhoto, ...form }) => runAction(async () => {
+    const saved = await adminConsoleService.saveCatalog(form, editingGame?.id);
+    const gameId = editingGame?.id || saved?.id;
+    if (coverPhoto && gameId) {
+      await adminConsoleService.uploadCatalogPhoto(gameId, coverPhoto);
+    }
     setEditingGame(null);
   }, 'Đã lưu mini game.');
   const saveAffiliate = (event) => {
@@ -564,7 +631,7 @@ export default function AdminConsole() {
 
           {!loading && section === 'locations' && (
             <section className="admin-panel">
-              <div className="admin-panel-head"><div><h2>Danh bạ địa điểm</h2><p>Chỉ hiển thị địa điểm công khai đã được duyệt, không gồm dữ liệu OpenStreetMap.</p></div><Link className="btn btn-primary btn-sm" to="/admin/locations">Duyệt đề xuất, ảnh và chọn ảnh bìa</Link></div>
+              <div className="admin-panel-head"><div><h2>Danh bạ địa điểm</h2><p>Chỉ hiển thị địa điểm công khai đã được duyệt, không gồm dữ liệu OpenStreetMap.</p></div><div className="admin-actions"><button type="button" className="btn btn-ghost btn-sm" disabled={duplicateLoading} onClick={openLocationDuplicates}>{duplicateLoading ? 'Đang kiểm tra...' : 'Xem địa điểm trùng'}</button><Link className="btn btn-primary btn-sm" to="/admin/locations">Duyệt đề xuất, ảnh và chọn ảnh bìa</Link></div></div>
               <BulkBar count={selectedIds.length} busy={busy} onClear={() => setSelectedIds([])} actions={[
                 { action: 'soft_hide', label: 'Ẩn mềm', onClick: () => bulkAction('soft_hide', 'Đã ẩn các địa điểm đã chọn.') },
                 { action: 'restore', label: 'Công khai lại', onClick: () => bulkAction('restore', 'Đã công khai lại các địa điểm đã chọn.') },
@@ -681,6 +748,47 @@ export default function AdminConsole() {
               <button type="submit" className="btn btn-primary" disabled={busy}>{busy ? 'Đang cộng…' : 'Xác nhận cộng lượt'}</button>
             </div>
           </form>
+        </Modal>
+      )}
+      {duplicateLocations && (
+        <Modal title="Địa điểm trùng tên hoặc trùng vị trí" onClose={() => setDuplicateLocations(null)} wide>
+          <div className="admin-location-duplicates">
+            <p className="admin-footnote">
+              Trùng tên: tên địa điểm chuẩn hóa giống nhau. Trùng vị trí: hai địa điểm công khai cách nhau không quá 300 mét.
+            </p>
+            <section>
+              <h3>Trùng tên ({duplicateLocations.name_duplicates.length})</h3>
+              {duplicateLocations.name_duplicates.length === 0 ? (
+                <p className="admin-empty">Không phát hiện địa điểm trùng tên.</p>
+              ) : duplicateLocations.name_duplicates.map((group) => (
+                <div className="admin-duplicate-group" key={group.name}>
+                  <strong>{group.name}</strong>
+                  {group.locations.map((location) => (
+                    <Link key={location.id} to={`/locations/${location.id}`} className="admin-duplicate-location">
+                      <span>#{location.id} · {location.name}</span>
+                      <small>{location.address || 'Chưa có địa chỉ'}</small>
+                    </Link>
+                  ))}
+                </div>
+              ))}
+            </section>
+            <section>
+              <h3>Trùng vị trí ({duplicateLocations.position_duplicates.length})</h3>
+              {duplicateLocations.position_duplicates.length === 0 ? (
+                <p className="admin-empty">Không phát hiện địa điểm trùng vị trí.</p>
+              ) : duplicateLocations.position_duplicates.map((group, index) => (
+                <div className="admin-duplicate-group" key={`${group.locations[0].id}-${group.locations[1].id}-${index}`}>
+                  <strong>Cách nhau khoảng {numberFormat.format(group.distance_m)} mét</strong>
+                  {group.locations.map((location) => (
+                    <Link key={location.id} to={`/locations/${location.id}`} className="admin-duplicate-location">
+                      <span>#{location.id} · {location.name}</span>
+                      <small>{location.address || 'Chưa có địa chỉ'} · {location.lat}, {location.lng}</small>
+                    </Link>
+                  ))}
+                </div>
+              ))}
+            </section>
+          </div>
         </Modal>
       )}
     </div>

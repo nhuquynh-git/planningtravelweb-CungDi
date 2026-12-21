@@ -17,6 +17,7 @@
 - **Danh bạ địa điểm:** migrations bổ sung `location_submissions`, thông tin đề xuất riêng tư và ảnh ban đầu (ảnh chờ duyệt nằm trong `writable`, chỉ phát hành sau khi duyệt), metadata OSM và ảnh bìa do admin chọn. Migrations `2026-12-01-220000`, `2026-12-01-223000` và `2026-12-02-143000` mới được thêm trong nhánh làm việc; chưa tuyên bố đã chạy trên DB, cần snapshot/đối chiếu DB theo mục 9 trước khi triển khai.
 - **Mua lượt Premium (đã đổi khỏi mock):** chuyển khoản thật tới Vietcombank trong `TKNH.jpg` (VU THI NHU QUYNH – 1049874955). `POST /api/credits/purchase` chỉ tạo đơn `pending` 15 phút + hướng dẫn VietQR, **không cộng lượt**; webhook `POST /api/payments/bank/webhook` (HMAC-SHA256 header `X-Payment-Signature`) hoặc admin xác nhận theo sao kê mới cộng lượt. Cấu hình ở `backend/app/Config/Payment.php` + `backend/.env` (`payment.*`), nhật ký `credit_payment_logs`, command `credits:expire-orders`. Migration `2026-12-12-100000_AddBankTransferPaymentFlow` đã chạy trên `travel_planner_db`; endpoint admin: `GET/POST /api/admin/credit-orders[...]`. Nút "Tôi đã chuyển khoản" gọi `POST /api/credits/orders/{id}/claim` chỉ ghi nhận báo cáo (`credit_orders.customer_reported_at/count` + log `customer_claimed`), không cộng lượt; đơn quá hạn/đã trả trả 409 kèm hướng dẫn. Migration `2026-12-13-100000_AddCreditOrderCustomerReport` bổ sung hai cột này.
 - **Quản trị:** trang mới `/admin` có dashboard và quản lý plan, danh bạ, báo cáo, người dùng, mini game/affiliate, thống kê AI và nhật ký. Nguồn quyền là Shield `auth_groups_users`; chỉ superadmin quản lý nhóm admin. Bootstrap superadmin bằng `php spark admin:bootstrap-superadmin <email>` chỉ khi chưa có superadmin. Khóa tài khoản dùng `banned` của Shield; không đổi `users.active`. Migration `2026-12-16-120000_ExpandAdminAuditEvents` đã được thêm vào source nhưng **chưa chạy trên DB local/triển khai**; cần snapshot/đối chiếu bảng `migrations` trước khi migrate.
+- **Hạn mức Smart Plan:** mỗi tài khoản có 5 lượt thành công trọn đời, không làm mới và không miễn trừ admin; chỉ ghi nhận sau khi AI trả lịch trình hợp lệ. Migration `2026-12-21-150000_AddSmartPlanLifetimeQuota` thêm `users.smart_plan_uses`, hiện **chưa chạy trên DB local/triển khai**; cần snapshot/đối chiếu bảng `migrations` trước khi migrate.
 - Lưu ý: rollback (`down()`) của các migration Nhóm 1 đã được làm idempotent để PHPUnit `refresh` chạy được; **không đổi `up()`** đã áp dụng.
 
 ---
@@ -27,7 +28,7 @@
 - Actor: Khách, Người dùng, Thành viên, Trưởng nhóm (TN), admin, hệ thống ngoài (Google/Facebook, Maps, thanh toán, AI).
 - Premium gắn với **plan**, không gắn tài khoản; gói 1/10/20 lượt; tạo hoặc nâng cấp Premium = 1 lượt; không hạ cấp.
 - Tham gia plan chỉ bằng mã mời + TN duyệt; plan private không tìm được bằng ID; số tiền lưu số nguyên VND.
-- Trợ lý AI trong plan chỉ dành cho plan Premium và Trưởng nhóm. Mỗi plan có hội thoại riêng, AI chỉ đọc dữ liệu của chính plan đó, chỉ trò chuyện/gợi ý và không ghi vào plan. Smart Plan là trang riêng chỉ tạo/lưu lịch trình trong `ai_drafts`; người dùng có thể chuyển nháp thành plan Standard/private, ghép mọi hoạt động với danh bạ đã duyệt. Smart Plan không chỉnh plan hiện có. Không gửi chi phí thực tế hay dữ liệu thành viên cho AI.
+- Trợ lý AI trong plan chỉ dành cho plan Premium và Trưởng nhóm. Mỗi plan có hội thoại riêng; AI đề xuất route/địa điểm/chi phí dự tính, Trưởng nhóm phải xác nhận mới áp dụng. Ưu tiên danh bạ đã duyệt, xác minh địa điểm mới qua OSM; không thay đổi chi phí thực tế, dữ liệu thành viên hoặc bảng chia tiền. Smart Plan là trang riêng chỉ tạo/lưu lịch trình trong `ai_drafts`; Smart Plan không chỉnh plan hiện có.
 - Stack thực tế (từ `docs/AUDIT.md`): CodeIgniter `4.7.6` + Shield `1.4.1`, PHP `^8.2` (Docker 8.4), MySQL `8.4` (SPEC yêu cầu ≥ `8.0.16`), React `19` + Vite `8` + Oxlint, Docker Compose, PHPUnit `10.5`.
 - API dùng tiền tố `/api` theo deviation đã chấp thuận; hiện có auth, health, plan và danh bạ địa điểm cộng đồng. SPEC §11 vẫn ghi đích đến `/api/v1` (xem mục 12).
 
@@ -179,8 +180,8 @@ Frontend: dùng **một** file hằng số dùng chung `frontend/src/constants/e
 - [ ] **Webhook thanh toán idempotent**: verify HMAC + số tiền + `transaction_ref`; chỉ cộng lượt khi `UPDATE credit_orders ... WHERE status='pending'` trả `affected=1`; gọi lại không cộng lần hai; hoàn tiền → đơn `refunded` + ledger `adjust`.
 - [ ] **Duyệt thành viên Premium / thêm địa điểm**: trong transaction tạo ô chi phí trống cho thành viên mới / mọi thành viên active.
 - [ ] **Lưu review có ảnh**: transaction khóa theo `location` để kiểm tra ≤10 ảnh.
-- [ ] **AI KHÔNG tự ghi vào plan** (SPEC §10): trợ lý trong plan chỉ trò chuyện/gợi ý, không có proposal/applied hoặc thao tác ghi lịch trình. Không đổi chi phí thực tế/chia tiền/thành viên/quyền plan và không gửi dữ liệu thành viên cho AI.
-- [ ] Smart Plan chỉ lưu lịch trình mới vào `ai_drafts` sau thao tác lưu rõ ràng; không chỉnh plan hiện có. Trợ lý trong plan chỉ trò chuyện/gợi ý, không ghi dữ liệu plan. Địa điểm mới chỉ được chọn từ danh bạ đã duyệt, không ghi địa điểm chưa kiểm chứng vào danh bạ hoặc plan.
+- [ ] **AI KHÔNG tự ghi vào plan** (SPEC §10): mọi thay đổi route/địa điểm/chi phí dự tính phải đi qua proposal và được Trưởng nhóm xác nhận. Không đổi chi phí thực tế/chia tiền/thành viên/quyền plan và không gửi dữ liệu thành viên cho AI. Chặn xóa có chi phí thực tế/ô chia chi phí; hoàn tác chỉ khi dữ liệu chưa đổi sau khi áp dụng.
+- [ ] Smart Plan chỉ lưu lịch trình mới vào `ai_drafts` sau thao tác lưu rõ ràng; không chỉnh plan hiện có. Địa điểm AI thêm phải ưu tiên danh bạ đã duyệt, nếu tìm OSM thì lấy kết quả Nominatim đã xác minh; tọa độ thủ công phải do Trưởng nhóm cung cấp trực tiếp.
 
 ---
 
@@ -246,7 +247,7 @@ Frontend: dùng **một** file hằng số dùng chung `frontend/src/constants/e
 - **[GIẢ ĐỊNH]** cổng QR: `MomoGateway` + `BankQrGateway` (PayOS/SePay chọn sau) + `MockGateway`; `zalopay` tắt bằng config.
 - **[GIẢ ĐỊNH]** AI model mặc định `claude-haiku-5-5` (`AI_PROVIDER`, `AI_MODEL`, `AI_API_KEY`); qua `AiProviderInterface`.
 - **[GIẢ ĐỊNH]** công thức chi phí §8, gom trong `ExpenseCalculator` + unit test; self-FK `expense_shares.covered_by_share_id`.
-- **[GIẢ ĐỊNH]** DB lưu UTC (SPEC §11 bắt ghi rõ một chuẩn); reset hạn mức AI theo `Asia/Ho_Chi_Minh`.
+- **[GIẢ ĐỊNH]** DB lưu UTC (SPEC §11 bắt ghi rõ một chuẩn); hạn mức ngày của trợ lý AI trong plan theo `Asia/Ho_Chi_Minh`; Smart Plan dùng 5 lượt thành công trọn đời.
 - **[GIẢ ĐỊNH]** đường dẫn interface/driver `backend/app/Libraries/` (SPEC chỉ nêu tên lớp, không nêu thư mục).
 - US-27 (tóm tắt đánh giá bằng AI) để giai đoạn sau — **không làm bây giờ**.
 

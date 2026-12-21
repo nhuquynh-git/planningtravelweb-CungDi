@@ -18,6 +18,14 @@ export const locationService = {
     if (!query.trim()) return [];
     return unwrap(await api.get(`/locations/search?q=${encodeURIComponent(query)}`)).locations ?? [];
   },
+  searchSuggestion: async (query) => {
+    if (!query.trim()) return { locations: [], publicLocations: [] };
+    const data = unwrap(await api.get(`/locations/search?q=${encodeURIComponent(query)}`));
+    return {
+      locations: data.locations ?? [],
+      publicLocations: data.public_locations ?? [],
+    };
+  },
   directory: (filters) => api.get(`/locations?${queryString(filters)}`).then(unwrap),
   detail: (id) => api.get(`/locations/${id}`).then(unwrap),
   reviews: (id, filters) => api.get(`/locations/${id}/reviews?${queryString(filters)}`).then(unwrap),

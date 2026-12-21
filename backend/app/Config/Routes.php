@@ -68,10 +68,11 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->get('ai/planner/drafts/(:num)', 'Api\AiPlanner::showDraft/$1');
         $routes->put('ai/planner/drafts/(:num)', 'Api\AiPlanner::updateDraft/$1');
         $routes->delete('ai/planner/drafts/(:num)', 'Api\AiPlanner::discardDraft/$1');
-        $routes->get('ai/planner/drafts/(:num)/conversion', 'Api\AiPlanner::draftConversionPreview/$1');
-        $routes->post('ai/planner/drafts/(:num)/plan', 'Api\AiPlanner::createPlanFromDraft/$1');
         $routes->get('ai/plans/(:num)/assistant', 'Api\AiPlanAssistant::show/$1');
         $routes->post('ai/plans/(:num)/assistant', 'Api\AiPlanAssistant::send/$1');
+        $routes->post('ai/plans/(:num)/assistant/proposals/(:num)/apply', 'Api\AiPlanAssistant::applyProposal/$1/$2');
+        $routes->post('ai/plans/(:num)/assistant/proposals/(:num)/dismiss', 'Api\AiPlanAssistant::dismissProposal/$1/$2');
+        $routes->post('ai/plans/(:num)/assistant/proposals/(:num)/undo', 'Api\AiPlanAssistant::undoProposal/$1/$2');
 
         $routes->get('auth/me', 'Api\Auth::me');
         $routes->put('auth/profile', 'Api\Auth::profile');
@@ -90,15 +91,20 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->get('admin/locations/submissions', 'Api\AdminLocation::submissions');
         $routes->get('admin/locations/pending-counts', 'Api\AdminLocation::pendingCounts');
         $routes->get('admin/locations', 'Api\AdminConsole::locations');
+        $routes->get('admin/locations/duplicates', 'Api\AdminConsole::locationDuplicates');
         $routes->post('admin/locations/bulk', 'Api\AdminConsole::bulkLocations');
+        $routes->put('admin/locations/(:num)', 'Api\AdminLocation::updateLocation/$1');
         $routes->post('admin/locations/submissions/(:num)/approve', 'Api\AdminLocation::approve/$1');
         $routes->post('admin/locations/submissions/(:num)/reject', 'Api\AdminLocation::reject/$1');
+        $routes->post('admin/locations/submissions/bulk', 'Api\AdminLocation::bulkSubmissions');
         $routes->get('admin/location-reviews', 'Api\AdminLocation::pendingReviews');
         $routes->get('admin/location-reviews/(:num)/photo', 'Api\Location::reviewSubmissionPhoto/$1');
         $routes->post('admin/location-reviews/(:num)/approve', 'Api\AdminLocation::approveReview/$1');
         $routes->post('admin/location-reviews/(:num)/reject', 'Api\AdminLocation::rejectReview/$1');
+        $routes->post('admin/location-reviews/bulk', 'Api\AdminLocation::bulkReviews');
         $routes->get('admin/location-review-reports', 'Api\AdminLocation::reviewReports');
         $routes->post('admin/location-review-reports/(:num)/resolve', 'Api\AdminLocation::resolveReviewReport/$1');
+        $routes->post('admin/location-review-reports/bulk', 'Api\AdminLocation::bulkReviewReports');
         $routes->post('admin/locations/(:num)/cover', 'Api\AdminLocation::chooseCover/$1');
         $routes->post('admin/plans/(:num)/hide', 'Api\AdminPlan::hide/$1');
         $routes->post('admin/plans/(:num)/restore', 'Api\AdminPlan::restore/$1');
@@ -121,6 +127,7 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->post('admin/minigames/catalog/bulk', 'Api\AdminConsole::bulkCatalog');
         $routes->post('admin/minigames/catalog', 'Api\AdminConsole::saveCatalog');
         $routes->put('admin/minigames/catalog/(:num)', 'Api\AdminConsole::saveCatalog/$1');
+        $routes->post('admin/minigames/catalog/(:num)/photo', 'Api\AdminConsole::uploadCatalogPhoto/$1');
         $routes->post('admin/minigames/catalog/(:num)/publish', 'Api\AdminConsole::publishCatalog/$1');
         $routes->get('admin/minigames/affiliates', 'Api\AdminConsole::affiliates');
         $routes->post('admin/minigames/affiliates', 'Api\AdminConsole::saveAffiliate');
@@ -133,6 +140,8 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->post('plans/(:num)/upgrade', 'Api\Plan::upgrade/$1');
         $routes->get('credits/balance', 'Api\Credit::balance');
         $routes->get('credits/history', 'Api\Credit::history');
+        $routes->get('achievements', 'Api\Achievement::summary');
+        $routes->post('achievements/redeem', 'Api\Achievement::redeem');
         $routes->get('credits/orders', 'Api\Credit::orders');
         $routes->get('credits/orders/active', 'Api\Credit::active');
         $routes->post('credits/purchase', 'Api\Credit::purchase');
@@ -172,6 +181,7 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
 
         $routes->post('routes/(:num)/items', 'Api\Plan::addItem/$1');
         $routes->put('route-items/(:num)', 'Api\Plan::updateItem/$1');
+        $routes->post('route-items/(:num)/move', 'Api\Plan::moveItem/$1');
         $routes->delete('route-items/(:num)', 'Api\Plan::deleteItem/$1');
         $routes->post('routes/(:num)/items/reorder', 'Api\Plan::reorder/$1');
 

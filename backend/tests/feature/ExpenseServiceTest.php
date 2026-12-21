@@ -149,17 +149,22 @@ final class ExpenseServiceTest extends DatabaseTestCase
             $initialExpenses['items'],
             static fn (array $item): bool => (int) $item['id'] === (int) $item2['id']
         ))[0];
-        $this->assertSame(360000, $item2Initial['total_owed']);
+        // Thêm địa điểm mới không truyền actual_cost -> giữ NULL, ô trống unpaid (không trộn estimated_cost và không thành waived).
+        $this->assertNull($item1['actual_cost']);
+        $this->assertNull($item2['actual_cost']);
+        $this->assertSame(0, $item2Initial['total_owed']);
         $this->assertSame(3, $item2Initial['unentered_count']);
-        $this->assertSame(900000, (int) $item1['actual_cost']);
-        $this->assertSame(360000, (int) $item2['actual_cost']);
+        foreach ($initialExpenses['shares'] as $blankShare) {
+            $this->assertSame('unpaid', $blankShare['status']);
+            $this->assertNull($blankShare['amount_owed']);
+        }
 
         // Chia đều 1.000.000đ cho 3 người ở Khách sạn -> 333.334, 333.333, 333.333.
         $afterSplit = $expenseService->splitItemEvenly($planId, (int) $item1['id'], $ownerId, ['actual_cost' => 1000000]);
-        $this->assertSame(1360000, $afterSplit['summary']['actual_total_cost']);
-        $this->assertSame(1360000, $afterSplit['summary']['total_owed']);
+        $this->assertSame(1000000, $afterSplit['summary']['actual_total_cost']);
+        $this->assertSame(1000000, $afterSplit['summary']['total_owed']);
         $this->assertSame(0, $afterSplit['summary']['collected']);
-        $this->assertSame(1360000, $afterSplit['summary']['outstanding']);
+        $this->assertSame(1000000, $afterSplit['summary']['outstanding']);
 
         $item1Shares = array_values(array_filter(
             $afterSplit['shares'],
@@ -173,6 +178,12 @@ final class ExpenseServiceTest extends DatabaseTestCase
         $s1 = $item1Shares[1];
         $s2 = $item1Shares[2];
 
+        // Từ chối advanced với số tiền ứng < số tiền phải đóng.
+        $this->assertDenied(
+            fn () => $expenseService->updateShare($planId, $s2['id'], $ownerId, ['status' => 'advanced', 'amount_paid' => 100000]),
+            422
+        );
+
         $expenseService->updateShare($planId, $s0['id'], $ownerId, ['status' => 'paid']);
         $afterPaid = $expenseService->getActualExpenses($planId, $ownerId);
         $item1AfterPaid = array_values(array_filter(
@@ -183,19 +194,30 @@ final class ExpenseServiceTest extends DatabaseTestCase
         $expenseService->updateShare($planId, $s1['id'], $ownerId, ['status' => 'short', 'amount_paid' => 100000]);
         $afterItem1 = $expenseService->updateShare($planId, $s2['id'], $ownerId, ['status' => 'advanced', 'amount_paid' => 500000]);
 
-        // Kiểm tra paid_at được cập nhật cho paid/short/advanced.
+        // Kiểm tra paid_at và trạng thái advanced được giữ nguyên sau getActualExpenses().
         foreach ([$s0['id'], $s1['id'], $s2['id']] as $sid) {
             $dbRow = $this->db->table('expense_shares')->where('id', $sid)->get()->getRowArray();
             $this->assertNotNull($dbRow['paid_at']);
         }
+        $s2Response = array_values(array_filter(
+            $afterItem1['shares'],
+            static fn (array $s): bool => $s['id'] === $s2['id']
+        ))[0];
+        $this->assertSame('advanced', $s2Response['status']);
+        $this->assertSame(166667, $s2Response['refund_due']);
+        $this->assertNotNull($s2Response['paid_at']);
 
-        // Ứng trước được tính theo tổng còn lại:
-        // Item1 collected = 333.334 + 100.000 + 500.000 = 933.334;
-        // Item1 outstanding = 66.666, thêm Item2 chưa nhập 360.000.
-        $this->assertSame(933334, $afterItem1['summary']['collected']);
-        $this->assertSame(426666, $afterItem1['summary']['outstanding']);
-        $this->assertSame(0, $afterItem1['summary']['refund_due_total']);
+        // Theo SPEC §8:
+        // Item1 collected = 333.334 (paid) + 100.000 (short) + 333.333 (min của advanced) = 766.667;
+        // Item1 outstanding = 233.333 (phần thiếu của s1);
+        // Item1 refund_due = 500.000 - 333.333 = 166.667;
+        // Item1 total_paid_raw = 333.334 + 100.000 + 500.000 = 933.334 = collected + refund_due.
+        $this->assertSame(766667, $afterItem1['summary']['collected']);
+        $this->assertSame(233333, $afterItem1['summary']['outstanding']);
+        $this->assertSame(166667, $afterItem1['summary']['refund_due_total']);
+        $this->assertSame(933334, $afterItem1['summary']['total_paid_raw']);
         $this->assertSame($afterItem1['summary']['total_owed'], $afterItem1['summary']['collected'] + $afterItem1['summary']['outstanding']);
+        $this->assertSame($afterItem1['summary']['total_paid_raw'], $afterItem1['summary']['collected'] + $afterItem1['summary']['refund_due_total']);
 
         // Kiểm tra item2: Chia đều 300.000đ -> 100k/người; share[0] bao share[1], share[2] miễn phí.
         $afterSplit2 = $expenseService->splitItemEvenly($planId, (int) $item2['id'], $ownerId, ['actual_cost' => 300000]);
@@ -211,22 +233,47 @@ final class ExpenseServiceTest extends DatabaseTestCase
             'status' => 'waived',
         ]);
 
-        // Ô covers_other có amount_paid = 300k; ô covered mặc định amount_owed = 0.
+        // Ô covers_other có amount_owed = 100k (phần riêng), amount_paid = 200k (100k + 100k);
+        // ô covered giữ nguyên amount_owed = 100k, amount_paid = 0, và trả về đúng trạng thái qua API!
         $coverRow   = $this->db->table('expense_shares')->where('id', $item2Shares[0]['id'])->get()->getRowArray();
         $coveredRow = $this->db->table('expense_shares')->where('id', $item2Shares[1]['id'])->get()->getRowArray();
         $waivedRow  = $this->db->table('expense_shares')->where('id', $item2Shares[2]['id'])->get()->getRowArray();
         $this->assertSame('covers_other', $coverRow['status']);
-        $this->assertSame(300000, (int) $coverRow['amount_paid']);
+        $this->assertSame(100000, (int) $coverRow['amount_owed']);
+        $this->assertSame(200000, (int) $coverRow['amount_paid']);
         $this->assertSame('covered', $coveredRow['status']);
+        $this->assertSame(100000, (int) $coveredRow['amount_owed']);
         $this->assertSame(0, (int) $coveredRow['amount_paid']);
         $this->assertSame((int) $item2Shares[0]['id'], (int) $coveredRow['covered_by_share_id']);
         $this->assertSame('waived', $waivedRow['status']);
         $this->assertSame(0, (int) $waivedRow['amount_owed']);
 
-        // Tổng toàn plan: collected + outstanding === total_owed (1.000.000 + 300.000 = 1.300.000).
-        $this->assertSame(1300000, $finalData['summary']['total_owed']);
-        $this->assertSame(1233334, $finalData['summary']['collected']);
-        $this->assertSame(66666, $finalData['summary']['outstanding']);
+        // Đảm bảo getActualExpenses() bảo toàn covers_other, covered, covered_share_ids và covered_by_share_id.
+        $coverRes = array_values(array_filter(
+            $finalData['shares'],
+            static fn (array $s): bool => $s['id'] === $item2Shares[0]['id']
+        ))[0];
+        $coveredRes = array_values(array_filter(
+            $finalData['shares'],
+            static fn (array $s): bool => $s['id'] === $item2Shares[1]['id']
+        ))[0];
+        $this->assertSame('covers_other', $coverRes['status']);
+        $this->assertSame([$item2Shares[1]['id']], $coverRes['covered_share_ids']);
+        $this->assertSame(200000, $coverRes['amount_paid']);
+        $this->assertSame('covered', $coveredRes['status']);
+        $this->assertSame($item2Shares[0]['id'], $coveredRes['covered_by_share_id']);
+        $this->assertSame(100000, $coveredRes['amount_owed']);
+
+        // Tổng toàn plan: Item1 (1.000.000) + Item2 (200.000 sau khi share[2] miễn phí) = 1.200.000.
+        // collected = 766.667 + 200.000 = 966.667; outstanding = 233.333; refund_due = 166.667.
+        $this->assertSame(1200000, $finalData['summary']['actual_total_cost']);
+        $this->assertSame(1200000, $finalData['summary']['total_owed']);
+        $this->assertSame(966667, $finalData['summary']['collected']);
+        $this->assertSame(233333, $finalData['summary']['outstanding']);
+        $this->assertSame(166667, $finalData['summary']['refund_due_total']);
+        $this->assertSame(1133334, $finalData['summary']['total_paid_raw']);
+        $this->assertSame($finalData['summary']['total_owed'], $finalData['summary']['collected'] + $finalData['summary']['outstanding']);
+        $this->assertSame($finalData['summary']['total_paid_raw'], $finalData['summary']['collected'] + $finalData['summary']['refund_due_total']);
 
         // Validate chặt: số âm hoặc chuỗi không phải số bị từ chối và GIỮ NGUYÊN dữ liệu cũ.
         foreach ([-1000, 'khong_phai_so', 12.5] as $badValue) {
@@ -268,57 +315,62 @@ final class ExpenseServiceTest extends DatabaseTestCase
             $this->assertGreaterThan(1, (int) $notifs[0]['count']);
         }
 
-        // Bao/Được bao tự đặt số tiền người bao = dự tính × 2 và người được bao = 0.
+        // Bao/Được bao bắt buộc cả người bao và người được bao đã có amount_owed (không tự gán 0 hay nhân 2).
         $this->db->table('expense_shares')->where('id', $s0['id'])->update(['amount_owed' => null]);
-        $expenseService->updateShare($planId, $s0['id'], $ownerId, [
-            'status' => 'covers_other',
-            'covered_share_ids' => [$s1['id']],
-        ]);
-        $coverWithoutAmount = $this->db->table('expense_shares')->where('id', $s0['id'])->get()->getRowArray();
-        $this->assertSame(1000000, (int) $coverWithoutAmount['amount_owed']);
-        $this->assertSame('covers_other', $coverWithoutAmount['status']);
-        $coveredTarget = $this->db->table('expense_shares')->where('id', $s1['id'])->get()->getRowArray();
-        $this->assertSame(0, (int) $coveredTarget['amount_owed']);
-        $this->assertSame('covered', $coveredTarget['status']);
+        $this->assertDenied(
+            fn () => $expenseService->updateShare($planId, $s0['id'], $ownerId, [
+                'status'            => 'covers_other',
+                'covered_share_ids' => [$s1['id']],
+            ]),
+            422
+        );
 
+        $this->db->table('expense_shares')->where('id', $s0['id'])->update(['amount_owed' => 333334]);
         $this->db->table('expense_shares')->where('id', $s1['id'])->update([
-            'amount_owed' => null,
-            'status' => 'unpaid',
+            'amount_owed'         => null,
+            'status'              => 'unpaid',
             'covered_by_share_id' => null,
         ]);
-        $expenseService->updateShare($planId, $s0['id'], $ownerId, [
-            'status' => 'covers_other',
-            'covered_share_ids' => [$s1['id']],
-        ]);
-        $coveredFromNull = $this->db->table('expense_shares')->where('id', $s1['id'])->get()->getRowArray();
-        $this->assertSame(0, (int) $coveredFromNull['amount_owed']);
-        $this->assertSame('covered', $coveredFromNull['status']);
+        $this->assertDenied(
+            fn () => $expenseService->updateShare($planId, $s0['id'], $ownerId, [
+                'status'            => 'covers_other',
+                'covered_share_ids' => [$s1['id']],
+            ]),
+            422
+        );
 
-        $expenseService->updateShare($planId, $s0['id'], $ownerId, [
-            'amount_owed' => 100000,
-            'status' => 'covers_other',
-            'covered_share_ids' => [$s1['id']],
-        ]);
-        $this->db->table('expense_shares')->where('id', $s1['id'])->update(['amount_owed' => null]);
+        // Khi cả hai có số tiền: chuyển s1 sang covered (qua chiều ngược) -> giữ nguyên owed của s1 và cộng vào amount_paid của s0.
+        $this->db->table('expense_shares')->where('id', $s0['id'])->update(['amount_owed' => 100000, 'status' => 'paid', 'amount_paid' => 100000]);
         $expenseService->updateShare($planId, $s1['id'], $ownerId, [
-            'status' => 'covered',
+            'amount_owed'         => 150000,
+            'status'              => 'covered',
             'covered_by_share_id' => $s0['id'],
         ]);
-        $coveredWithoutAmount = $this->db->table('expense_shares')->where('id', $s1['id'])->get()->getRowArray();
-        $this->assertSame(0, (int) $coveredWithoutAmount['amount_owed']);
-        $this->assertSame('covered', $coveredWithoutAmount['status']);
-        $payerAfterCovered = $this->db->table('expense_shares')->where('id', $s0['id'])->get()->getRowArray();
-        $this->assertSame(100000, (int) $payerAfterCovered['amount_owed']);
+        $coveredAfter = $this->db->table('expense_shares')->where('id', $s1['id'])->get()->getRowArray();
+        $payerAfter   = $this->db->table('expense_shares')->where('id', $s0['id'])->get()->getRowArray();
+        $this->assertSame('covered', $coveredAfter['status']);
+        $this->assertSame(150000, (int) $coveredAfter['amount_owed']);
+        $this->assertSame(0, (int) $coveredAfter['amount_paid']);
+        $this->assertSame('covers_other', $payerAfter['status']);
+        $this->assertSame(100000, (int) $payerAfter['amount_owed']);
+        $this->assertSame(250000, (int) $payerAfter['amount_paid']);
 
+        // Khi gỡ bao (chuyển s0 về paid): s1 quay về unpaid và VẪN GIỮ nguyên amount_owed = 150.000đ.
+        $expenseService->updateShare($planId, $s0['id'], $ownerId, ['status' => 'paid']);
+        $releasedChild = $this->db->table('expense_shares')->where('id', $s1['id'])->get()->getRowArray();
+        $this->assertSame('unpaid', $releasedChild['status']);
+        $this->assertSame(150000, (int) $releasedChild['amount_owed']);
+        $this->assertNull($releasedChild['covered_by_share_id']);
+
+        // Chia tiền 0đ: đặt các thành viên active thành waived, còn lưu tổng 0đ không ép sửa ô trái ý TN.
         $zeroLocation = $this->createLocation('Địa điểm miễn phí');
         $zeroItem = $planService->addItem($routeId, $ownerId, [
-            'location_id' => $zeroLocation,
-            'estimated_cost' => 100000,
-            'actual_cost' => 0,
+            'location_id'    => $zeroLocation,
+            'estimated_cost' => 0,
         ]);
-        $zeroExpenses = $expenseService->getActualExpenses($planId, $ownerId);
+        $afterZeroSplit = $expenseService->splitItemEvenly($planId, (int) $zeroItem['id'], $ownerId, ['actual_cost' => 0]);
         $zeroShares = array_values(array_filter(
-            $zeroExpenses['shares'],
+            $afterZeroSplit['shares'],
             static fn (array $share): bool => (int) $share['location_item_id'] === (int) $zeroItem['id']
         ));
         $this->assertCount(3, $zeroShares);
@@ -326,6 +378,20 @@ final class ExpenseServiceTest extends DatabaseTestCase
             $this->assertSame('waived', $share['status']);
             $this->assertSame(0, (int) $share['amount_owed']);
         }
+
+        // Địa điểm trùng location_id ở 2 điểm dừng vẫn được giữ độc lập 2 cột trên bảng chi phí thực tế.
+        $dupItem = $planService->addItem($routeId, $ownerId, [
+            'location_id'    => $loc2,
+            'estimated_cost' => 80000,
+        ]);
+        $afterDup = $expenseService->getActualExpenses($planId, $ownerId);
+        $loc2Items = array_values(array_filter(
+            $afterDup['items'],
+            static fn (array $item): bool => (int) $item['location_id'] === (int) $loc2
+        ));
+        $this->assertCount(2, $loc2Items);
+        $this->assertNotSame($loc2Items[0]['id'], $loc2Items[1]['id']);
+        $this->assertSame((int) $dupItem['id'], (int) $loc2Items[1]['id']);
     }
 
     public function testPermissionsForLeaderMemberOutsiderAndStandardPlan(): void

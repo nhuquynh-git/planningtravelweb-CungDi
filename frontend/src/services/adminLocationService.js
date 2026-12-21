@@ -15,11 +15,15 @@ export const adminLocationService = {
     return api.upload(`/admin/locations/submissions/${id}/approve`, form).then(unwrap);
   },
   reject: (id, reason) => api.post(`/admin/locations/submissions/${id}/reject`, { reason }).then(unwrap),
+  bulkApproveSubmissions: (ids) => api.post('/admin/locations/submissions/bulk', { ids, action: 'approve' }).then(unwrap),
   pendingReviews: () => api.get('/admin/location-reviews').then(unwrap),
   reviewPhoto: (id) => api.blob(`/admin/location-reviews/${id}/photo`),
   approveReview: (id) => api.post(`/admin/location-reviews/${id}/approve`, {}).then(unwrap),
   rejectReview: (id, reason) => api.post(`/admin/location-reviews/${id}/reject`, { reason }).then(unwrap),
+  bulkApproveReviews: (ids) => api.post('/admin/location-reviews/bulk', { ids, action: 'approve' }).then(unwrap),
   reports: () => api.get('/admin/location-review-reports').then(unwrap),
   resolveReport: (id, action, note = '') => api.post(`/admin/location-review-reports/${id}/resolve`, { action, note }).then(unwrap),
+  bulkResolveReports: (ids, action) => api.post('/admin/location-review-reports/bulk', { ids, action }).then(unwrap),
+  updateLocation: (id, fields) => api.put(`/admin/locations/${id}`, fields).then(unwrap),
   chooseCover: (locationId, reviewId) => api.post(`/admin/locations/${locationId}/cover`, { review_id: reviewId }).then(unwrap),
 };

@@ -76,6 +76,11 @@ class AdminConsole extends BaseApiController
         return $this->handle(fn () => $this->success($this->management->locations($this->filters())));
     }
 
+    public function locationDuplicates(): ResponseInterface
+    {
+        return $this->handle(fn () => $this->success($this->management->locationDuplicates()));
+    }
+
     public function bulkLocations(): ResponseInterface
     {
         return $this->handle(function (): ResponseInterface {
@@ -219,6 +224,16 @@ class AdminConsole extends BaseApiController
             $gameId = $this->games->saveMiniGame($this->body(), $adminId, $id === null ? null : (int) $id);
 
             return $this->success(['id' => $gameId], $id === null ? 'Đã tạo mini game' : 'Đã cập nhật mini game', $id === null ? 201 : 200);
+        });
+    }
+
+    public function uploadCatalogPhoto($id): ResponseInterface
+    {
+        return $this->handle(function () use ($id): ResponseInterface {
+            [$adminId] = $this->adminContext();
+            $data = $this->games->saveMiniGamePhoto((int) $id, $adminId, $this->request->getFile('photo'));
+
+            return $this->success($data, 'Đã cập nhật ảnh bìa mini game');
         });
     }
 

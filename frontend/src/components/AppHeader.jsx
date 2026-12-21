@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation, useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import { notificationService } from '../services/notificationService';
 import Icon from './Icons';
+import logoFinal from '../assets/logo_final_background.png';
 
 const TABS = [
   { to: '/', label: 'Khám phá plan', icon: 'compass', end: true },
@@ -50,8 +51,9 @@ export default function AppHeader() {
     <header className="app-header">
       <div className="header-inner">
         <Link to="/" className="brand" aria-label="Cùng Đi - trang chủ">
-          <span className="brand-mark">C</span>
-          <span className="brand-name">Cùng Đi</span>
+          <span className="brand-logo-frame">
+            <img className="brand-logo" src={logoFinal} alt="Cùng Đi" />
+          </span>
         </Link>
 
         <nav className={`main-nav ${menuOpen ? 'is-open' : ''}`} aria-label="Điều hướng chính">
@@ -94,6 +96,9 @@ export default function AppHeader() {
                   </button>
                   <button type="button" onClick={() => { setUserOpen(false); navigate('/profile'); }}>
                     <Icon name="users" size={18} /> Hồ sơ
+                  </button>
+                  <button type="button" onClick={() => { setUserOpen(false); navigate('/achievements'); }}>
+                    <Icon name="premium" size={18} /> Thành tựu
                   </button>
                   {user?.groups?.some((group) => ['admin', 'superadmin'].includes(group)) && (
                     <>

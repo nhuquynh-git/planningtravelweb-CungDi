@@ -230,7 +230,7 @@ Mọi thay đổi `users.premium_credits` PHẢI đi qua **một service duy nh�
 
 ## 10. Tích hợp AI
 - AI là công cụ thao tác trên dữ liệu plan (function calling), không phải chat chung. Hàm hệ thống: tìm địa điểm (Google Maps), đọc plan, tính quãng đường, đề xuất thêm/bớt/đổi địa điểm.
-- **Hạn mức**: tạo nháp 3 lần/ngày, tối đa ~20 lần/tháng (mọi người dùng; tính khi AI trả bản nháp, kể cả không lưu; lỗi thì không tính). Trợ lý Standard: 5 tin/plan. Premium: 40 tin/plan, tối đa 15 tin/ngày. Nâng cấp: tổng 40, tính cả số đã dùng (đã dùng 3 → còn 37). Hạn mức dùng chung cả plan. Chỉ TN dùng trợ lý. Hết hạn mức: từ chối, báo rõ (theo plan hay theo ngày) + thời điểm làm mới, KHÔNG gọi AI. Lỗi AI/Maps: không trừ hạn mức.
+- **Hạn mức hiện hành**: mỗi tài khoản có tối đa 5 lượt Smart Plan thành công trọn đời, không làm mới; lỗi AI hoặc lịch trình trả về không hợp lệ thì không tính lượt. Plan Standard không có trợ lý AI. Plan Premium có 40 tin/plan và tối đa 15 tin/ngày; chỉ Trưởng nhóm sử dụng trợ lý.
 - Tin nhắn ≤ ~500 ký tự; giới hạn token đầu ra; rate limit; prompt caching cho dữ liệu plan lặp lại.
 - AI KHÔNG tự ghi vào plan: đề xuất lưu ở `ai_proposals(pending)`; chỉ khi TN bấm "Áp dụng" mới ghi, rồi tính lại chi phí (+ quãng đường nếu Premium) và gửi `plan_updated` cho thành viên. Thành viên chỉ thấy thay đổi đã áp dụng, không thấy hội thoại.
 - Mọi địa điểm AI đưa ra phải có `place_id` Google Maps hợp lệ (kiểm chứng lại qua Maps); không có/không tìm được → bỏ. Giá AI đưa ra chỉ là ước tính, UI ghi rõ.

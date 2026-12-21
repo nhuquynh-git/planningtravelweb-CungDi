@@ -20,8 +20,12 @@ export const aiPlannerService = {
   saveDraft: async (payload) => unwrap(await api.post('/ai/planner/drafts', payload)),
   updateDraft: async (id, payload) => unwrap(await api.put(`/ai/planner/drafts/${id}`, payload)),
   discardDraft: async (id) => unwrap(await api.delete(`/ai/planner/drafts/${id}`)),
-  draftConversionPreview: async (id) => unwrap(await api.get(`/ai/planner/drafts/${id}/conversion`)),
-  convertDraftToPlan: async (id, payload) => unwrap(await api.post(`/ai/planner/drafts/${id}/plan`, payload)),
   planAssistant: async (planId) => unwrap(await api.get(`/ai/plans/${planId}/assistant`)),
   sendPlanAssistant: async (planId, payload, options = {}) => unwrap(await api.post(`/ai/plans/${planId}/assistant`, payload, options)),
+  applyPlanAssistantProposal: (planId, proposalId) =>
+    unwrap(api.post(`/ai/plans/${planId}/assistant/proposals/${proposalId}/apply`, {})),
+  dismissPlanAssistantProposal: (planId, proposalId) =>
+    unwrap(api.post(`/ai/plans/${planId}/assistant/proposals/${proposalId}/dismiss`, {})),
+  undoPlanAssistantProposal: (planId, proposalId) =>
+    unwrap(api.post(`/ai/plans/${planId}/assistant/proposals/${proposalId}/undo`, {})),
 };

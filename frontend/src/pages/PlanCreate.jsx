@@ -20,7 +20,7 @@ import {
 } from '../utils/planCreateDraft';
 
 const TIER_HINTS = {
-  standard: { desc: 'Miễn phí, chi phí dự tính.', ai: 'Trợ lý AI: 5 tin nhắn/plan.' },
+  standard: { desc: 'Miễn phí, chi phí dự tính.', ai: 'Không hỗ trợ AI.' },
   premium: { desc: 'Quãng đường, chi phí thực tế cho cả nhóm.', ai: 'Trợ lý AI: 40 tin/plan, tối đa 15 tin/ngày.' },
 };
 
@@ -377,7 +377,7 @@ export default function PlanCreate() {
         ) : (
           <div className="tier-note">
             <Icon name="wallet" size={18} />
-            <span>Plan Standard miễn phí không giới hạn, chỉ có chi phí dự tính. Cần quãng đường và chi phí thực tế thì chọn Premium.</span>
+            <span>Plan Standard miễn phí không giới hạn, chỉ có chi phí dự tính. Cần quãng đường, tính chi phí thực tế, trợ lý AI thì chọn Premium.</span>
           </div>
         )}
 
