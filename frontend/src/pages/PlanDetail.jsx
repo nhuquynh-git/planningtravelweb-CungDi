@@ -785,10 +785,14 @@ export default function PlanDetail() {
                           </div>
                           {plan.can_edit && (
                             <div className="route-item-tools">
-                              <button type="button" className="icon-button" aria-label="Di chuyển địa điểm lên" onClick={() => moveItemWithinRoute(route, item.id, -1)}><Icon name="up" size={15} /></button>
-                              <button type="button" className="icon-button" aria-label="Di chuyển địa điểm xuống" onClick={() => moveItemWithinRoute(route, item.id, 1)}><Icon name="down" size={15} /></button>
-                              <button type="button" className="icon-button" aria-label="Sửa địa điểm" onClick={() => setEditingItem(item)}><Icon name="edit" size={16} /></button>
-                              <button type="button" className="icon-button" aria-label="Xóa địa điểm" onClick={() => setDeleting({ type: 'item', id: item.id })}><Icon name="trash" size={16} /></button>
+                              <div className="route-item-move-tools">
+                                <button type="button" className="icon-button" aria-label="Di chuyển địa điểm lên" onClick={() => moveItemWithinRoute(route, item.id, -1)}><Icon name="up" size={15} /></button>
+                                <button type="button" className="icon-button" aria-label="Di chuyển địa điểm xuống" onClick={() => moveItemWithinRoute(route, item.id, 1)}><Icon name="down" size={15} /></button>
+                              </div>
+                              <div className="route-item-action-tools">
+                                <button type="button" className="icon-button" aria-label="Sửa địa điểm" onClick={() => setEditingItem(item)}><Icon name="edit" size={16} /></button>
+                                <button type="button" className="icon-button" aria-label="Xóa địa điểm" onClick={() => setDeleting({ type: 'item', id: item.id })}><Icon name="trash" size={16} /></button>
+                              </div>
                             </div>
                           )}
                         </div>
