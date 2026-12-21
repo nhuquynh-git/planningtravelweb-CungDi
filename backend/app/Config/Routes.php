@@ -177,6 +177,7 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
 
         $routes->post('routes/(:num)/items', 'Api\Plan::addItem/$1');
         $routes->put('route-items/(:num)', 'Api\Plan::updateItem/$1');
+        $routes->post('route-items/(:num)/move', 'Api\Plan::moveItem/$1');
         $routes->delete('route-items/(:num)', 'Api\Plan::deleteItem/$1');
         $routes->post('routes/(:num)/items/reorder', 'Api\Plan::reorder/$1');
 
