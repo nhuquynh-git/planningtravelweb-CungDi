@@ -1252,7 +1252,11 @@ class PlanService
             $route['items'] = $this->db->table('location_items li')
                 ->select(
                     ($canViewActualCost ? 'li.*' : 'li.id, li.route_id, li.location_id, li.category, li.order_index, li.estimated_cost, li.scheduled_time, li.note, li.travel_mode, li.distance_from_prev_m, li.duration_from_prev_min')
-                    . ', l.name AS location_name, l.address, l.lat, l.lng, l.provider_place_id',
+                    . ', l.name AS location_name, l.address, l.lat, l.lng, l.provider_place_id,
+                        EXISTS (
+                            SELECT 1 FROM location_submissions ls
+                            WHERE ls.location_id = l.id AND ls.status = \'approved\'
+                        ) AS is_public_location',
                     false
                 )
                 ->join('locations l', 'l.id = li.location_id')

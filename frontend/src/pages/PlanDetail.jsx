@@ -590,23 +590,27 @@ export default function PlanDetail() {
                       && item.duration_from_prev_min !== null && item.duration_from_prev_min !== undefined;
                     const travelModePhrase = TRAVEL_MODE_PHRASES[item.travel_mode]
                       || (TRAVEL_MODE_LABELS[item.travel_mode] || '').toLowerCase();
-
-                    return (
-                      <div
-                        key={item.id}
-                        data-route-item-id={item.id}
-                        className={`route-item ${isFirst ? 'is-start' : ''} ${drag?.id === item.id ? 'is-dragging' : ''}`}
-                        data-category={item.category}
-                        draggable={plan.can_edit}
-                        onDragStart={() => startItemDrag(route, item)}
-                        onDragEnd={endItemDrag}
-                      >
+                    const isPublicLocation = item.is_public_location === true
+                      || item.is_public_location === 1
+                      || item.is_public_location === '1';
+                    const itemCard = (
+                      <>
                         <div className="route-item-cover" aria-hidden="true">
                           <span>{CATEGORY_LABELS[item.category] || item.category}</span>
                         </div>
                         <div className="route-item-body">
                           <div className="route-item-text">
-                            <strong title={item.location_name}>{item.location_name}</strong>
+                            {isPublicLocation ? (
+                              <Link
+                                className="route-location-name-link"
+                                to={`/locations/${item.location_id}`}
+                                title={`Xem địa điểm công khai: ${item.location_name}`}
+                              >
+                                <strong title={item.location_name}>{item.location_name}</strong>
+                              </Link>
+                            ) : (
+                              <strong title={item.location_name}>{item.location_name}</strong>
+                            )}
                             {isFirst ? (
                               <span className="route-item-line">Điểm xuất phát của route</span>
                             ) : isPremiumPlan && (
@@ -630,6 +634,20 @@ export default function PlanDetail() {
                             </div>
                           )}
                         </div>
+                      </>
+                    );
+
+                    return (
+                      <div
+                        key={item.id}
+                        data-route-item-id={item.id}
+                        className={`route-item ${isFirst ? 'is-start' : ''} ${drag?.id === item.id ? 'is-dragging' : ''}`}
+                        data-category={item.category}
+                        draggable={plan.can_edit}
+                        onDragStart={() => startItemDrag(route, item)}
+                        onDragEnd={endItemDrag}
+                      >
+                        {itemCard}
                       </div>
                     );
                   })}

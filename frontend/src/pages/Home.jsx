@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import heroImage from '../assets/beach-banner.jpg';
+import heroImage from '../assets/background2.jpg';
 import Icon from '../components/Icons';
 import PlanCard from '../components/PlanCard';
 import Pagination from '../components/Pagination';

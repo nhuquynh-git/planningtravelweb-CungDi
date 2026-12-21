@@ -51,7 +51,9 @@ export default function AppHeader() {
     <header className="app-header">
       <div className="header-inner">
         <Link to="/" className="brand" aria-label="Cùng Đi - trang chủ">
-          <img className="brand-logo" src={logoFinal} alt="Cùng Đi" />
+          <span className="brand-logo-frame">
+            <img className="brand-logo" src={logoFinal} alt="Cùng Đi" />
+          </span>
         </Link>
 
         <nav className={`main-nav ${menuOpen ? 'is-open' : ''}`} aria-label="Điều hướng chính">
