@@ -1011,6 +1011,59 @@ class PlanService
         return $unsettledIds;
     }
 
+    /** Chuyển 1 địa điểm sang route khác và cập nhật thứ tự hai route. */
+    public function moveItem(int $itemId, int $targetRouteId, int $userId, array $sourceIds, array $targetIds): array
+    {
+        $item = $this->items->find($itemId);
+        if ($item === null) {
+            throw new \RuntimeException('Không tìm thấy địa điểm', 404);
+        }
+
+        $sourceRouteId = (int) $item['route_id'];
+        $sourceRoute = $this->routes->find($sourceRouteId);
+        $targetRoute = $this->routes->find($targetRouteId);
+        if ($sourceRoute === null || $targetRoute === null) {
+            throw new \RuntimeException('Không tìm thấy route', 404);
+        }
+
+        $planId = (int) $sourceRoute['plan_id'];
+        if ((int) $targetRoute['plan_id'] !== $planId) {
+            throw new \RuntimeException('Route đích không thuộc cùng plan', 422);
+        }
+        $this->assertOwner($planId, $userId);
+
+        $this->db->transStart();
+        $this->db->table('location_items')->where('id', $itemId)->update([
+            'route_id' => $targetRouteId,
+            'updated_at' => date('Y-m-d H:i:s'),
+        ]);
+
+        $sourceIds = array_values(array_filter(array_map('intval', $sourceIds), static fn (int $id): bool => $id !== $itemId));
+        foreach ($sourceIds as $index => $id) {
+            $this->db->table('location_items')->where('id', $id)
+                ->where('route_id', $sourceRouteId)->update(['order_index' => $index + 1]);
+        }
+
+        $targetIds = array_values(array_filter(array_map('intval', $targetIds), static fn (int $id): bool => $id > 0));
+        if (! in_array($itemId, $targetIds, true)) {
+            $targetIds[] = $itemId;
+        }
+        foreach ($targetIds as $index => $id) {
+            $this->db->table('location_items')->where('id', $id)
+                ->where('route_id', $targetRouteId)->update(['order_index' => $index + 1]);
+        }
+        $this->db->transComplete();
+
+        $plan = $this->db->table('plans')->select('plan_tier')->where('id', $planId)->get()->getRowArray();
+        if (($plan['plan_tier'] ?? 'standard') === 'premium') {
+            $this->recalculateSingleRoute($sourceRouteId);
+            $this->recalculateSingleRoute($targetRouteId);
+        }
+
+        return $this->db->table('location_items')->where('route_id', $targetRouteId)
+            ->orderBy('order_index', 'asc')->get()->getResultArray();
+    }
+
     /** @return list<array<string,mixed>> */
     public function explore(array $filters = []): array
     {

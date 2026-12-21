@@ -353,6 +353,20 @@ class Plan extends BaseApiController
         return $this->handle(fn () => $this->success($this->service->deleteItem((int) $itemId, $this->uid())));
     }
 
+    public function moveItem($itemId): ResponseInterface
+    {
+        $body = $this->body();
+        return $this->handle(fn () => $this->success([
+            'items' => $this->service->moveItem(
+                (int) $itemId,
+                (int) ($body['route_id'] ?? 0),
+                $this->uid(),
+                (array) ($body['source_ids'] ?? []),
+                (array) ($body['target_ids'] ?? [])
+            ),
+        ], 'Đã chuyển địa điểm sang route khác'));
+    }
+
     public function reorder($routeId): ResponseInterface
     {
         return $this->handle(fn () => $this->success([

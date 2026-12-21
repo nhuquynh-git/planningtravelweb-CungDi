@@ -69,6 +69,7 @@ export const planService = {
 
   addItem: (routeId, payload) => unwrap(api.post(`/routes/${routeId}/items`, payload)),
   updateItem: (itemId, payload) => unwrap(api.put(`/route-items/${itemId}`, payload)),
+  moveItem: (itemId, payload) => unwrap(api.post(`/route-items/${itemId}/move`, payload)),
   removeItem: (itemId) => unwrap(api.delete(`/route-items/${itemId}`)),
   reorder: (routeId, ids) => unwrap(api.post(`/routes/${routeId}/items/reorder`, { ids })),
 };

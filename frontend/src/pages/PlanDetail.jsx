@@ -148,20 +148,33 @@ export default function PlanDetail() {
   }, [drag, dragOrder]);
 
   const orderedItemsFor = (route) => {
-    if (!dragOrder || dragOrder.routeId !== route.id) return route.items;
-    const byId = new Map(route.items.map((item) => [item.id, item]));
-    return dragOrder.ids.map((itemId) => byId.get(itemId)).filter(Boolean);
+    if (!dragOrder) return route.items;
+    if (dragOrder.sourceRouteId === route.id) {
+      const byId = new Map(route.items.map((item) => [item.id, item]));
+      return dragOrder.sourceIds.map((itemId) => byId.get(itemId)).filter(Boolean);
+    }
+    if (dragOrder.targetRouteId === route.id) {
+      const byId = new Map(route.items.map((item) => [item.id, item]));
+      return dragOrder.targetIds.map((itemId) => byId.get(itemId)).filter(Boolean);
+    }
+    return route.items;
   };
 
   const startItemDrag = (route, item) => {
     setDrag({ id: item.id, routeId: route.id });
-    setDragOrder({ routeId: route.id, ids: route.items.map((entry) => entry.id) });
+    setDragOrder({
+      sourceRouteId: route.id,
+      targetRouteId: route.id,
+      itemId: item.id,
+      sourceIds: route.items.map((entry) => entry.id),
+      targetIds: route.items.map((entry) => entry.id),
+    });
   };
 
   // Xác định vị trí chèn theo con trỏ nhưng đo bằng layout (offsetTop) để bỏ qua transform
   // đang chạy animation — tránh việc danh sách tự đảo qua đảo lại ("lắc").
   const dragItemsOver = (event, route) => {
-    if (!drag || drag.routeId !== route.id || !dragOrder || dragOrder.routeId !== route.id) return;
+    if (!drag || !dragOrder) return;
     event.preventDefault();
     const container = event.currentTarget;
     const pointerY = event.clientY - container.getBoundingClientRect().top;
@@ -175,38 +188,74 @@ export default function PlanDetail() {
         break;
       }
     }
-    const currentIndex = dragOrder.ids.indexOf(drag.id);
-    if (currentIndex < 0 || insertAt === currentIndex) return;
-    const ids = dragOrder.ids.filter((id) => id !== drag.id);
-    ids.splice(insertAt, 0, drag.id);
+    const targetIds = route.items.map((item) => item.id).filter((id) => id !== drag.id);
+    targetIds.splice(insertAt, 0, drag.id);
+    if (dragOrder.targetRouteId === route.id
+      && JSON.stringify(dragOrder.targetIds) === JSON.stringify(targetIds)) return;
+
+    const sourceIds = dragOrder.sourceRouteId === route.id
+      ? targetIds
+      : dragOrder.sourceIds.filter((id) => id !== drag.id);
+
+    const nextTargetIds = dragOrder.sourceRouteId === route.id
+      ? targetIds
+      : targetIds;
     captureItemRects();
-    setDragOrder({ routeId: route.id, ids });
+    setDragOrder({
+      sourceRouteId: dragOrder.sourceRouteId,
+      targetRouteId: route.id,
+      itemId: dragOrder.itemId,
+      sourceIds,
+      targetIds: nextTargetIds,
+    });
   };
 
   const dropItemDrag = async () => {
     const pending = dragOrder;
-    setDrag(null);
     if (!pending) return;
+    setDrag(null);
     captureItemRects();
-    const current = (plan?.routes ?? []).find((route) => route.id === pending.routeId)?.items ?? [];
-    const unchanged = current.length === pending.ids.length
-      && current.every((item, index) => item.id === pending.ids[index]);
-    if (unchanged) {
-      setDragOrder(null);
-      return;
+    const crossRoute = pending.sourceRouteId !== pending.targetRouteId;
+    if (!crossRoute) {
+      const current = (plan?.routes ?? []).find((route) => route.id === pending.sourceRouteId)?.items ?? [];
+      const unchanged = current.length === pending.targetIds.length
+        && current.every((item, index) => item.id === pending.targetIds[index]);
+      if (unchanged) {
+        setDragOrder(null);
+        return;
+      }
     }
     // Áp dụng thứ tự mới ngay để danh sách không nhảy về thứ tự cũ trước khi server phản hồi.
     setPlan((previous) => ({
       ...previous,
       routes: previous.routes.map((route) => {
-        if (route.id !== pending.routeId) return route;
         const byId = new Map(route.items.map((item) => [item.id, item]));
-        return { ...route, items: pending.ids.map((itemId) => byId.get(itemId)).filter(Boolean) };
+        if (crossRoute && route.id === pending.sourceRouteId) {
+          return { ...route, items: pending.sourceIds.map((itemId) => byId.get(itemId)).filter(Boolean) };
+        }
+        if (route.id === pending.targetRouteId) {
+          if (crossRoute) {
+            const allById = new Map([
+              ...previous.routes.flatMap((entry) => entry.items).map((item) => [item.id, item]),
+            ]);
+            return { ...route, items: pending.targetIds.map((itemId) => allById.get(itemId)).filter(Boolean) };
+          }
+          return { ...route, items: pending.targetIds.map((itemId) => byId.get(itemId)).filter(Boolean) };
+        }
+        return route;
       }),
     }));
     setDragOrder(null);
     try {
-      await planService.reorder(pending.routeId, pending.ids);
+      if (crossRoute) {
+        await planService.moveItem(pending.itemId, {
+          route_id: pending.targetRouteId,
+          source_ids: pending.sourceIds,
+          target_ids: pending.targetIds,
+        });
+      } else {
+        await planService.reorder(pending.sourceRouteId, pending.targetIds);
+      }
       setError('');
       await fetchData();
     } catch (err) {
