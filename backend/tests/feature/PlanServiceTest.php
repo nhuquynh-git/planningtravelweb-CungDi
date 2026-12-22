@@ -470,6 +470,7 @@ final class PlanServiceTest extends DatabaseTestCase
     {
         $service = new PlanService();
         $ownerId = $this->firstUserId();
+        $this->db->table('users')->where('id', $ownerId)->update(['name' => 'Chủ plan gốc']);
         $copyOwnerId = $this->createUser('copy_' . bin2hex(random_bytes(3)));
         $source = $service->create($ownerId, [
             'title' => 'Lịch trình gốc',
@@ -495,6 +496,10 @@ final class PlanServiceTest extends DatabaseTestCase
         $this->assertSame('private', $copyPlan['visibility']);
         $this->assertSame('standard', $copyPlan['plan_tier']);
         $this->assertSame((int) $source['id'], (int) $copyPlan['copied_from_plan_id']);
+        $this->assertSame('Chủ plan gốc', $copyPlan['copied_from_owner']['name']);
+        $selfCopy = $service->copyPublicPlan((int) $source['id'], $ownerId);
+        $selfCopyPlan = $service->detail($selfCopy['plan_id'], $ownerId);
+        $this->assertNull($selfCopyPlan['copied_from_owner']);
         $this->assertCount(1, $copyPlan['routes']);
         $this->assertCount(1, $copyPlan['routes'][0]['items']);
         $copiedItem = $copyPlan['routes'][0]['items'][0];

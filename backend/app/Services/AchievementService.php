@@ -25,6 +25,7 @@ class AchievementService
                     'location_stars' => 0,
                     'purchase_stars' => 0,
                     'redeemed_stars' => 0,
+                    'credit_milestones' => 0,
                 ],
                 'events' => [],
             ];
@@ -38,6 +39,9 @@ class AchievementService
             ->where('user_id', $userId)
             ->orderBy('created_at', 'desc')->orderBy('id', 'desc')
             ->limit(20)->get()->getResultArray();
+        $creditMilestones = (int) $this->db->table('achievement_events')
+            ->where('user_id', $userId)->where('event_type', 'credit_milestone')
+            ->countAllResults();
 
         $planMilestones = 0;
         $locationStars = 0;
@@ -66,9 +70,53 @@ class AchievementService
                 'location_stars' => $locationStars,
                 'purchase_stars' => $purchaseStars,
                 'redeemed_stars' => $redeemedStars,
+                'credit_milestones' => $creditMilestones,
             ],
             'events' => $events,
         ];
+    }
+
+    /** @param list<int> $userIds
+     *  @return array<int,array{id:int,name:string,username:string,avatar_url:?string,achievement_stars:int}>
+     */
+    public function identitiesForUsers(array $userIds): array
+    {
+        $userIds = array_values(array_unique(array_filter(
+            array_map('intval', $userIds),
+            static fn (int $userId): bool => $userId > 0
+        )));
+        if ($userIds === []) {
+            return [];
+        }
+
+        $query = $this->db->table('users u')
+            ->select(
+                "u.id, u.username,
+                 COALESCE(NULLIF(up.display_name, ''), NULLIF(u.name, ''), u.username) AS name,
+                 COALESCE(NULLIF(up.avatar, ''), u.avatar_url) AS avatar_url",
+                false
+            )
+            ->join('user_profiles up', 'up.user_id = u.id', 'left');
+        if ($this->db->tableExists('user_achievement_accounts')) {
+            $query->select('COALESCE(uaa.stars, 0) AS achievement_stars', false)
+                ->join('user_achievement_accounts uaa', 'uaa.user_id = u.id', 'left');
+        } else {
+            $query->select('0 AS achievement_stars', false);
+        }
+
+        $identities = [];
+        foreach ($query->whereIn('u.id', $userIds)->get()->getResultArray() as $row) {
+            $id = (int) $row['id'];
+            $identities[$id] = [
+                'id' => $id,
+                'name' => (string) $row['name'],
+                'username' => (string) $row['username'],
+                'avatar_url' => $row['avatar_url'],
+                'achievement_stars' => (int) $row['achievement_stars'],
+            ];
+        }
+
+        return $identities;
     }
 
     public function checkPlanMilestone(int $planId): void
@@ -199,8 +247,16 @@ class AchievementService
 
     private function awardUniqueLocked(int $userId, string $eventType, string $referenceKey, int $starsDelta, array $metadata): void
     {
-        if ($starsDelta === 0) return;
+        if ($starsDelta <= 0) return;
         $now = date('Y-m-d H:i:s');
+        $account = $this->db->query(
+            'SELECT stars FROM user_achievement_accounts WHERE user_id = ? FOR UPDATE',
+            [$userId]
+        )->getRowArray();
+        $previousStars = (int) ($account['stars'] ?? 0);
+        if ($previousStars > 4294967295 - $starsDelta) {
+            throw new \RuntimeException('Số sao thành tựu đã đạt giới hạn lưu trữ.', 500);
+        }
         $inserted = $this->db->query(
             'INSERT IGNORE INTO achievement_events
              (user_id, event_type, reference_key, stars_delta, metadata, created_at)
@@ -214,19 +270,33 @@ class AchievementService
                 $now,
             ]
         );
-        if ($inserted && $this->db->affectedRows() === 1) {
-            $this->db->query(
+        if (! $inserted) {
+            throw new \RuntimeException('Không thể ghi nhận sao thành tựu.', 500);
+        }
+        if ($this->db->affectedRows() === 1) {
+            $updated = $this->db->query(
                 'UPDATE user_achievement_accounts
                  SET stars = stars + ?, updated_at = ?
                  WHERE user_id = ?',
                 [$starsDelta, $now, $userId]
             );
+            if (! $updated || $this->db->affectedRows() !== 1) {
+                throw new \RuntimeException('Không thể cập nhật tổng sao thành tựu.', 500);
+            }
+            $lastMilestone = intdiv($previousStars + $starsDelta, 10);
+            for ($milestone = intdiv($previousStars, 10) + 1; $milestone <= $lastMilestone; $milestone++) {
+                (new CreditService())->grantAchievementMilestoneInTransaction($userId, $milestone);
+            }
         }
     }
 
     private function ensureAccountLocked(int $userId): void
     {
         $now = date('Y-m-d H:i:s');
+        $user = $this->db->query('SELECT id FROM users WHERE id = ? FOR UPDATE', [$userId])->getRowArray();
+        if ($user === null) {
+            throw new \RuntimeException('Không tìm thấy người dùng', 404);
+        }
         $this->db->query(
             'INSERT IGNORE INTO user_achievement_accounts (user_id, stars, approved_location_count, created_at, updated_at)
              VALUES (?, 0, 0, ?, ?)',

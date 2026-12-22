@@ -137,6 +137,8 @@ class LocationDirectoryService
         if ($location === null) {
             throw new \RuntimeException('Không tìm thấy địa điểm', 404);
         }
+        $submitterId = (int) ($location['submitted_by_user_id'] ?? 0);
+        $location['contributor'] = (new AchievementService())->identitiesForUsers([$submitterId])[$submitterId] ?? null;
 
         $ratingCounts = array_fill(1, 5, 0);
         foreach ($this->db->table('location_reviews')
@@ -201,8 +203,20 @@ class LocationDirectoryService
         $builder->orderBy($sort === 'highest' ? 'lr.rating' : 'lr.created_at', 'DESC')
             ->orderBy('lr.id', 'DESC');
 
+        $reviewRows = $builder->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray();
+        $reviewIdentities = (new AchievementService())->identitiesForUsers(
+            array_map(static fn (array $review): int => (int) $review['user_id'], $reviewRows)
+        );
+        foreach ($reviewRows as &$review) {
+            $identity = $reviewIdentities[(int) $review['user_id']] ?? null;
+            $review['reviewer_name'] = $identity['name'] ?? $review['reviewer_name'];
+            $review['reviewer_avatar'] = $identity['avatar_url'] ?? $review['reviewer_avatar'];
+            $review['reviewer_achievement_stars'] = $identity['achievement_stars'] ?? 0;
+        }
+        unset($review);
+
         return [
-            'reviews' => $builder->limit($perPage, ($page - 1) * $perPage)->get()->getResultArray(),
+            'reviews' => $reviewRows,
             'pagination' => [
                 'page' => $page,
                 'per_page' => $perPage,
@@ -1142,6 +1156,7 @@ class LocationDirectoryService
             ->select(
                 "l.id, l.name, l.address, l.description, l.lat, l.lng, l.provider, l.provider_class, l.provider_type,
                  l.city_geoname_id, COALESCE(c.name_vi, c.name) AS city_name,
+                 ls.submitted_by_user_id,
                  l.rating_avg, l.rating_count, l.cover_review_id, ls.reviewed_at AS published_at,
                  COALESCE((SELECT lr.photo_url FROM location_reviews lr
                   WHERE lr.id = l.cover_review_id AND lr.location_id = l.id

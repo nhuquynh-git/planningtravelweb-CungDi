@@ -5,9 +5,9 @@
 .achievement-star-total { display: grid; min-width: 150px; grid-template-columns: 28px auto; grid-template-rows: auto auto; align-items: center; gap: 0 9px; padding: 16px; border: 1px solid #ecd990; border-radius: 16px; background: var(--cd-yellow-soft); color: #7a5600; }
 .achievement-star-total strong { font-size: 30px; line-height: 1; color: var(--cd-ink); }
 .achievement-star-total span { grid-column: 2; }
-.achievement-redeem { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px; border: 1px solid var(--cd-border); border-radius: 14px; background: #fff; }
-.achievement-redeem h2, .achievement-history h2 { margin: 0 0 4px; font-size: 18px; }
-.achievement-redeem p { color: var(--cd-muted); font-size: 13px; }
+.achievement-reward { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px; border: 1px solid var(--cd-border); border-radius: 14px; background: #fff; }
+.achievement-reward h2, .achievement-history h2 { margin: 0 0 4px; font-size: 18px; }
+.achievement-reward p { color: var(--cd-muted); font-size: 13px; }
 .achievement-metrics { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
 .achievement-metrics article { display: grid; gap: 4px; padding: 16px; border: 1px solid var(--cd-border); border-radius: 12px; background: #fff; }
 .achievement-metrics strong { color: var(--cd-teal-dark); font-size: 20px; }

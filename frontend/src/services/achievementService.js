@@ -9,5 +9,4 @@ function unwrap(response) {
 
 export const achievementService = {
   summary: () => api.get('/achievements').then(unwrap),
-  redeem: () => api.post('/achievements/redeem', {}).then(unwrap),
 };

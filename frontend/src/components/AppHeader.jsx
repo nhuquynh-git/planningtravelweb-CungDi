@@ -4,6 +4,7 @@ import { useAuth } from '../contexts/AuthContext';
 import { notificationService } from '../services/notificationService';
 import Icon from './Icons';
 import UserAvatar from './UserAvatar';
+import AchievementStars from './AchievementStars';
 import logoFinal from '../assets/logo_final_background.png';
 
 const TABS = [
@@ -91,6 +92,7 @@ export default function AppHeader() {
               {userOpen && (
                 <div className="user-dropdown">
                   <strong>{user?.username || user?.email}</strong>
+                  <AchievementStars stars={user?.stats?.achievement_stars} />
                   <span>{user?.groups?.some((group) => ['admin', 'superadmin'].includes(group)) ? 'admin' : 'standard user'}</span>
                   <button type="button" onClick={() => { setUserOpen(false); navigate('/my-plans'); }}>
                     <Icon name="plan" size={18} /> Plan của tôi

@@ -458,13 +458,17 @@ class PlanService
                 ->join('users u', 'u.id = pm.user_id')
                 ->whereIn('pm.plan_id', $createdIds)->where('pm.status', 'pending')
                 ->orderBy('pm.requested_at', 'asc')->get()->getResultArray();
+            $requestIdentities = (new AchievementService())->identitiesForUsers(
+                array_map(static fn (array $row): int => (int) $row['user_id'], $requests)
+            );
             foreach ($requests as $request) {
                 $requestsByPlan[(int) $request['plan_id']][] = [
                     'id' => (int) $request['id'],
                     'user_id' => (int) $request['user_id'],
-                    'name' => trim((string) ($request['name'] ?? '')) ?: $request['username'],
+                    'name' => $requestIdentities[(int) $request['user_id']]['name'] ?? (trim((string) ($request['name'] ?? '')) ?: $request['username']),
                     'username' => $request['username'],
-                    'avatar_url' => $request['avatar_url'],
+                    'avatar_url' => $requestIdentities[(int) $request['user_id']]['avatar_url'] ?? $request['avatar_url'],
+                    'achievement_stars' => $requestIdentities[(int) $request['user_id']]['achievement_stars'] ?? 0,
                     'requested_at' => $request['requested_at'],
                 ];
             }
@@ -535,6 +539,7 @@ class PlanService
         $ownerId = (int) ($plan['owner_user_id'] ?? $plan['owner_id'] ?? 0);
         $owner = $this->db->table('users')->select('name, username, avatar_url')
             ->where('id', $ownerId)->get()->getRowArray();
+        $ownerIdentity = (new AchievementService())->identitiesForUsers([$ownerId])[$ownerId] ?? null;
 
         return [
             'id' => (int) $plan['id'],
@@ -547,10 +552,11 @@ class PlanService
             'plan_photo_url' => $plan['plan_photo_url'],
             'start_date' => $plan['start_date'],
             'end_date' => $plan['end_date'],
-            'owner' => $owner === null ? null : [
+            'owner' => $ownerIdentity ?? ($owner === null ? null : [
                 'name' => trim((string) ($owner['name'] ?? '')) ?: $owner['username'],
                 'avatar_url' => $owner['avatar_url'],
-            ],
+                'achievement_stars' => 0,
+            ]),
             'membership_status' => $member['status'] ?? null,
         ];
     }
@@ -794,6 +800,9 @@ class PlanService
             ->where('pm.plan_id', $planId)->where('pm.status', 'active')
             ->orderBy('pm.joined_at', 'asc')->orderBy('pm.id', 'asc')
             ->get()->getResultArray();
+        $identities = (new AchievementService())->identitiesForUsers(
+            array_map(static fn (array $row): int => (int) $row['user_id'], $rows)
+        );
 
         $isPremium = ($plan['plan_tier'] ?? 'standard') === 'premium';
         $memberIds = array_map(static fn (array $row): int => (int) $row['id'], $rows);
@@ -804,9 +813,10 @@ class PlanService
         $members = array_map(static fn (array $row): array => [
             'id'                  => (int) $row['id'],
             'user_id'             => (int) $row['user_id'],
-            'name'                => trim((string) ($row['name'] ?? '')) ?: $row['username'],
+            'name'                => $identities[(int) $row['user_id']]['name'] ?? (trim((string) ($row['name'] ?? '')) ?: $row['username']),
             'username'            => $row['username'],
-            'avatar_url'          => $row['avatar_url'],
+            'avatar_url'          => $identities[(int) $row['user_id']]['avatar_url'] ?? $row['avatar_url'],
+            'achievement_stars'   => $identities[(int) $row['user_id']]['achievement_stars'] ?? 0,
             'role'                => $row['role'],
             'joined_at'           => $row['joined_at'],
             'has_unsettled_costs' => $isPremium && isset($unsettled[(int) $row['id']]),
@@ -822,12 +832,16 @@ class PlanService
                 ->where('pm.plan_id', $planId)->where('pm.status', 'pending')
                 ->orderBy('pm.requested_at', 'asc')->orderBy('pm.id', 'asc')
                 ->get()->getResultArray();
+            $pendingIdentities = (new AchievementService())->identitiesForUsers(
+                array_map(static fn (array $row): int => (int) $row['user_id'], $pendingRows)
+            );
             $pending = array_map(static fn (array $row): array => [
                 'id'           => (int) $row['id'],
                 'user_id'      => (int) $row['user_id'],
-                'name'         => trim((string) ($row['name'] ?? '')) ?: $row['username'],
+                'name'         => $pendingIdentities[(int) $row['user_id']]['name'] ?? (trim((string) ($row['name'] ?? '')) ?: $row['username']),
                 'username'     => $row['username'],
-                'avatar_url'   => $row['avatar_url'],
+                'avatar_url'   => $pendingIdentities[(int) $row['user_id']]['avatar_url'] ?? $row['avatar_url'],
+                'achievement_stars' => $pendingIdentities[(int) $row['user_id']]['achievement_stars'] ?? 0,
                 'requested_at' => $row['requested_at'],
             ], $pendingRows);
         }
@@ -1156,9 +1170,15 @@ class PlanService
         $interactions = $this->exploreInteractions($planIds);
         $this->addExploreEstimatedTotals($rows);
         $this->attachDestinationCities($rows);
+        $ownerIds = array_map(
+            static fn (array $row): int => (int) ($row['owner_user_id'] ?? $row['owner_id'] ?? 0),
+            $rows
+        );
+        $owners = (new AchievementService())->identitiesForUsers($ownerIds);
 
         foreach ($rows as &$row) {
             $row['interactions'] = $interactions[(int) $row['id']];
+            $row['owner'] = $owners[(int) ($row['owner_user_id'] ?? $row['owner_id'] ?? 0)] ?? null;
         }
         unset($row);
 
@@ -1356,9 +1376,18 @@ class PlanService
         }
         unset($route);
 
-        $plan['owner'] = $this->db->table('users')
-            ->select('id, name, username, avatar_url')
-            ->where('id', $ownerId)->get()->getRowArray();
+        $achievementService = new AchievementService();
+        $plan['owner'] = $achievementService->identitiesForUsers([$ownerId])[$ownerId] ?? null;
+        $plan['copied_from_owner'] = null;
+        if (! empty($plan['copied_from_plan_id'])) {
+            $sourcePlan = $this->plans->find((int) $plan['copied_from_plan_id']);
+            if ($sourcePlan !== null) {
+                $sourceOwnerId = (int) ($sourcePlan['owner_user_id'] ?? $sourcePlan['owner_id'] ?? 0);
+                if ($sourceOwnerId > 0 && $sourceOwnerId !== $ownerId) {
+                    $plan['copied_from_owner'] = $achievementService->identitiesForUsers([$sourceOwnerId])[$sourceOwnerId] ?? null;
+                }
+            }
+        }
         $plan['routes']       = $routes;
         $plan['can_edit']     = $isOwner;
         $plan['can_view_actual_cost'] = $canViewActualCost;
@@ -1615,13 +1644,35 @@ class PlanService
                 ->where('c.plan_id', $planId)->whereIn('c.parent_comment_id', $ids)
                 ->where('c.status', 'visible')->orderBy('c.created_at', 'asc')->get()->getResultArray();
             foreach ($replies as $reply) {
-                $repliesByParent[(int) $reply['parent_comment_id']][] = $this->formatComment($reply, $userId);
+                $formattedReply = $this->formatComment($reply, $userId);
+                $formattedReply['_user_id'] = (int) $reply['user_id'];
+                $repliesByParent[(int) $reply['parent_comment_id']][] = $formattedReply;
             }
         }
+
+        $authorIds = array_map(static fn (array $row): int => (int) $row['user_id'], $rows);
+        foreach ($repliesByParent as $replies) {
+            foreach ($replies as $reply) {
+                $authorIds[] = (int) ($reply['_user_id'] ?? 0);
+            }
+        }
+        $authorStars = (new AchievementService())->identitiesForUsers($authorIds);
 
         $comments = [];
         foreach ($rows as $row) {
             $comment = $this->formatComment($row, $userId);
+            $author = $authorStars[(int) $row['user_id']] ?? null;
+            $comment['author_name'] = $author['name'] ?? $comment['author_name'];
+            $comment['avatar_url'] = $author['avatar_url'] ?? $comment['avatar_url'];
+            $comment['achievement_stars'] = $author['achievement_stars'] ?? 0;
+            foreach ($repliesByParent[(int) $row['id']] ?? [] as &$reply) {
+                $replyAuthor = $authorStars[(int) ($reply['_user_id'] ?? 0)] ?? null;
+                $reply['author_name'] = $replyAuthor['name'] ?? $reply['author_name'];
+                $reply['avatar_url'] = $replyAuthor['avatar_url'] ?? $reply['avatar_url'];
+                $reply['achievement_stars'] = $replyAuthor['achievement_stars'] ?? 0;
+                unset($reply['_user_id']);
+            }
+            unset($reply);
             $comment['replies'] = $repliesByParent[(int) $row['id']] ?? [];
             $comments[] = $comment;
         }
