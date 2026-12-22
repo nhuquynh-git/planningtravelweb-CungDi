@@ -1,8 +1,14 @@
 # Cùng Đi – Travel Planner
-
+Đồ án môn học Phát triển ứng dụng web - IS207.R13 - GVHD: Th.S Mai Xuân Hùng
+Thành viên:
+- Vũ Thị Như Quỳnh - MSSV: 24521515
+- Nguyễn Gia Bảo - MSSV: 24520166
+- Trịnh Hoài An - MSSV: 24520079
+- Trần Thành An - MSSV: 24520076
+- 
 Website lập kế hoạch du lịch cá nhân/nhóm, khám phá và chia sẻ plan, quản lý chi phí, địa điểm, mini game, Premium và các tính năng AI.
 
-## Công nghệ
+## Công nghệ sử dụng
 
 - Frontend: React 19, JavaScript, Vite 8, Oxlint.
 - Backend: PHP 8.4 trong Docker, CodeIgniter 4, Shield; REST API dưới `/api`.
@@ -44,17 +50,13 @@ if (-not (Test-Path backend\.env)) { Copy-Item backend\.env.example backend\.env
 if (-not (Test-Path frontend\.env)) { Copy-Item frontend\.env.example frontend\.env }
 ```
 
-Mở `.env` và `backend\.env`, đặt mật khẩu local riêng. Các thông tin kết nối MySQL phải khớp giữa hai file:
+Mở `.env` và `backend\.env`, đặt mật khẩu local riêng. Các thông tin kết nối MySQL phải khớp giữa hai file (Bước này không cần làm vẫn có thể chạy code được):
 
 | Cấu hình | `.env` ở thư mục gốc | `backend\.env` |
 |---|---|---|
 | Database | `MYSQL_DATABASE` | `database.default.database` |
 | Tài khoản | `MYSQL_USER` | `database.default.username` |
 | Mật khẩu | `MYSQL_PASSWORD` | `database.default.password` |
-
-Trong `backend\.env`, ứng dụng chạy bên trong Docker nên cấu hình database mặc định phải dùng host `db`, port `3306`. PHPUnit dùng database riêng `travel_planner_test` trên `127.0.0.1:3308`; cấu hình này được đặt mặc định trong `backend\app\Config\Database.php`, và tài khoản/mật khẩu test kế thừa từ `database.default`. Không đổi database test thành database phát triển.
-
-`frontend\.env` mặc định gọi API tại `http://localhost:8001/api`. Giữ các biến URL local này khi chạy trên máy cá nhân. Không chép `.env.production` hoặc bất kỳ secret production nào vào các file local; không commit `.env`.
 
 ### 4. Cài thư viện
 
@@ -68,8 +70,6 @@ npm ci
 Pop-Location
 ```
 
-Nếu chỉ chạy ứng dụng, container PHP cũng tự chạy `composer install` khi chưa có `backend\vendor`. Cài Composer trên máy host vẫn cần thiết để chạy PHPUnit theo hướng dẫn bên dưới.
-
 ### 5. Khởi động backend và database
 
 ```powershell
@@ -77,7 +77,9 @@ docker compose up --build -d
 docker compose ps
 ```
 
-Đợi dịch vụ `db` báo healthy và `php` chạy xong khởi tạo. Container PHP tự chạy migration Shield rồi migration App khi khởi động (trừ khi đặt `AUTO_MIGRATE=false` trong `.env`). Nếu đã tắt tự động migrate hoặc cần chạy lại sau khi xử lý lỗi, dùng:
+Đợi dịch vụ `db` báo healthy và `php` chạy xong khởi tạo. 
+
+*Lưu ý: Container PHP tự chạy migration Shield rồi migration App khi khởi động (trừ khi đặt `AUTO_MIGRATE=false` trong `.env`). Nếu đã tắt tự động migrate hoặc cần chạy lại sau khi xử lý lỗi, dùng:
 
 ```powershell
 docker compose exec -T php php spark migrate -n "CodeIgniter\Shield"
@@ -93,8 +95,6 @@ docker compose logs --tail 100 db php
 #### Dữ liệu mẫu và lưu ý về database
 
 Khi MySQL khởi tạo **volume mới, trống**, Docker tự chạy `database\init.sql` và sau đó nạp `database\seed\seed.sql`. Bộ dữ liệu nền, migration history và các ảnh mẫu trong `backend\public\uploads` được chuẩn bị sẵn trong repository; không cần chạy thêm seeder để có dữ liệu ban đầu.
-
-Các script trong `/docker-entrypoint-initdb.d` chỉ chạy ở lần khởi tạo volume đầu tiên. Nếu bạn đã có volume từ trước, pull code mới **không** tự nhập lại dữ liệu. `seed.sql` có các lệnh tạo/xóa bảng nên không chạy thủ công lên database đang sử dụng. **Không chạy `docker compose down -v`** để thử nạp lại: tùy chọn `-v` xóa volume MySQL và toàn bộ dữ liệu local.
 
 #### Tài khoản demo (chỉ dùng local)
 
@@ -131,9 +131,9 @@ phpMyAdmin dùng tài khoản/mật khẩu MySQL trong `.env`. Compose truyền 
 email.protocol = smtp
 email.SMTPHost = mailpit
 email.SMTPPort = 1025
-email.SMTPUser =
-email.SMTPPass =
-email.SMTPCrypto =
+email.SMTPUser = <Điền vào đây>
+email.SMTPPass = <Điền vào đây>
+email.SMTPCrypto = <Điền vào đây>
 email.fromEmail = 'noreply@cungdi.local'
 email.fromName = 'Cùng Đi Local'
 ```
