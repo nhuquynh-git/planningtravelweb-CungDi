@@ -5,7 +5,7 @@ Thành viên:
 - Nguyễn Gia Bảo - MSSV: 24520166
 - Trịnh Hoài An - MSSV: 24520079
 - Trần Thành An - MSSV: 24520076
-- 
+
 Website lập kế hoạch du lịch cá nhân/nhóm, khám phá và chia sẻ plan, quản lý chi phí, địa điểm, mini game, Premium và các tính năng AI.
 
 ## Công nghệ sử dụng
