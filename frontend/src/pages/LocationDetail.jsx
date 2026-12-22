@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
 import { EmptyState, LoadingStatus, Modal } from '../components';
 import UserAvatar from '../components/UserAvatar';
+import AchievementStars from '../components/AchievementStars';
 import Icon from '../components/Icons';
 import { useAuth } from '../contexts/AuthContext';
 import { locationService } from '../services/locationService';
@@ -227,6 +228,13 @@ export default function LocationDetail() {
             <strong>★ {formatRating(location.rating_avg)}</strong>
             <span>{location.rating_count} đánh giá</span>
           </div>
+          {location.contributor && (
+            <div className="location-contributor">
+              <UserAvatar className="location-contributor-avatar" name={location.contributor.name} src={location.contributor.avatar_url} />
+              <span><small>Đóng góp bởi</small><strong>{location.contributor.name}</strong></span>
+              <AchievementStars stars={location.contributor.achievement_stars} />
+            </div>
+          )}
           <dl className="location-detail-facts">
             <div><dt>Địa chỉ</dt><dd>{location.address || 'Chưa có địa chỉ'}</dd></div>
             <div><dt>Tọa độ</dt><dd>{location.lat}, {location.lng}</dd></div>
@@ -314,6 +322,7 @@ export default function LocationDetail() {
                 <div className="location-review-main">
                   <div className="location-review-meta">
                     <strong>{review.reviewer_name}</strong>
+                    <AchievementStars stars={review.reviewer_achievement_stars} />
                     <span>{new Date(review.created_at).toLocaleDateString('vi-VN')}</span>
                   </div>
                   <div className="location-review-stars" aria-label={`${review.rating} trên 5 sao`}>{'★'.repeat(Number(review.rating))}{'☆'.repeat(5 - Number(review.rating))}</div>

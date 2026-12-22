@@ -1,6 +1,7 @@
 import { useCallback, useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import Icon from '../components/Icons';
+import AchievementStars from '../components/AchievementStars';
 import { EmptyState, LoadingStatus } from '../components';
 import { notificationService } from '../services/notificationService';
 import { planService } from '../services/planService';
@@ -92,6 +93,7 @@ function NotificationCard({ notification, busy, acted, onMarkRead, onAction }) {
         </div>
 
         <p className="notif-text"><NotificationText notification={notification} /></p>
+        {notification.actor && <AchievementStars stars={notification.actor.achievement_stars} />}
 
         {notification.excerpt && <p className="notif-excerpt">{notification.excerpt}</p>}
 

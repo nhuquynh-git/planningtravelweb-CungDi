@@ -79,79 +79,64 @@ class CreditService
         return (int) $row['premium_credits'];
     }
 
-    /**
-     * Đổi 10 sao thành tựu lấy 1 lượt Premium.
-     * Cập nhật sao và lượt đều trong một transaction, idempotent theo event key riêng.
-     *
-     * @return array{stars:int,credits:int,balance:int}
-     */
-    public function redeemAchievementStars(int $userId): array
+    /** Cộng lượt khi tài khoản đạt một mốc sao thành tựu; caller đang ở trong transaction. */
+    public function grantAchievementMilestoneInTransaction(int $userId, int $milestone): void
     {
-        if (! $this->db->tableExists('user_achievement_accounts')
-            || ! $this->db->tableExists('achievement_events')) {
-            throw new \RuntimeException('Chức năng thành tựu chưa được kích hoạt. Vui lòng chạy migration App.', 409);
-        }
-        $this->db->transBegin();
-        try {
-            $account = $this->db->query(
-                'SELECT stars FROM user_achievement_accounts WHERE user_id = ? FOR UPDATE',
-                [$userId]
-            )->getRowArray();
-            $stars = (int) ($account['stars'] ?? 0);
-            if ($stars < 10) {
-                throw new \RuntimeException('Bạn cần tối thiểu 10 sao để đổi 1 lượt Premium', 409);
-            }
-
-            $updated = $this->db->query(
-                'UPDATE user_achievement_accounts
-                 SET stars = stars - 10, updated_at = ?
-                 WHERE user_id = ? AND stars >= 10',
-                [date('Y-m-d H:i:s'), $userId]
-            );
-            if ($this->db->affectedRows() !== 1) {
-                throw new \RuntimeException('Số sao đã thay đổi, vui lòng tải lại', 409);
-            }
-
-            $this->db->query(
-                'UPDATE users SET premium_credits = premium_credits + 1 WHERE id = ?',
-                [$userId]
-            );
-            if ($this->db->affectedRows() !== 1) {
-                throw new \RuntimeException('Không tìm thấy người dùng', 404);
-            }
-
-            $balance = $this->balance($userId);
-            $ledgerInserted = $this->db->table('credit_ledger')->insert([
-                'user_id'       => $userId,
-                'order_id'      => null,
-                'type'          => 'adjust',
-                'delta'         => 1,
-                'balance_after' => $balance,
-                'created_at'    => date('Y-m-d H:i:s'),
-            ]);
-            if (! $ledgerInserted) {
-                throw new \RuntimeException('Không thể ghi sổ lượt Premium', 500);
-            }
-
-            $referenceKey = 'star_redemption:' . bin2hex(random_bytes(16));
-            $this->db->table('achievement_events')->insert([
-                'user_id'       => $userId,
-                'event_type'    => 'star_redemption',
-                'reference_key' => $referenceKey,
-                'stars_delta'   => -10,
-                'metadata'      => json_encode(['premium_credit_delta' => 1], JSON_UNESCAPED_UNICODE),
-                'created_at'    => date('Y-m-d H:i:s'),
-            ]);
-
-            $this->db->transCommit();
-        } catch (\Throwable $e) {
-            $this->db->transRollback();
-            throw $e;
+        if ($milestone < 1) {
+            throw new \InvalidArgumentException('Mốc thành tựu không hợp lệ');
         }
 
-        $remaining = (int) $this->db->table('user_achievement_accounts')
-            ->select('stars')->where('user_id', $userId)->get()->getRowArray()['stars'];
-        return ['stars' => $remaining, 'credits' => 1, 'balance' => $balance];
+        $now = date('Y-m-d H:i:s');
+        $inserted = $this->db->query(
+            'INSERT IGNORE INTO achievement_events
+             (user_id, event_type, reference_key, stars_delta, metadata, created_at)
+             VALUES (?, ?, ?, 0, ?, ?)',
+            [
+                $userId,
+                'credit_milestone',
+                'credit_milestone:' . $milestone,
+                json_encode(['milestone' => $milestone, 'credits' => 1], JSON_UNESCAPED_UNICODE),
+                $now,
+            ]
+        );
+        if (! $inserted) {
+            throw new \RuntimeException('Không thể ghi nhận mốc sao thành tựu', 500);
+        }
+        if ($this->db->affectedRows() !== 1) {
+            return;
+        }
+
+        $user = $this->db->query(
+            'SELECT premium_credits FROM users WHERE id = ? FOR UPDATE',
+            [$userId]
+        )->getRowArray();
+        if ($user === null) {
+            throw new \RuntimeException('Không tìm thấy người dùng', 404);
+        }
+        $balance = (int) $user['premium_credits'];
+        if ($balance >= 4294967295) {
+            throw new \RuntimeException('Số lượt Premium đã đạt giới hạn lưu trữ', 500);
+        }
+
+        $updated = $this->db->query(
+            'UPDATE users SET premium_credits = premium_credits + 1 WHERE id = ? AND premium_credits < 4294967295',
+            [$userId]
+        );
+        if (! $updated || $this->db->affectedRows() !== 1) {
+            throw new \RuntimeException('Không thể cộng lượt Premium từ thành tựu', 500);
+        }
+
+        $balance++;
+        if (! $this->db->table('credit_ledger')->insert([
+            'user_id'       => $userId,
+            'order_id'      => null,
+            'type'          => 'adjust',
+            'delta'         => 1,
+            'balance_after' => $balance,
+            'created_at'    => $now,
+        ])) {
+            throw new \RuntimeException('Không thể ghi sổ lượt Premium', 500);
+        }
     }
 
     /**

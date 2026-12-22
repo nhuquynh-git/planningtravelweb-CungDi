@@ -7,15 +7,15 @@ const EVENT_LABELS = {
   plan_milestone: 'Plan đạt 100 lượt thích và 25 bình luận',
   location_milestone: 'Được duyệt thêm 10 địa điểm',
   credit_purchase: 'Mua lượt Premium',
-  star_redemption: 'Đổi 10 sao lấy 1 lượt Premium',
+  star_redemption: 'Đổi sao lấy lượt Premium (trước đây)',
+  credit_milestone: 'Đạt mốc sao, nhận 1 lượt Premium',
+  star_conversion: 'Khôi phục sao thành tựu đã đổi trước đây',
 };
 
 export default function Achievements() {
   const [data, setData] = useState(null);
   const [loading, setLoading] = useState(true);
-  const [busy, setBusy] = useState(false);
   const [error, setError] = useState('');
-  const [notice, setNotice] = useState('');
 
   const load = async () => {
     setLoading(true);
@@ -31,46 +31,31 @@ export default function Achievements() {
 
   useEffect(() => { load(); }, []);
 
-  const redeem = async () => {
-    setBusy(true);
-    setError('');
-    setNotice('');
-    try {
-      const result = await achievementService.redeem();
-      setNotice(`Đã đổi thành công. Bạn còn ${result.stars} sao.`);
-      await load();
-    } catch (err) {
-      setError(err.message);
-    } finally {
-      setBusy(false);
-    }
-  };
-
   if (loading) return <div className="page-shell"><p>Đang tải thành tựu...</p></div>;
 
   const stars = data?.stars ?? 0;
   const progress = data?.progress ?? {};
+  const nextMilestone = (Math.floor(stars / 10) + 1) * 10;
   return (
     <div className="page-shell achievement-page">
       <header className="achievement-heading">
         <div>
           <span className="section-eyebrow">THÀNH TỰU CỦA TÔI</span>
           <h1>Tích sao khi đóng góp</h1>
-          <p>Hoàn thành hoạt động cộng đồng để tích sao và đổi lượt Premium.</p>
+          <p>Sao thành tựu là điểm uy tín tích lũy của bạn và không bị trừ.</p>
         </div>
         <div className="achievement-star-total"><Icon name="premium" size={28} /><strong>{stars}</strong><span>sao</span></div>
       </header>
       {error && <div className="inline-error" role="alert">{error}</div>}
-      {notice && <div className="inline-success" role="status">{notice}</div>}
 
-      <section className="achievement-redeem">
+      <section className="achievement-reward">
         <div>
-          <h2>Đổi thưởng</h2>
-          <p>Dùng 10 sao để nhận 1 lượt Premium.</p>
+          <h2>Thưởng tự động theo mốc</h2>
+          <p>
+            Bạn đã nhận {progress.credit_milestones ?? 0} lượt Premium từ thành tựu.
+            Còn {nextMilestone - stars} sao đến mốc {nextMilestone}; đủ mỗi 10 sao sẽ tự động cộng 1 lượt.
+          </p>
         </div>
-        <button type="button" className="btn btn-primary" disabled={busy || stars < 10} onClick={redeem}>
-          {busy ? 'Đang đổi...' : 'Đổi 10 sao'}
-        </button>
       </section>
 
       <section className="achievement-metrics">
@@ -107,8 +92,17 @@ export default function Achievements() {
             {data.events.map((event) => (
               <article key={event.reference_key}>
                 <span className="achievement-event-icon"><Icon name="premium" size={18} /></span>
-                <div><strong>{EVENT_LABELS[event.event_type] || event.event_type}</strong><small>{new Date(`${event.created_at}Z`).toLocaleString('vi-VN')}</small></div>
-                <b className={event.stars_delta < 0 ? 'is-negative' : ''}>{event.stars_delta > 0 ? '+' : ''}{event.stars_delta} sao</b>
+                <div>
+                  <strong>{event.event_type === 'credit_milestone'
+                    ? `Đạt mốc ${Number(event.metadata?.milestone ?? 0) * 10} sao, nhận 1 lượt Premium`
+                    : EVENT_LABELS[event.event_type] || event.event_type}</strong>
+                  <small>{new Date(`${event.created_at}Z`).toLocaleString('vi-VN')}</small>
+                </div>
+                <b className={event.stars_delta < 0 ? 'is-negative' : ''}>
+                  {event.event_type === 'credit_milestone'
+                    ? '+1 lượt'
+                    : `${event.stars_delta > 0 ? '+' : ''}${event.stars_delta} sao`}
+                </b>
               </article>
             ))}
           </div>

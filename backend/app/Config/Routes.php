@@ -145,7 +145,6 @@ $routes->group('api', ['filter' => 'cors'], function ($routes) {
         $routes->get('credits/balance', 'Api\Credit::balance');
         $routes->get('credits/history', 'Api\Credit::history');
         $routes->get('achievements', 'Api\Achievement::summary');
-        $routes->post('achievements/redeem', 'Api\Achievement::redeem');
         $routes->get('newbie-mission', 'Api\NewbieMission::summary');
         $routes->post('newbie-mission/minigames/(:num)/view', 'Api\NewbieMission::recordMinigameView/$1');
         $routes->get('credits/orders', 'Api\Credit::orders');

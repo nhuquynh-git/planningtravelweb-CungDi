@@ -628,15 +628,29 @@ class NotificationService
     /** @return \CodeIgniter\Database\BaseBuilder */
     private function baseQuery(int $userId): \CodeIgniter\Database\BaseBuilder
     {
-        return $this->db->table('notifications n')
+        $query = $this->db->table('notifications n')
             ->select(
                 'n.id, n.recipient_id, n.actor_id, n.type, n.plan_id, n.comment_id, n.data, n.group_key, n.count, n.is_read, n.created_at',
                 false
             )
             ->join('users u', 'u.id = n.actor_id', 'left')
+            ->join('user_profiles up', 'up.user_id = n.actor_id', 'left')
             ->join('plans p', 'p.id = n.plan_id', 'left')
-            ->select('u.name AS actor_name, u.username AS actor_username, u.avatar_url AS actor_avatar, p.title AS plan_title, p.status AS plan_status', false)
+            ->select(
+                "COALESCE(NULLIF(up.display_name, ''), NULLIF(u.name, ''), u.username) AS actor_name,
+                 u.username AS actor_username, COALESCE(NULLIF(up.avatar, ''), u.avatar_url) AS actor_avatar,
+                 p.title AS plan_title, p.status AS plan_status",
+                false
+            )
             ->where('n.recipient_id', $userId);
+        if ($this->db->tableExists('user_achievement_accounts')) {
+            $query->select('COALESCE(uaa.stars, 0) AS actor_achievement_stars', false)
+                ->join('user_achievement_accounts uaa', 'uaa.user_id = n.actor_id', 'left');
+        } else {
+            $query->select('0 AS actor_achievement_stars', false);
+        }
+
+        return $query;
     }
 
     /** @param array<string,mixed> $row */
@@ -673,6 +687,7 @@ class NotificationService
                 'id'         => (int) $row['actor_id'],
                 'name'       => $actorName,
                 'avatar_url' => $row['actor_avatar'] ?? null,
+                'achievement_stars' => (int) ($row['actor_achievement_stars'] ?? 0),
             ] : null,
             'data'          => $data,
             'text'          => $this->text($type, $actorName, $planTitle, $data, (int) $row['count']),

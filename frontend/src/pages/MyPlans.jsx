@@ -1,6 +1,7 @@
 import { useEffect, useState } from 'react';
 import { Link, useNavigate, useSearchParams } from 'react-router-dom';
 import Icon from '../components/Icons';
+import AchievementStars from '../components/AchievementStars';
 import { EmptyState, LoadingStatus, Modal, PlanCard, Pagination } from '../components';
 import { planService } from '../services/planService';
 import { PLAN_MEMBER_STATUS_LABELS, VISIBILITY_LABELS } from '../constants/labels';
@@ -297,7 +298,7 @@ export default function MyPlans() {
                             : <Icon name="users" size={20} />}
                         </div>
                         <div className="account-requester-info">
-                          <strong>{request.name}</strong>
+                          <strong>{request.name} <AchievementStars stars={request.achievement_stars} /></strong>
                           <span>{plan.title} · @{request.username}</span>
                         </div>
                         <div className="account-request-actions">
@@ -493,7 +494,7 @@ export default function MyPlans() {
                   {VISIBILITY_LABELS[invitePreview.visibility] || 'Riêng tư'}
                 </span>
                 {invitePreview.owner && (
-                  <small>Trưởng nhóm: <strong>{invitePreview.owner.name}</strong></small>
+                  <small>Trưởng nhóm: <strong>{invitePreview.owner.name}</strong> <AchievementStars stars={invitePreview.owner.achievement_stars} /></small>
                 )}
               </div>
 

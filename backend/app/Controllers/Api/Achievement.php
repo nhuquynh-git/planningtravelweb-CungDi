@@ -5,7 +5,6 @@ declare(strict_types=1);
 namespace App\Controllers\Api;
 
 use App\Services\AchievementService;
-use App\Services\CreditService;
 use CodeIgniter\HTTP\ResponseInterface;
 
 class Achievement extends BaseApiController
@@ -15,15 +14,6 @@ class Achievement extends BaseApiController
         return $this->handle(fn () => $this->success(
             (new AchievementService())->summary((int) $this->uid())
         ));
-    }
-
-    public function redeem(): ResponseInterface
-    {
-        return $this->handle(function (): ResponseInterface {
-            $result = (new CreditService())->redeemAchievementStars((int) $this->uid());
-
-            return $this->success($result, 'Đã đổi 10 sao lấy 1 lượt Premium');
-        });
     }
 
     private function uid(): int

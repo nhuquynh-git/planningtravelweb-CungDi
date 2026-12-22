@@ -140,6 +140,11 @@
 .location-detail-rating { display: flex; align-items: baseline; gap: 9px; margin: 18px 0; }
 .location-detail-rating strong { color: #9a6500; font-size: 27px; }
 .location-detail-rating span { color: var(--cd-muted); font-size: 12px; }
+.location-contributor { display: flex; align-items: center; gap: 9px; margin: 12px 0; }
+.location-contributor-avatar { width: 32px; height: 32px; flex: 0 0 32px; border-radius: 50%; object-fit: cover; }
+.location-contributor > span { display: grid; gap: 2px; }
+.location-contributor small { color: var(--cd-muted); font-size: 10px; }
+.location-contributor strong { font-size: 12px; }
 .location-detail-heading > .location-detail-description { display: block; margin-top: 12px; color: var(--cd-ink); font-size: 13px; line-height: 1.65; white-space: pre-wrap; }
 .location-detail-facts { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 8px; margin: 14px 0; }
 .location-detail-facts > div { display: grid; gap: 4px; min-width: 0; padding: 10px; border: 1px solid var(--cd-border); border-radius: 9px; background: #fff; }
@@ -197,9 +202,10 @@
 .location-review-card { display: flex; align-items: flex-start; gap: 11px; padding: 15px; border: 1px solid var(--cd-border); border-radius: 13px; background: #fff; }
 .location-review-avatar { display: grid; flex: 0 0 34px; width: 34px; height: 34px; place-items: center; border-radius: 50%; background: #dff0f0; color: var(--cd-teal); font-size: 13px; font-weight: 800; }
 .location-review-main { flex: 1; min-width: 0; }
-.location-review-meta { display: flex; justify-content: space-between; gap: 8px; }
+.location-review-meta { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; }
 .location-review-meta strong { font-size: 12px; }
 .location-review-meta span { color: var(--cd-muted); font-size: 10px; }
+.location-review-meta .achievement-stars { color: #8a6500; font-size: 11px; }
 .location-review-card .location-review-stars { margin-top: 4px; font-size: 12px; }
 .location-review-main > p { margin-top: 7px; color: var(--cd-ink); font-size: 12px; line-height: 1.6; white-space: pre-wrap; overflow-wrap: anywhere; }
 .location-review-photo { display: block; width: min(240px, 100%); max-height: 220px; margin-top: 9px; border-radius: 10px; object-fit: cover; }

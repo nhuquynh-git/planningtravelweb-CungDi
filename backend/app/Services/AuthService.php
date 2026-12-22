@@ -559,6 +559,7 @@ class AuthService
 
         return [
             'premium_credits' => (int) ($user['premium_credits'] ?? 0),
+            'achievement_stars' => (new AchievementService())->identitiesForUsers([$userId])[$userId]['achievement_stars'] ?? 0,
             'name'            => (string) ($user['name'] ?? ''),
             'avatar_url'      => (string) ($user['avatar_url'] ?? ''),
             'role'            => (string) ($user['role'] ?? 'user'),

@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import Icon from './Icons';
+import AchievementStars from './AchievementStars';
 import { EmptyState, LoadingStatus, Modal } from './index';
 import { planService } from '../services/planService';
 import { EXPENSE_SHARE_STATUSES } from '../constants/enums';
@@ -255,6 +256,7 @@ export default function ActualExpenseSection({ planId, reloadKey = 0, onChanged,
                       <div className="member-identity-text">
                         <div className="member-name-row">
                           <strong>{member.name}</strong>
+                          <AchievementStars stars={member.achievement_stars} />
                           {isFormer && <span className="member-left-badge">Đã rời nhóm</span>}
                         </div>
                         <small>{MEMBER_ROLE_LABELS[member.role] || member.role}</small>

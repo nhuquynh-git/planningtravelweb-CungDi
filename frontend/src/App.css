@@ -353,6 +353,11 @@ input[type="file"]::file-selector-button { border: 1px solid var(--cd-border); b
 .plan-owner-fallback { display: grid; place-items: center; background: var(--cd-yellow); color: var(--cd-teal-dark); font-weight: 700; }
 .plan-owner strong { color: var(--cd-ink); }
 .plan-date { display: inline-flex; align-items: center; gap: 5px; margin-left: 8px; }
+.achievement-stars { display: inline-flex; align-items: center; gap: 3px; width: max-content; color: #8a6500; font-size: 11px; font-weight: 700; white-space: nowrap; }
+.achievement-stars svg { color: #d49a00; }
+.plan-card-owner { display: flex; align-items: center; flex-wrap: wrap; gap: 7px; margin-top: 12px; color: var(--cd-ink); font-size: 12px; }
+.plan-card-owner-avatar { width: 26px; height: 26px; flex: 0 0 26px; border-radius: 50%; object-fit: cover; }
+.plan-card-owner > strong { max-width: 150px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .plan-engagement { display: flex; align-items: center; flex-wrap: wrap; gap: 8px; margin-top: 20px; }
 .btn-engagement { min-height: 38px; padding: 8px 11px; border-color: var(--cd-border); background: #fff; color: var(--cd-ink); }
 .btn-engagement strong { color: var(--cd-teal); }

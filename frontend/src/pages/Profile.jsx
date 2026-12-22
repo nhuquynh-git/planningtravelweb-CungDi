@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '../contexts/AuthContext';
 import Icon from '../components/Icons';
+import AchievementStars from '../components/AchievementStars';
 import { API_ORIGIN } from '../services/apiConfig';
 import { LoadingStatus } from '../components';
 import { achievementService } from '../services/achievementService';
@@ -139,6 +140,7 @@ export default function Profile() {
           )}
           <h3>{displayName}</h3>
           <span>@{user.username || user.email}</span>
+          <AchievementStars stars={achievementStars} />
           <label className="avatar-upload">
             <input type="file" accept={PHOTO_ACCEPT} onChange={handleAvatar} disabled={busy} />
             <span>{busy ? 'Đang tải...' : 'Đổi ảnh đại diện'}</span>

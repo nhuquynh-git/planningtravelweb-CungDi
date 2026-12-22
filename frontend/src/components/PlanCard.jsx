@@ -1,5 +1,7 @@
 import { Link } from 'react-router-dom';
 import Icon from './Icons';
+import UserAvatar from './UserAvatar';
+import AchievementStars from './AchievementStars';
 import { API_ORIGIN } from '../services/apiConfig';
 import { PLAN_TYPE_LABELS, formatVnd } from '../constants/labels';
 import { getPlanDurationDays } from '../pages/homeUtils';
@@ -46,6 +48,13 @@ export default function PlanCard({ plan, showStats = true, interactive = true, b
       <div className="plan-card-body">
         <h3>{plan.title}</h3>
         <p className="plan-card-sub"><Icon name="pin" size={14} /><span>{destinationLabel}{hasMemberCount ? ` · ${memberCount} người đi` : ''}</span></p>
+        {plan.owner && (
+          <div className="plan-card-owner">
+            <UserAvatar className="plan-card-owner-avatar" name={plan.owner.name} src={plan.owner.avatar_url} />
+            <strong>{plan.owner.name || plan.owner.username || 'Người dùng'}</strong>
+            <AchievementStars stars={plan.owner.achievement_stars} />
+          </div>
+        )}
         <div className="plan-card-details">
           <span className="plan-card-duration">
             <Icon name="calendar" size={14} />

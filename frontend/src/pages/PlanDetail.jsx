@@ -2,6 +2,7 @@ import { useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react
 import { Link, useLocation, useNavigate, useParams } from 'react-router-dom';
 import Icon from '../components/Icons';
 import UserAvatar from '../components/UserAvatar';
+import AchievementStars from '../components/AchievementStars';
 import { API_ORIGIN } from '../services/apiConfig';
 import { Modal, LoadingStatus, EmptyState } from '../components';
 import ActualExpenseSection from '../components/ActualExpenseSection';
@@ -533,6 +534,7 @@ export default function PlanDetail() {
     ? (plan.plan_photo_url.startsWith('/') ? apiOrigin + plan.plan_photo_url : plan.plan_photo_url)
     : '';
   const ownerName = plan.owner?.name || plan.owner?.username || 'Người tạo plan';
+  const copiedFromOwnerName = plan.copied_from_owner?.name || plan.copied_from_owner?.username;
   const ownerAvatar = plan.owner?.avatar_url
     ? (plan.owner.avatar_url.startsWith('/') ? apiOrigin + plan.owner.avatar_url : plan.owner.avatar_url)
     : '';
@@ -637,7 +639,11 @@ export default function PlanDetail() {
               ? <img src={ownerAvatar} alt="" />
               : <span className="plan-owner-fallback" aria-hidden="true">{ownerName.slice(0, 1).toUpperCase()}</span>}
             <span>Tạo bởi <strong>{ownerName}</strong></span>
+            <AchievementStars stars={plan.owner?.achievement_stars} />
             <span className="plan-date"><Icon name="calendar" size={15} /> {plan.start_date || 'Chưa chọn ngày'}{plan.end_date ? ` – ${plan.end_date}` : ''}</span>
+            {copiedFromOwnerName && (
+              <span>Sao chép plan từ <strong>{copiedFromOwnerName}</strong></span>
+            )}
           </div>
 
           {plan.visibility === 'public' && (
@@ -1221,6 +1227,7 @@ function PlanComments({ planId, isAuthenticated, currentPath, count, onCountChan
                   <div className="comment-content">
                     <div className="comment-author-row">
                       <strong>{comment.author_name}</strong>
+                      <AchievementStars stars={comment.achievement_stars} />
                       <time>{comment.created_at?.slice(0, 16).replace('T', ' ')}</time>
                     </div>
                     <p className={comment.is_deleted ? 'comment-deleted' : ''}>{comment.content}</p>
@@ -1247,7 +1254,7 @@ function PlanComments({ planId, isAuthenticated, currentPath, count, onCountChan
                           <div className="plan-comment comment-reply" key={reply.id}>
                             <UserAvatar className="comment-avatar" name={reply.author_name} src={reply.avatar_url} />
                             <div className="comment-content">
-                              <div className="comment-author-row"><strong>{reply.author_name}</strong><time>{reply.created_at?.slice(0, 16).replace('T', ' ')}</time></div>
+                              <div className="comment-author-row"><strong>{reply.author_name}</strong><AchievementStars stars={reply.achievement_stars} /><time>{reply.created_at?.slice(0, 16).replace('T', ' ')}</time></div>
                               <p>{reply.content}</p>
                               <div className="comment-tools">
                                 {!reply.is_own && isAuthenticated && <button type="button" onClick={() => { setReporting(reply); setReportReason('spam'); }}>Báo cáo</button>}
@@ -1805,6 +1812,7 @@ function PlanQuickPanels({ plan, onReload, setError }) {
                         <span className="plan-quick-avatar" aria-hidden="true">{member.name.slice(0, 1).toUpperCase()}</span>
                         <span className="plan-quick-row-name">
                           <strong>{member.name}</strong>
+                          <AchievementStars stars={member.achievement_stars} />
                           <small>
                             {MEMBER_ROLE_LABELS[member.role] || member.role}
                             {plan.plan_tier === 'premium' && member.has_unsettled_costs && (
@@ -1840,6 +1848,7 @@ function PlanQuickPanels({ plan, onReload, setError }) {
                         <span className="plan-quick-avatar" aria-hidden="true">{request.name.slice(0, 1).toUpperCase()}</span>
                         <span className="plan-quick-row-name">
                           <strong>{request.name}</strong>
+                          <AchievementStars stars={request.achievement_stars} />
                           <small>Chờ duyệt</small>
                         </span>
                         <span className="plan-quick-actions">
