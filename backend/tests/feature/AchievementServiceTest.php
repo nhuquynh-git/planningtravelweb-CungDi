@@ -12,6 +12,16 @@ final class AchievementServiceTest extends DatabaseTestCase
 {
     protected $namespace = ['CodeIgniter\Settings', 'CodeIgniter\Shield', 'App'];
 
+    protected function setUp(): void
+    {
+        ob_start();
+        try {
+            parent::setUp();
+        } finally {
+            ob_end_clean();
+        }
+    }
+
     public function testAchievementStarsGrantOneCreditAtEveryTenStarMilestoneWithoutBeingSpent(): void
     {
         $userId = $this->createUser('achievement_' . bin2hex(random_bytes(4)));
